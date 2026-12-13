@@ -1,0 +1,64 @@
+# Despliegue completo opcional en red local (LAN) combinando servicios base + API + Web:
+# docker compose -f docker-compose.yml -f infrastructure/docker/docker-compose.lan.yml up -d --build
+
+services:
+  api:
+    build:
+      context: ../..
+      dockerfile: infrastructure/docker/api.Dockerfile
+    container_name: clinica-api
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      TZ: ${TZ:-America/Lima}
+      API_HOST: 0.0.0.0
+      API_PORT: 4000
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-clinica_app}:${POSTGRES_PASSWORD:-CHANGE_ME_STRONG_LOCAL_PASSWORD}@postgres:5432/${POSTGRES_DB:-clinica_db}?schema=public
+      MINIO_ENDPOINT: minio
+      MINIO_API_PORT: 9000
+      MINIO_USE_SSL: 'false'
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-clinica_minio_admin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-CHANGE_ME_MINIO_STRONG_PASSWORD}
+      MINIO_BUCKET_DOCUMENTS: ${MINIO_BUCKET_DOCUMENTS:-clinica-documents-private}
+      MINIO_BUCKET_ATTACHMENTS: ${MINIO_BUCKET_ATTACHMENTS:-clinica-attachments-private}
+      MINIO_BUCKET_BACKUPS: ${MINIO_BUCKET_BACKUPS:-clinica-backups-private}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      SEED_ADMIN_INITIAL_PASSWORD: ${SEED_ADMIN_INITIAL_PASSWORD:-ChangeMeOnFirstLogin!2026}
+      RUN_DB_SEED_ON_BOOT: ${RUN_DB_SEED_ON_BOOT:-true}
+    healthcheck:
+      test: ['CMD', 'curl', '-f', 'http://127.0.0.1:4000/api/v1/health/live']
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    ports:
+      - '${API_PORT:-4000}:4000'
+    networks:
+      - clinica_internal_net
+
+  web:
+    build:
+      context: ../..
+      dockerfile: infrastructure/docker/web.Dockerfile
+      args:
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:4000/api/v1}
+    container_name: clinica-web
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      TZ: ${TZ:-America/Lima}
+      NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:4000/api/v1}
+      INTERNAL_API_URL: http://api:4000/api/v1
+    ports:
+      - '${WEB_PORT:-3000}:3000'
+    networks:
+      - clinica_internal_net

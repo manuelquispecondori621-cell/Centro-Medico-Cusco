@@ -1,0 +1,175 @@
+@import "tailwindcss";
+
+:root {
+  /* ==========================================================================
+   * CENTRO MÉDICO CUSCO — Corporate Clinical Design Tokens (Offline / LAN)
+   * ========================================================================== */
+  --brand-navy: #123d67;
+  --brand-navy-deep: #0c2947;
+  --brand-navy-secondary: #245b85;
+  --brand-teal: #239e9c;
+  --brand-teal-light: #66c6c2;
+  --brand-teal-soft: #eaf6f6;
+  --brand-gold: #d9b96c;
+  --brand-gold-soft: #faf4e4;
+
+  /* Surface & Typography Tokens */
+  --background: #f5f7f8;
+  --foreground: #172b3a;
+  --card: #ffffff;
+  --card-foreground: #172b3a;
+  --popover: #ffffff;
+  --popover-foreground: #172b3a;
+  --primary: #123d67;
+  --primary-foreground: #ffffff;
+  --secondary: #e7eef3;
+  --secondary-foreground: #172b3a;
+  --muted: #edf2f5;
+  --muted-foreground: #647583;
+  --accent: #eaf6f6;
+  --accent-foreground: #123d67;
+  --destructive: #b91c1c;
+  --destructive-foreground: #ffffff;
+  --border: #e2e9ed;
+  --input: #cfdbe2;
+  --ring: #239e9c;
+
+  /* Radii & Subtle Elevation */
+  --radius-sm: 0.5rem;
+  --radius: 0.75rem;
+  --radius-lg: 1rem;
+  --shadow-card: 0 1px 2px rgba(18, 61, 103, 0.05), 0 4px 12px rgba(18, 61, 103, 0.03);
+  --shadow-float: 0 10px 30px -10px rgba(12, 41, 71, 0.16);
+
+  /* Institutional Sidebar Tokens */
+  --sidebar-bg: #0c2947;
+  --sidebar-surface: #123d67;
+  --sidebar-fg: #f5f7f8;
+  --sidebar-muted: #9ab3c6;
+  --sidebar-border: #1b466e;
+  --sidebar-active: #239e9c;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-brand-navy: var(--brand-navy);
+  --color-brand-navy-deep: var(--brand-navy-deep);
+  --color-brand-navy-secondary: var(--brand-navy-secondary);
+  --color-brand-teal: var(--brand-teal);
+  --color-brand-teal-light: var(--brand-teal-light);
+  --color-brand-teal-soft: var(--brand-teal-soft);
+  --color-brand-gold: var(--brand-gold);
+  --color-brand-gold-soft: var(--brand-gold-soft);
+  --font-sans: "Segoe UI Variable Text", "Segoe UI", ui-sans-serif, system-ui, -apple-system, Roboto, Helvetica, Arial, sans-serif;
+  --font-brand: "Segoe UI Variable Display", "Segoe UI", "Trebuchet MS", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+body {
+  background-color: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-sans);
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+}
+
+.font-brand {
+  font-family: var(--font-brand);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* FullCalendar — Centro Médico Cusco Corporate Theme */
+.fc {
+  --fc-border-color: var(--border);
+  --fc-button-bg-color: #ffffff;
+  --fc-button-border-color: var(--input);
+  --fc-button-text-color: var(--foreground);
+  --fc-button-hover-bg-color: var(--brand-teal-soft);
+  --fc-button-hover-border-color: var(--brand-teal);
+  --fc-button-active-bg-color: var(--brand-navy);
+  --fc-button-active-border-color: var(--brand-navy);
+  --fc-today-bg-color: #f0f9f9;
+  --fc-event-border-color: transparent;
+  font-size: 0.875rem;
+}
+
+.fc .fc-toolbar-title {
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: var(--brand-navy);
+  text-transform: capitalize;
+}
+
+.fc .fc-button {
+  font-size: 0.8rem;
+  font-weight: 500;
+  padding: 0.35rem 0.7rem;
+  border-radius: 0.5rem;
+  box-shadow: none !important;
+}
+
+.fc .fc-button-primary:not(:disabled).fc-button-active {
+  color: #ffffff;
+}
+
+.fc .fc-col-header-cell-cushion {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--brand-navy-secondary);
+  text-transform: capitalize;
+  padding: 0.5rem 0.25rem;
+}
+
+.fc .fc-timegrid-slot-label-cushion {
+  font-size: 0.75rem;
+  color: var(--muted-foreground);
+  font-variant-numeric: tabular-nums;
+}
+
+.fc .fc-event {
+  border-radius: 0.45rem;
+  padding: 2px 5px;
+  cursor: pointer;
+  font-size: 0.76rem;
+  line-height: 1.25;
+}
+
+/* Print Styles for Institutional Medical & Administrative Documents */
+@media print {
+  body {
+    background: #ffffff !important;
+    color: #172b3a !important;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .print-sheet {
+    box-shadow: none !important;
+    border: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    max-width: 100% !important;
+  }
+}

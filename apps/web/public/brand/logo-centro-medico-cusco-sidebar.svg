@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 80" width="320" height="80" role="img" aria-labelledby="cmc-sidebar-title">
+  <title id="cmc-sidebar-title">Centro Médico Cusco — Logotipo Compacto Sidebar</title>
+  <g transform="translate(4, 4) scale(0.3)">
+    <path d="M 44 58 C 28 84, 24 128, 38 164 C 52 198, 84 218, 120 226 C 156 218, 188 198, 202 164 C 216 128, 212 84, 196 58 C 192 52, 184 54, 186 62 C 198 92, 200 128, 188 158 C 176 187, 150 205, 120 212 C 90 205, 64 187, 52 158 C 40 128, 42 92, 54 62 C 56 54, 48 52, 44 58 Z" fill="#66C6C2" />
+    <path d="M 96 44 H 144 A 8 8 0 0 1 152 52 V 88 H 184 A 8 8 0 0 1 192 96 V 136 A 8 8 0 0 1 184 144 H 152 V 178 A 8 8 0 0 1 144 186 H 96 A 8 8 0 0 1 88 178 V 144 H 56 A 8 8 0 0 1 48 136 V 96 A 8 8 0 0 1 56 88 H 88 V 52 A 8 8 0 0 1 96 44 Z" fill="#1D5280" />
+    <circle cx="120" cy="87" r="22" fill="#E6C878" />
+    <path d="M 54 146 L 83 105 L 100 124 L 120 88 L 140 122 L 157 104 L 186 146 Z" fill="#239E9C" />
+    <rect x="64" y="148" width="112" height="4" fill="#E6C878" />
+    <path d="M 68 156 H 172 L 160 186 H 80 Z" fill="#123D67" stroke="#66C6C2" stroke-width="3" />
+    <path d="M 120 75 L 120 180" stroke="#FFFFFF" stroke-width="6" stroke-linecap="round" />
+    <path d="M 111 164 C 102 156, 134 148, 131 136 C 128 124, 105 121, 107 108 C 109 96, 133 94, 131 84" fill="none" stroke="#FFFFFF" stroke-width="5" stroke-linecap="round" />
+  </g>
+  <g font-family="'Segoe UI Variable Display', 'Segoe UI', system-ui, -apple-system, Arial, sans-serif">
+    <text x="86" y="30" font-size="11.5" font-weight="600" letter-spacing="3.2" fill="#66C6C2">CENTRO MÉDICO</text>
+    <text x="85" y="58" font-size="30" font-weight="800" letter-spacing="2.8" fill="#FFFFFF">CUSCO</text>
+    <rect x="86" y="64" width="76" height="2.2" rx="1.1" fill="#239E9C" />
+    <rect x="165" y="64" width="24" height="2.2" rx="1.1" fill="#D9B96C" />
+  </g>
+</svg>

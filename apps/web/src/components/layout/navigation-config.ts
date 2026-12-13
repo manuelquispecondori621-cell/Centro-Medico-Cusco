@@ -1,0 +1,327 @@
+import {
+  Activity,
+  BarChart3,
+  BookOpenCheck,
+  CalendarClock,
+  CalendarDays,
+  ClipboardCheck,
+  ClipboardPlus,
+  Clock3,
+  FileArchive,
+  FileHeart,
+  FileText,
+  FlaskConical,
+  LayoutDashboard,
+  type LucideIcon,
+  ScanLine,
+  Settings,
+  ShieldCheck,
+  Stethoscope,
+  Tags,
+  UserCog,
+  Users,
+  Wallet,
+} from 'lucide-react';
+
+export interface NavItemConfig {
+  href: string;
+  label: string;
+  shortLabel?: string;
+  icon: LucideIcon;
+  group: string;
+  keywords: string[];
+  /** Empty array means any authenticated user can access. Otherwise user needs at least ONE listed permission. */
+  requiredAnyPermissions: string[];
+}
+
+export interface NavGroupConfig {
+  id: string;
+  label: string;
+  items: NavItemConfig[];
+}
+
+export const PANEL_NAV_GROUPS: NavGroupConfig[] = [
+  {
+    id: 'principal',
+    label: 'Principal',
+    items: [
+      {
+        href: '/panel/dashboard',
+        label: 'Dashboard',
+        icon: LayoutDashboard,
+        group: 'Principal',
+        keywords: ['inicio', 'resumen', 'kpi', 'panel', 'métricas'],
+        requiredAnyPermissions: [],
+      },
+    ],
+  },
+  {
+    id: 'admision',
+    label: 'Admisión y Agenda',
+    items: [
+      {
+        href: '/panel/recepcion',
+        label: 'Recepción',
+        icon: ClipboardCheck,
+        group: 'Admisión y Agenda',
+        keywords: ['admisión', 'llegada', 'check-in', 'front desk'],
+        requiredAnyPermissions: ['appointments.manage', 'patients.manage'],
+      },
+      {
+        href: '/panel/agenda',
+        label: 'Agenda',
+        icon: CalendarDays,
+        group: 'Admisión y Agenda',
+        keywords: ['calendario', 'citas', 'programación', 'fullcalendar'],
+        requiredAnyPermissions: ['appointments.manage'],
+      },
+      {
+        href: '/panel/cola-espera',
+        label: 'Cola de espera',
+        icon: Clock3,
+        group: 'Admisión y Agenda',
+        keywords: ['turnos', 'triaje', 'espera', 'llamado'],
+        requiredAnyPermissions: ['queue.manage'],
+      },
+      {
+        href: '/panel/pacientes',
+        label: 'Pacientes',
+        icon: Users,
+        group: 'Admisión y Agenda',
+        keywords: ['dni', 'historia', 'registro', 'alergias'],
+        requiredAnyPermissions: ['patients.manage', 'consultations.write', 'vital_signs.write'],
+      },
+    ],
+  },
+  {
+    id: 'clinica',
+    label: 'Atención Clínica',
+    items: [
+      {
+        href: '/panel/medico',
+        label: 'Consultorio médico',
+        icon: ClipboardPlus,
+        group: 'Atención Clínica',
+        keywords: ['consulta', 'soap', 'signos vitales', 'atención'],
+        requiredAnyPermissions: ['consultations.read', 'consultations.write'],
+      },
+      {
+        href: '/panel/historia-clinica',
+        label: 'Historia clínica',
+        icon: FileHeart,
+        group: 'Atención Clínica',
+        keywords: ['hce', 'antecedentes', 'evolución', 'historial'],
+        requiredAnyPermissions: ['consultations.read'],
+      },
+      {
+        href: '/panel/diagnosticos',
+        label: 'Diagnósticos',
+        icon: BookOpenCheck,
+        group: 'Atención Clínica',
+        keywords: ['cie-10', 'cie10', 'catálogo', 'patologías'],
+        requiredAnyPermissions: ['consultations.read', 'consultations.write'],
+      },
+      {
+        href: '/panel/recetas',
+        label: 'Recetas',
+        icon: FileText,
+        group: 'Atención Clínica',
+        keywords: ['medicamentos', 'vademécum', 'pdf', 'prescripción'],
+        requiredAnyPermissions: ['consultations.read', 'prescriptions.manage'],
+      },
+    ],
+  },
+  {
+    id: 'apoyo',
+    label: 'Apoyo y Documentos',
+    items: [
+      {
+        href: '/panel/laboratorio',
+        label: 'Laboratorio',
+        icon: FlaskConical,
+        group: 'Apoyo y Documentos',
+        keywords: ['análisis', 'exámenes', 'hemograma', 'resultados'],
+        requiredAnyPermissions: [
+          'ancillary_orders.manage',
+          'ancillary_results.write',
+          'ancillary_results.validate',
+        ],
+      },
+      {
+        href: '/panel/imagenes',
+        label: 'Imágenes',
+        icon: ScanLine,
+        group: 'Apoyo y Documentos',
+        keywords: ['ecografía', 'radiografía', 'rayos x', 'diagnóstico'],
+        requiredAnyPermissions: [
+          'ancillary_orders.manage',
+          'ancillary_results.write',
+          'ancillary_results.validate',
+        ],
+      },
+      {
+        href: '/panel/documentos',
+        label: 'Documentos',
+        icon: FileArchive,
+        group: 'Apoyo y Documentos',
+        keywords: ['archivos', 'minio', 'pdf', 'sha-256', 'versiones'],
+        requiredAnyPermissions: ['documents.manage'],
+      },
+    ],
+  },
+  {
+    id: 'finanzas',
+    label: 'Finanzas y Staff',
+    items: [
+      {
+        href: '/panel/caja',
+        label: 'Caja',
+        icon: Wallet,
+        group: 'Finanzas y Staff',
+        keywords: ['pagos', 'yape', 'plin', 'pos', 'cierre', 'tarifario'],
+        requiredAnyPermissions: ['cash.open_close', 'payments.manage', 'settlements.manage'],
+      },
+      {
+        href: '/panel/reportes',
+        label: 'Reportes',
+        icon: BarChart3,
+        group: 'Finanzas y Staff',
+        keywords: ['ingresos', 'producción', 'honorarios', 'gráficos'],
+        requiredAnyPermissions: ['cash.open_close', 'payments.manage', 'settlements.manage'],
+      },
+      {
+        href: '/panel/medicos',
+        label: 'Médicos',
+        icon: Stethoscope,
+        group: 'Finanzas y Staff',
+        keywords: ['cmp', 'rne', 'doctores', 'staff'],
+        requiredAnyPermissions: ['doctors.manage'],
+      },
+      {
+        href: '/panel/especialidades',
+        label: 'Especialidades',
+        icon: Tags,
+        group: 'Finanzas y Staff',
+        keywords: ['áreas', 'servicios', 'cardiología'],
+        requiredAnyPermissions: ['doctors.manage'],
+      },
+      {
+        href: '/panel/horarios',
+        label: 'Horarios',
+        icon: CalendarClock,
+        group: 'Finanzas y Staff',
+        keywords: ['turnos', 'consultorios', 'feriados', 'bloqueos'],
+        requiredAnyPermissions: ['schedules.manage'],
+      },
+    ],
+  },
+  {
+    id: 'admin',
+    label: 'Administración',
+    items: [
+      {
+        href: '/panel/usuarios',
+        label: 'Usuarios',
+        icon: UserCog,
+        group: 'Administración',
+        keywords: ['cuentas', 'accesos', 'sesiones', 'recuperación'],
+        requiredAnyPermissions: ['users.read', 'users.manage'],
+      },
+      {
+        href: '/panel/roles',
+        label: 'Roles y permisos',
+        icon: ShieldCheck,
+        group: 'Administración',
+        keywords: ['rbac', 'seguridad', 'matriz', 'privilegios'],
+        requiredAnyPermissions: ['roles.read', 'roles.manage', 'permissions.read'],
+      },
+      {
+        href: '/panel/configuracion',
+        label: 'Configuración',
+        icon: Settings,
+        group: 'Administración',
+        keywords: ['clínica', 'ruc', 'auditoría', 'perfil', 'salud'],
+        requiredAnyPermissions: [],
+      },
+    ],
+  },
+];
+
+export const ALL_NAV_ITEMS: NavItemConfig[] = PANEL_NAV_GROUPS.flatMap((g) => g.items);
+
+export const ADMIN_SCOPE_PERMISSIONS = [
+  'users.read',
+  'users.manage',
+  'roles.read',
+  'roles.manage',
+  'permissions.read',
+  'audit.read',
+] as const;
+
+export function hasAdminScope(permissions: string[]): boolean {
+  return ADMIN_SCOPE_PERMISSIONS.some((perm) => permissions.includes(perm));
+}
+
+export function canAccessNavItem(item: NavItemConfig, permissions: string[]): boolean {
+  if (item.requiredAnyPermissions.length === 0) return true;
+  return item.requiredAnyPermissions.some((perm) => permissions.includes(perm));
+}
+
+export function getAuthorizedNavGroups(permissions: string[]): NavGroupConfig[] {
+  const isAdmin = hasAdminScope(permissions);
+  return PANEL_NAV_GROUPS.map((group) => {
+    const allowedItems = group.items
+      .filter((item) => canAccessNavItem(item, permissions))
+      .map((item) => {
+        if (!isAdmin && item.href === '/panel/configuracion') {
+          return {
+            ...item,
+            label: 'Mi cuenta',
+            group: 'Mi Cuenta',
+            keywords: ['cuenta', 'contraseña', 'sesiones', 'perfil', 'seguridad'],
+          };
+        }
+        return item;
+      });
+    return {
+      ...group,
+      label: !isAdmin && group.id === 'admin' ? 'Mi Cuenta' : group.label,
+      items: allowedItems,
+    };
+  }).filter((group) => group.items.length > 0);
+}
+
+export function getAuthorizedNavItems(permissions: string[]): NavItemConfig[] {
+  return getAuthorizedNavGroups(permissions).flatMap((g) => g.items);
+}
+
+export function findNavItemByPath(
+  pathname: string,
+  permissions?: string[],
+): NavItemConfig | undefined {
+  const item = ALL_NAV_ITEMS.find(
+    (entry) => pathname === entry.href || pathname.startsWith(`${entry.href}/`),
+  );
+  if (!item) return undefined;
+  if (item.href === '/panel/configuracion' && permissions && !hasAdminScope(permissions)) {
+    return {
+      ...item,
+      label: 'Mi cuenta',
+      group: 'Mi Cuenta',
+    };
+  }
+  return item;
+}
+
+export function canAccessPanelPath(pathname: string, permissions: string[]): boolean {
+  if (pathname === '/panel' || pathname === '/panel/') return true;
+  const normalizedPathname =
+    pathname === '/panel/auxiliares' || pathname.startsWith('/panel/auxiliares/')
+      ? '/panel/laboratorio'
+      : pathname;
+  const navItem = findNavItemByPath(normalizedPathname);
+  if (!navItem) return false;
+  return canAccessNavItem(navItem, permissions);
+}
+
+export { Activity };

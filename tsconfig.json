@@ -1,0 +1,11 @@
+{
+  "extends": "./packages/config/typescript/base.json",
+  "compilerOptions": {
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "noEmit": true,
+    "types": ["node", "jest"]
+  },
+  "include": ["tests/**/*.ts", "prisma/**/*.ts", "playwright.config.ts"],
+  "exclude": ["node_modules", "apps", "packages"]
+}

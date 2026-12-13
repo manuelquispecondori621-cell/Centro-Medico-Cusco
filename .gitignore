@@ -1,0 +1,34 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Build outputs
+dist/
+build/
+.next/
+out/
+*.tsbuildinfo
+next-env.d.ts
+
+# Environment & secrets
+.env
+.env.local
+.env.*.local
+
+# Test & coverage
+coverage/
+playwright-report/
+test-results/
+
+# Local backups (never commit clinical or DB backups)
+backups/
+infrastructure/backups/*
+!infrastructure/backups/.gitkeep
+!infrastructure/backups/README.md
+
+# Logs & OS artifacts
+*.log
+npm-debug.log*
+pnpm-debug.log*
+.DS_Store
+Thumbs.db

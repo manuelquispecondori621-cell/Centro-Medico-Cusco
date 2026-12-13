@@ -1,0 +1,26 @@
+{
+  "name": "@clinica/config",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Configuraciones centralizadas de TypeScript, ESLint, Prettier y Jest",
+  "exports": {
+    "./typescript/base.json": "./typescript/base.json",
+    "./typescript/library.json": "./typescript/library.json",
+    "./typescript/nestjs.json": "./typescript/nestjs.json",
+    "./typescript/nextjs.json": "./typescript/nextjs.json",
+    "./eslint/base": "./eslint/base.mjs",
+    "./eslint/nestjs": "./eslint/nestjs.mjs",
+    "./eslint/nextjs": "./eslint/nextjs.mjs",
+    "./prettier": "./prettier/index.mjs",
+    "./jest/base": "./jest/base.cjs"
+  },
+  "dependencies": {
+    "@eslint/js": "9.39.5",
+    "@next/eslint-plugin-next": "16.5.1",
+    "eslint-config-prettier": "^10.2.0",
+    "eslint-plugin-react": "^7.37.0",
+    "eslint-plugin-react-hooks": "^7.1.0",
+    "globals": "^16.4.0",
+    "typescript-eslint": "^8.56.0"
+  }
+}
