@@ -31,8 +31,10 @@ RUN apk add --no-cache curl tzdata openssl
 COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/packages/shared/dist ./packages/shared/dist
 COPY --from=builder /app/packages/shared/package.json ./packages/shared/package.json
+COPY --from=builder /app/packages/shared/node_modules ./packages/shared/node_modules
 COPY --from=builder /app/packages/validations/dist ./packages/validations/dist
 COPY --from=builder /app/packages/validations/package.json ./packages/validations/package.json
+COPY --from=builder /app/packages/validations/node_modules ./packages/validations/node_modules
 COPY --from=builder /app/apps/api/dist ./apps/api/dist
 COPY --from=builder /app/apps/api/package.json ./apps/api/package.json
 COPY --from=builder /app/apps/api/node_modules ./apps/api/node_modules
