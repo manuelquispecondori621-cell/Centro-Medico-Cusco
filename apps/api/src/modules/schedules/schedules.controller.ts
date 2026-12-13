@@ -19,6 +19,7 @@ import {
   RequirePermissions,
 } from '../../common/security/security.decorators';
 import {
+  CreateDoctorScheduleBatchDto,
   CreateDoctorScheduleDto,
   CreateHolidayDto,
   CreateScheduleExceptionDto,
@@ -56,6 +57,21 @@ export class SchedulesController {
     @Req() request: Request,
   ) {
     return this.schedulesService.createSchedule(dto, actor, request);
+  }
+
+  @Post('batch')
+  @RequirePermissions('schedules.manage')
+  @ApiSecurity('csrf-token')
+  @ApiOperation({
+    summary:
+      'Crear horarios médicos para múltiples días de la semana en una sola operación atómica',
+  })
+  async createScheduleBatch(
+    @Body() dto: CreateDoctorScheduleBatchDto,
+    @CurrentUser() actor: AuthenticatedPrincipal,
+    @Req() request: Request,
+  ) {
+    return this.schedulesService.createScheduleBatch(dto, actor, request);
   }
 
   @Patch(':id')

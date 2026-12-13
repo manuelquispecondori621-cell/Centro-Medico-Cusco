@@ -885,6 +885,16 @@ export const clinicalApi = {
       init: { method: 'POST', body: JSON.stringify(payload) },
     }),
 
+  createScheduleBatch: (payload: Record<string, unknown>) =>
+    apiFetch<{ createdCount: number; items: DoctorScheduleRecord[] }>('/schedules/batch', {
+      init: { method: 'POST', body: JSON.stringify(payload) },
+    }),
+
+  updateSchedule: (id: string, payload: Record<string, unknown>) =>
+    apiFetch<DoctorScheduleRecord>(`/schedules/${id}`, {
+      init: { method: 'PATCH', body: JSON.stringify(payload) },
+    }),
+
   deactivateSchedule: (id: string) =>
     apiFetch<{ message: string }>(`/schedules/${id}`, {
       init: { method: 'DELETE' },

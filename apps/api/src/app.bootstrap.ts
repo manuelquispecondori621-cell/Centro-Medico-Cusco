@@ -12,6 +12,12 @@ export function configureNestApp(app: INestApplication): void {
   const swaggerEnabled = configService.get('SWAGGER_ENABLED', { infer: true });
   const sessionCookieName = configService.get('SESSION_COOKIE_NAME', { infer: true });
 
+  const httpAdapter = app.getHttpAdapter();
+  const instance = httpAdapter.getInstance() as { set?: (key: string, val: unknown) => void };
+  if (typeof instance.set === 'function') {
+    instance.set('trust proxy', 1);
+  }
+
   app.use(
     helmet({
       contentSecurityPolicy: false,
@@ -43,7 +49,7 @@ export function configureNestApp(app: INestApplication): void {
         callback(null, true);
         return;
       }
-      callback(new Error(`Origen CORS no autorizado: ${origin}`), false);
+      callback(null, false);
     },
     credentials: true,
     methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],

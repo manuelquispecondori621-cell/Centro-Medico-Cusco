@@ -2,6 +2,10 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { ScheduleExceptionType } from '@prisma/client';
 import { Transform, Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
+  ArrayMinSize,
+  ArrayUnique,
+  IsArray,
   IsBoolean,
   IsDateString,
   IsEnum,
@@ -92,6 +96,70 @@ export class CreateDoctorScheduleDto {
   @Min(1)
   @Max(7)
   dayOfWeek!: number;
+
+  @ApiProperty({ example: '08:00' })
+  @Matches(/^([01]\d|2[0-3]):([0-5]\d)$/, { message: 'startTime debe tener formato HH:mm' })
+  startTime!: string;
+
+  @ApiProperty({ example: '17:00' })
+  @Matches(/^([01]\d|2[0-3]):([0-5]\d)$/, { message: 'endTime debe tener formato HH:mm' })
+  endTime!: string;
+
+  @ApiPropertyOptional({ example: '13:00', description: 'Hora inicio de descanso intrajornada' })
+  @IsOptional()
+  @Matches(/^([01]\d|2[0-3]):([0-5]\d)$/, { message: 'breakStartTime debe tener formato HH:mm' })
+  breakStartTime?: string;
+
+  @ApiPropertyOptional({ example: '14:00', description: 'Hora fin de descanso intrajornada' })
+  @IsOptional()
+  @Matches(/^([01]\d|2[0-3]):([0-5]\d)$/, { message: 'breakEndTime debe tener formato HH:mm' })
+  breakEndTime?: string;
+
+  @ApiProperty({ default: 20, minimum: 5, maximum: 240 })
+  @Type(() => Number)
+  @IsInt()
+  @Min(5)
+  @Max(240)
+  slotDurationMin = 20;
+
+  @ApiProperty({ example: '2026-12-01' })
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: 'validFrom debe tener formato YYYY-MM-DD' })
+  validFrom!: string;
+
+  @ApiPropertyOptional({ example: '2027-12-31' })
+  @IsOptional()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: 'validTo debe tener formato YYYY-MM-DD' })
+  validTo?: string;
+}
+
+export class CreateDoctorScheduleBatchDto {
+  @ApiProperty({ format: 'uuid' })
+  @IsUUID('4')
+  doctorId!: string;
+
+  @ApiProperty({ format: 'uuid' })
+  @IsUUID('4')
+  specialtyId!: string;
+
+  @ApiPropertyOptional({ format: 'uuid' })
+  @IsOptional()
+  @IsUUID('4')
+  consultingRoomId?: string;
+
+  @ApiProperty({
+    type: [Number],
+    example: [1, 2, 3, 4, 5],
+    description: 'Lista de días de la semana (1 = Lunes, 7 = Domingo)',
+  })
+  @IsArray()
+  @ArrayMinSize(1, { message: 'Debe seleccionar al menos un día de atención' })
+  @ArrayMaxSize(7)
+  @ArrayUnique()
+  @Type(() => Number)
+  @IsInt({ each: true })
+  @Min(1, { each: true })
+  @Max(7, { each: true })
+  daysOfWeek!: number[];
 
   @ApiProperty({ example: '08:00' })
   @Matches(/^([01]\d|2[0-3]):([0-5]\d)$/, { message: 'startTime debe tener formato HH:mm' })

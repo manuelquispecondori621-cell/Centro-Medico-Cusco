@@ -1,0 +1,181 @@
+# ==============================================================================
+# Despliegue de Producción en Dokploy — Centro Médico Cusco
+# Stack completo: PostgreSQL 16 + MinIO privado + NestJS API + Next.js Web
+# Dominio único (HTTPS via Traefik): https://clinica.meqc.win
+#   - /api/v1/* -> @clinica/api (puerto interno 4000)
+#   - /*        -> @clinica/web (puerto interno 3000)
+# ==============================================================================
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-clinica_app}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+      POSTGRES_DB: ${POSTGRES_DB:-clinica_db}
+      TZ: ${TZ:-America/Lima}
+      PGTZ: ${TZ:-America/Lima}
+      POSTGRES_INITDB_ARGS: '--encoding=UTF-8 --locale=C --auth-host=scram-sha-256 --auth-local=scram-sha-256'
+    command: ['postgres', '-c', 'config_file=/etc/postgresql/postgresql.conf']
+    volumes:
+      - clinica_postgres_data:/var/lib/postgresql/data
+      - ./infrastructure/postgres/postgresql.conf:/etc/postgresql/postgresql.conf:ro
+      - ./infrastructure/postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test:
+        [
+          'CMD-SHELL',
+          'pg_isready -U $${POSTGRES_USER:-clinica_app} -d $${POSTGRES_DB:-clinica_db} -h 127.0.0.1 -p 5432',
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+    networks:
+      - clinica_internal_net
+
+  minio:
+    image: minio/minio:latest
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-clinica_minio_admin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?MINIO_ROOT_PASSWORD is required}
+      TZ: ${TZ:-America/Lima}
+    volumes:
+      - clinica_minio_data:/data
+    healthcheck:
+      test: ['CMD', 'curl', '-f', 'http://127.0.0.1:9000/minio/health/live']
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+    networks:
+      - clinica_internal_net
+
+  minio-init:
+    image: minio/mc:latest
+    restart: 'no'
+    depends_on:
+      minio:
+        condition: service_healthy
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-clinica_minio_admin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?MINIO_ROOT_PASSWORD is required}
+      MINIO_BUCKET_DOCUMENTS: ${MINIO_BUCKET_DOCUMENTS:-clinica-documents-private}
+      MINIO_BUCKET_ATTACHMENTS: ${MINIO_BUCKET_ATTACHMENTS:-clinica-attachments-private}
+      MINIO_BUCKET_BACKUPS: ${MINIO_BUCKET_BACKUPS:-clinica-backups-private}
+    volumes:
+      - ./infrastructure/minio/init-buckets.sh:/init-buckets.sh:ro
+    entrypoint: ['/bin/sh', '/init-buckets.sh']
+    networks:
+      - clinica_internal_net
+
+  api:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/api.Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
+    environment:
+      NODE_ENV: production
+      TZ: ${TZ:-America/Lima}
+      LOCALE: ${LOCALE:-es-PE}
+      CURRENCY: ${CURRENCY:-PEN}
+      API_HOST: 0.0.0.0
+      API_PORT: 4000
+      CORS_ORIGINS: ${CORS_ORIGINS:-https://clinica.meqc.win}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-clinica_app}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@postgres:5432/${POSTGRES_DB:-clinica_db}?schema=public
+      MINIO_ENDPOINT: minio
+      MINIO_API_PORT: 9000
+      MINIO_USE_SSL: 'false'
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-clinica_minio_admin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?MINIO_ROOT_PASSWORD is required}
+      MINIO_BUCKET_DOCUMENTS: ${MINIO_BUCKET_DOCUMENTS:-clinica-documents-private}
+      MINIO_BUCKET_ATTACHMENTS: ${MINIO_BUCKET_ATTACHMENTS:-clinica-attachments-private}
+      MINIO_BUCKET_BACKUPS: ${MINIO_BUCKET_BACKUPS:-clinica-backups-private}
+      MAX_UPLOAD_FILE_SIZE_MB: ${MAX_UPLOAD_FILE_SIZE_MB:-15}
+      SESSION_COOKIE_NAME: ${SESSION_COOKIE_NAME:-clinica_sid}
+      CSRF_COOKIE_NAME: ${CSRF_COOKIE_NAME:-clinica_csrf}
+      SESSION_TTL_MINUTES: ${SESSION_TTL_MINUTES:-480}
+      COOKIE_SECURE: ${COOKIE_SECURE:-true}
+      MAX_FAILED_LOGIN_ATTEMPTS: ${MAX_FAILED_LOGIN_ATTEMPTS:-5}
+      LOCKOUT_DURATION_MINUTES: ${LOCKOUT_DURATION_MINUTES:-15}
+      RECOVERY_TOKEN_TTL_MINUTES: ${RECOVERY_TOKEN_TTL_MINUTES:-15}
+      THROTTLE_TTL_MS: ${THROTTLE_TTL_MS:-60000}
+      THROTTLE_LIMIT: ${THROTTLE_LIMIT:-120}
+      AUTH_THROTTLE_LIMIT: ${AUTH_THROTTLE_LIMIT:-10}
+      SWAGGER_ENABLED: ${SWAGGER_ENABLED:-false}
+      SEED_ADMIN_INITIAL_PASSWORD: ${SEED_ADMIN_INITIAL_PASSWORD:?SEED_ADMIN_INITIAL_PASSWORD is required}
+      RUN_DB_SEED_ON_BOOT: ${RUN_DB_SEED_ON_BOOT:-true}
+    healthcheck:
+      test: ['CMD', 'curl', '-f', 'http://127.0.0.1:4000/api/v1/health/live']
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    labels:
+      - 'traefik.enable=true'
+      - 'traefik.docker.network=dokploy-network'
+      - 'traefik.http.routers.clinica-api.rule=Host(`${CLINICA_DOMAIN:-clinica.meqc.win}`) && PathPrefix(`/api/v1`)'
+      - 'traefik.http.routers.clinica-api.entrypoints=websecure'
+      - 'traefik.http.routers.clinica-api.tls=true'
+      - 'traefik.http.routers.clinica-api.tls.certresolver=letsencrypt'
+      - 'traefik.http.routers.clinica-api.priority=200'
+      - 'traefik.http.services.clinica-api.loadbalancer.server.port=4000'
+    networks:
+      - clinica_internal_net
+      - dokploy-network
+
+  web:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/web.Dockerfile
+      args:
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-https://clinica.meqc.win/api/v1}
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      TZ: ${TZ:-America/Lima}
+      NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-https://clinica.meqc.win/api/v1}
+      INTERNAL_API_URL: http://api:4000/api/v1
+    healthcheck:
+      test: ['CMD', 'curl', '-f', 'http://127.0.0.1:3000/api/health']
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 25s
+    labels:
+      - 'traefik.enable=true'
+      - 'traefik.docker.network=dokploy-network'
+      - 'traefik.http.routers.clinica-web.rule=Host(`${CLINICA_DOMAIN:-clinica.meqc.win}`)'
+      - 'traefik.http.routers.clinica-web.entrypoints=websecure'
+      - 'traefik.http.routers.clinica-web.tls=true'
+      - 'traefik.http.routers.clinica-web.tls.certresolver=letsencrypt'
+      - 'traefik.http.routers.clinica-web.priority=100'
+      - 'traefik.http.services.clinica-web.loadbalancer.server.port=3000'
+    networks:
+      - clinica_internal_net
+      - dokploy-network
+
+volumes:
+  clinica_postgres_data:
+    driver: local
+  clinica_minio_data:
+    driver: local
+
+networks:
+  clinica_internal_net:
+    driver: bridge
+  dokploy-network:
+    external: true

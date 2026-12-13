@@ -12,6 +12,7 @@ import { AuditService } from '../audit/audit.service';
 import { parseIsoCalendarDate } from '../patients/age.util';
 import type {
   CreateConsultingRoomDto,
+  CreateDoctorScheduleBatchDto,
   CreateDoctorScheduleDto,
   CreateHolidayDto,
   CreateScheduleExceptionDto,
@@ -437,6 +438,119 @@ export class SchedulesService {
     });
 
     return this.serializeSchedule(created);
+  }
+
+  async createScheduleBatch(
+    dto: CreateDoctorScheduleBatchDto,
+    actor: AuthenticatedPrincipal,
+    request: Request,
+  ) {
+    const validFrom = parseIsoCalendarDate(dto.validFrom);
+    const validTo = dto.validTo ? parseIsoCalendarDate(dto.validTo) : null;
+    if (validTo && validTo < validFrom) {
+      throw new BadRequestException('validTo debe ser igual o posterior a validFrom');
+    }
+
+    const window = validateScheduleWindow({
+      startTime: dto.startTime,
+      endTime: dto.endTime,
+      breakStartTime: dto.breakStartTime ?? null,
+      breakEndTime: dto.breakEndTime ?? null,
+      slotDurationMin: dto.slotDurationMin,
+    });
+
+    const sortedDays = Array.from(new Set(dto.daysOfWeek)).sort((a, b) => a - b);
+    const dayLabels: Record<number, string> = {
+      1: 'Lunes',
+      2: 'Martes',
+      3: 'Miércoles',
+      4: 'Jueves',
+      5: 'Viernes',
+      6: 'Sábado',
+      7: 'Domingo',
+    };
+
+    for (const dayOfWeek of sortedDays) {
+      try {
+        await this.assertNoScheduleContradictions({
+          doctorId: dto.doctorId,
+          specialtyId: dto.specialtyId,
+          consultingRoomId: dto.consultingRoomId ?? null,
+          dayOfWeek,
+          startMin: window.start.minutes,
+          endMin: window.end.minutes,
+          validFrom,
+          validTo,
+        });
+      } catch (error: unknown) {
+        if (error instanceof ConflictException) {
+          const resp = error.getResponse();
+          const baseMsg =
+            typeof resp === 'object' && resp !== null && 'message' in resp
+              ? String((resp as { message: unknown }).message)
+              : error.message;
+          const code =
+            typeof resp === 'object' && resp !== null && 'error' in resp
+              ? String((resp as { error: unknown }).error)
+              : 'SCHEDULE_CONFLICT';
+          throw new ConflictException({
+            error: code,
+            message: `${dayLabels[dayOfWeek] ?? `Día ${dayOfWeek}`}: ${baseMsg}`,
+          });
+        }
+        throw error;
+      }
+    }
+
+    const createdItems = await this.prisma.$transaction(
+      sortedDays.map((dayOfWeek) =>
+        this.prisma.doctorSchedule.create({
+          data: {
+            doctorId: dto.doctorId,
+            specialtyId: dto.specialtyId,
+            consultingRoomId: dto.consultingRoomId ?? null,
+            dayOfWeek,
+            startTime: window.start.utcDate,
+            endTime: window.end.utcDate,
+            breakStartTime: window.breakStart?.utcDate ?? null,
+            breakEndTime: window.breakEnd?.utcDate ?? null,
+            slotDurationMin: dto.slotDurationMin,
+            validFrom,
+            validTo,
+            isActive: true,
+            createdByUserId: actor.userId,
+          },
+          include: SCHEDULE_INCLUDE,
+        }),
+      ),
+    );
+
+    await this.auditService.record({
+      actorUserId: actor.userId,
+      sessionId: actor.sessionId,
+      action: 'SCHEDULE_BATCH_CREATED',
+      entityName: 'doctor_schedules',
+      entityId: createdItems[0]?.id ?? null,
+      outcome: AuditOutcome.SUCCESS,
+      request,
+      newValues: {
+        doctorId: dto.doctorId,
+        specialtyId: dto.specialtyId,
+        consultingRoomId: dto.consultingRoomId ?? null,
+        daysOfWeek: sortedDays,
+        startTime: dto.startTime,
+        endTime: dto.endTime,
+        breakStartTime: dto.breakStartTime ?? null,
+        breakEndTime: dto.breakEndTime ?? null,
+        slotDurationMin: dto.slotDurationMin,
+        createdCount: createdItems.length,
+      },
+    });
+
+    return {
+      createdCount: createdItems.length,
+      items: createdItems.map((item) => this.serializeSchedule(item)),
+    };
   }
 
   async updateSchedule(
