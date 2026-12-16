@@ -168,6 +168,17 @@ export class PrescriptionsService {
           }
         : null,
       pdfUrl: `/api/v1/prescriptions/${row.id}/pdf`,
+      consent: {
+        acknowledged: row.consentAcknowledged,
+        acknowledgedAt: row.consentAcknowledgedAt?.toISOString() ?? null,
+        text: row.consentText,
+        checklist: row.consentChecklist,
+        givenBy: row.consentGivenBy,
+        signerName: row.consentSignerName,
+        signerDocument: row.consentSignerDocument,
+        signerRelation: row.consentSignerRelation,
+        notes: row.consentNotes,
+      },
     };
   }
 
@@ -282,6 +293,20 @@ export class PrescriptionsService {
         quantityUnit: item.quantityUnit,
         instructions: item.instructions,
       })),
+      consent: {
+        acknowledged: row.consentAcknowledged,
+        acknowledgedAt: row.consentAcknowledgedAt,
+        text: row.consentText,
+        checklist:
+          row.consentChecklist && typeof row.consentChecklist === 'object'
+            ? (row.consentChecklist as Record<string, boolean>)
+            : null,
+        givenBy: row.consentGivenBy,
+        signerName: row.consentSignerName,
+        signerDocument: row.consentSignerDocument,
+        signerRelation: row.consentSignerRelation,
+        notes: row.consentNotes,
+      },
     });
   }
 
@@ -480,6 +505,10 @@ export class PrescriptionsService {
         };
       });
 
+      const defaultConsentText =
+        'Declaro haber recibido explicación clara y comprensible sobre mi diagnóstico, el tratamiento indicado (dosis, horarios, vía y duración), posibles efectos adversos y signos de alarma, habiendo absuelto todas mis dudas. Me comprometo a seguir las indicaciones y acudir a control o emergencia si presento signos de alarma.';
+      const consentAck = dto.consentAcknowledged ?? false;
+
       const prescription = await tx.prescription.create({
         data: {
           prescriptionNumber,
@@ -489,6 +518,17 @@ export class PrescriptionsService {
           issuedAt: now,
           validUntil,
           generalIndications: dto.generalIndications?.trim() || null,
+          consentAcknowledged: consentAck,
+          consentAcknowledgedAt: consentAck ? now : null,
+          consentText: dto.consentText?.trim() || defaultConsentText,
+          consentChecklist: dto.consentChecklist
+            ? (dto.consentChecklist as Prisma.InputJsonValue)
+            : Prisma.JsonNull,
+          consentGivenBy: dto.consentGivenBy?.trim() || (consentAck ? 'PATIENT' : null),
+          consentSignerName: dto.consentSignerName?.trim() || null,
+          consentSignerDocument: dto.consentSignerDocument?.trim() || null,
+          consentSignerRelation: dto.consentSignerRelation?.trim() || null,
+          consentNotes: dto.consentNotes?.trim() || null,
           createdByUserId: actor.userId,
           items: {
             create: preparedItems,

@@ -3,9 +3,11 @@ import { Type } from 'class-transformer';
 import {
   ArrayMinSize,
   IsArray,
+  IsBoolean,
   IsInt,
   IsNotEmpty,
   IsNumber,
+  IsObject,
   IsOptional,
   IsString,
   IsUUID,
@@ -117,6 +119,53 @@ export class CreatePrescriptionDto {
   @ValidateNested({ each: true })
   @Type(() => PrescriptionItemInputDto)
   items!: PrescriptionItemInputDto[];
+
+  // Mini consentimiento informado / conformidad del paciente
+  @ApiPropertyOptional({ default: true, description: 'Confirmación de explicación al paciente' })
+  @IsOptional()
+  @IsBoolean()
+  consentAcknowledged?: boolean;
+
+  @ApiPropertyOptional({ description: 'Texto del mini consentimiento que se imprime en la receta' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(2000)
+  consentText?: string;
+
+  @ApiPropertyOptional({ description: 'Checklist de puntos explicados al paciente' })
+  @IsOptional()
+  @IsObject()
+  consentChecklist?: Record<string, boolean>;
+
+  @ApiPropertyOptional({ example: 'PATIENT', description: 'PATIENT | REPRESENTATIVE' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(20)
+  consentGivenBy?: string;
+
+  @ApiPropertyOptional({ example: 'Juan Pérez Quispe' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  consentSignerName?: string;
+
+  @ApiPropertyOptional({ example: '71234567' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(30)
+  consentSignerDocument?: string;
+
+  @ApiPropertyOptional({ example: 'Madre / Apoderado' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(60)
+  consentSignerRelation?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  consentNotes?: string;
 }
 
 export class QueryPrescriptionsDto {

@@ -428,89 +428,89 @@ model User {
   usersCreated  User[] @relation("UserCreatedBy")
   usersUpdated  User[] @relation("UserUpdatedBy")
 
-  userRoles                 UserRole[]                    @relation("UserRoleUser")
-  userRolesAssigned         UserRole[]                    @relation("UserRoleAssignedBy")
-  rolePermissionsGranted    RolePermission[]              @relation("RolePermissionGrantedBy")
-  sessions                  UserSession[]
-  auditLogs                 AuditLog[]
-  doctorProfile             Doctor?                       @relation("DoctorUser")
-  rolesCreated              Role[]                        @relation("RoleCreatedBy")
-  rolesUpdated              Role[]                        @relation("RoleUpdatedBy")
-  doctorsCreated            Doctor[]                      @relation("DoctorCreatedBy")
-  doctorsUpdated            Doctor[]                      @relation("DoctorUpdatedBy")
-  specialtiesCreated        Specialty[]                   @relation("SpecialtyCreatedBy")
-  specialtiesUpdated        Specialty[]                   @relation("SpecialtyUpdatedBy")
-  doctorSpecialtiesCreated  DoctorSpecialty[]             @relation("DoctorSpecialtyCreatedBy")
-  consultingRoomsCreated    ConsultingRoom[]              @relation("ConsultingRoomCreatedBy")
-  consultingRoomsUpdated    ConsultingRoom[]              @relation("ConsultingRoomUpdatedBy")
-  doctorSchedulesCreated    DoctorSchedule[]              @relation("DoctorScheduleCreatedBy")
-  doctorSchedulesUpdated    DoctorSchedule[]              @relation("DoctorScheduleUpdatedBy")
-  scheduleExceptionsCreated DoctorScheduleException[]     @relation("ScheduleExceptionCreatedBy")
-  scheduleExceptionsUpdated DoctorScheduleException[]     @relation("ScheduleExceptionUpdatedBy")
-  patientsCreated           Patient[]                     @relation("PatientCreatedBy")
-  patientsUpdated           Patient[]                     @relation("PatientUpdatedBy")
-  patientIdsCreated         PatientIdentifier[]           @relation("PatientIdentifierCreatedBy")
-  patientIdsUpdated         PatientIdentifier[]           @relation("PatientIdentifierUpdatedBy")
-  allergiesRecorded         PatientAllergy[]              @relation("PatientAllergyRecordedBy")
-  allergiesUpdated          PatientAllergy[]              @relation("PatientAllergyUpdatedBy")
-  medicalHistoriesRecorded  PatientMedicalHistory[]       @relation("PatientMedicalHistoryRecordedBy")
-  medicalHistoriesUpdated   PatientMedicalHistory[]       @relation("PatientMedicalHistoryUpdatedBy")
-  patientContactsCreated    PatientContact[]              @relation("PatientContactCreatedBy")
-  patientContactsUpdated    PatientContact[]              @relation("PatientContactUpdatedBy")
-  appointmentsCreated       Appointment[]                 @relation("AppointmentCreatedBy")
-  appointmentsUpdated       Appointment[]                 @relation("AppointmentUpdatedBy")
-  appointmentsCancelled     Appointment[]                 @relation("AppointmentCancelledBy")
-  appointmentStatusChanges  AppointmentStatusHistory[]    @relation("AppointmentStatusChangedBy")
-  waitingQueueCreated       WaitingQueueEntry[]           @relation("WaitingQueueCreatedBy")
-  waitingQueueUpdated       WaitingQueueEntry[]           @relation("WaitingQueueUpdatedBy")
-  appointmentServicesAdded  AppointmentService[]          @relation("AppointmentServiceCreatedBy")
-  remindersProcessed        AppointmentReminder[]         @relation("AppointmentReminderProcessedBy")
-  templatesCreated          ClinicalTemplate[]            @relation("ClinicalTemplateCreatedBy")
-  templatesUpdated          ClinicalTemplate[]            @relation("ClinicalTemplateUpdatedBy")
-  consultationsCreated      Consultation[]                @relation("ConsultationCreatedBy")
-  consultationsUpdated      Consultation[]                @relation("ConsultationUpdatedBy")
-  consultationNotesAuthored ConsultationNote[]            @relation("ConsultationNoteAuthor")
-  vitalSignsRecorded        VitalSign[]                   @relation("VitalSignRecordedBy")
-  diagnosesRecorded         ConsultationDiagnosis[]       @relation("ConsultationDiagnosisRecordedBy")
-  medicationsCreated        Medication[]                  @relation("MedicationCreatedBy")
-  medicationsUpdated        Medication[]                  @relation("MedicationUpdatedBy")
-  prescriptionsCreated      Prescription[]                @relation("PrescriptionCreatedBy")
-  prescriptionsUpdated      Prescription[]                @relation("PrescriptionUpdatedBy")
-  prescriptionDocsCreated   PrescriptionDocument[]        @relation("PrescriptionDocumentCreatedBy")
-  ancillaryOrdersCreated    AncillaryOrder[]              @relation("AncillaryOrderCreatedBy")
-  ancillaryOrdersUpdated    AncillaryOrder[]              @relation("AncillaryOrderUpdatedBy")
-  ancillaryStatusChanges    AncillaryOrderStatusHistory[] @relation("AncillaryOrderStatusChangedBy")
-  ancillaryResultsPerformed  AncillaryResult[]             @relation("AncillaryResultPerformedBy")
-  ancillaryResultsAuthorized AncillaryResult[]             @relation("AncillaryResultAuthorizedBy")
-  ancillaryResultsCreated    AncillaryResult[]             @relation("AncillaryResultCreatedBy")
-  ancillaryResultsUpdated   AncillaryResult[]             @relation("AncillaryResultUpdatedBy")
-  documentsIssued           ClinicalDocument[]            @relation("DocumentIssuedBy")
-  documentsCreated          ClinicalDocument[]            @relation("DocumentCreatedBy")
-  documentsUpdated          ClinicalDocument[]            @relation("DocumentUpdatedBy")
-  servicesCreated           ServiceCatalog[]              @relation("ServiceCatalogCreatedBy")
-  servicesUpdated           ServiceCatalog[]              @relation("ServiceCatalogUpdatedBy")
-  paymentMethodsCreated     PaymentMethod[]               @relation("PaymentMethodCreatedBy")
-  paymentMethodsUpdated     PaymentMethod[]               @relation("PaymentMethodUpdatedBy")
-  cashRegistersCreated      CashRegister[]                @relation("CashRegisterCreatedBy")
-  cashRegistersUpdated      CashRegister[]                @relation("CashRegisterUpdatedBy")
-  cashClosuresOpened        CashClosure[]                 @relation("CashClosureOpenedBy")
-  cashClosuresClosed        CashClosure[]                 @relation("CashClosureClosedBy")
-  paymentsCollected         Payment[]                     @relation("PaymentCashier")
-  paymentsVoided            Payment[]                     @relation("PaymentVoidedBy")
-  paymentsRefunded          Payment[]                     @relation("PaymentRefundedBy")
-  appointmentServicesCancelled AppointmentService[]       @relation("AppointmentServiceCancelledBy")
-  cashMovementsRecorded     CashMovement[]                @relation("CashMovementRecordedBy")
-  cashMovementsAuthorized   CashMovement[]                @relation("CashMovementAuthorizedBy")
-  settlementsApproved       DoctorSettlement[]            @relation("DoctorSettlementApprovedBy")
-  settlementsCreated        DoctorSettlement[]            @relation("DoctorSettlementCreatedBy")
-  settlementsUpdated        DoctorSettlement[]            @relation("DoctorSettlementUpdatedBy")
-  filesUploaded             FileObject[]                  @relation("FileUploadedBy")
-  fileVersionsUploaded      FileVersion[]                 @relation("FileVersionUploadedBy")
-  documentRelationsCreated  DocumentRelation[]            @relation("DocumentRelationCreatedBy")
-  recoveryRequests          PasswordRecoveryRequest[]     @relation("RecoveryTargetUser")
-  recoveryRequestsIssued    PasswordRecoveryRequest[]     @relation("RecoveryIssuedByUser")
-  holidaysCreated           ClinicHoliday[]               @relation("ClinicHolidayCreatedBy")
-  holidaysUpdated           ClinicHoliday[]               @relation("ClinicHolidayUpdatedBy")
+  userRoles                    UserRole[]                    @relation("UserRoleUser")
+  userRolesAssigned            UserRole[]                    @relation("UserRoleAssignedBy")
+  rolePermissionsGranted       RolePermission[]              @relation("RolePermissionGrantedBy")
+  sessions                     UserSession[]
+  auditLogs                    AuditLog[]
+  doctorProfile                Doctor?                       @relation("DoctorUser")
+  rolesCreated                 Role[]                        @relation("RoleCreatedBy")
+  rolesUpdated                 Role[]                        @relation("RoleUpdatedBy")
+  doctorsCreated               Doctor[]                      @relation("DoctorCreatedBy")
+  doctorsUpdated               Doctor[]                      @relation("DoctorUpdatedBy")
+  specialtiesCreated           Specialty[]                   @relation("SpecialtyCreatedBy")
+  specialtiesUpdated           Specialty[]                   @relation("SpecialtyUpdatedBy")
+  doctorSpecialtiesCreated     DoctorSpecialty[]             @relation("DoctorSpecialtyCreatedBy")
+  consultingRoomsCreated       ConsultingRoom[]              @relation("ConsultingRoomCreatedBy")
+  consultingRoomsUpdated       ConsultingRoom[]              @relation("ConsultingRoomUpdatedBy")
+  doctorSchedulesCreated       DoctorSchedule[]              @relation("DoctorScheduleCreatedBy")
+  doctorSchedulesUpdated       DoctorSchedule[]              @relation("DoctorScheduleUpdatedBy")
+  scheduleExceptionsCreated    DoctorScheduleException[]     @relation("ScheduleExceptionCreatedBy")
+  scheduleExceptionsUpdated    DoctorScheduleException[]     @relation("ScheduleExceptionUpdatedBy")
+  patientsCreated              Patient[]                     @relation("PatientCreatedBy")
+  patientsUpdated              Patient[]                     @relation("PatientUpdatedBy")
+  patientIdsCreated            PatientIdentifier[]           @relation("PatientIdentifierCreatedBy")
+  patientIdsUpdated            PatientIdentifier[]           @relation("PatientIdentifierUpdatedBy")
+  allergiesRecorded            PatientAllergy[]              @relation("PatientAllergyRecordedBy")
+  allergiesUpdated             PatientAllergy[]              @relation("PatientAllergyUpdatedBy")
+  medicalHistoriesRecorded     PatientMedicalHistory[]       @relation("PatientMedicalHistoryRecordedBy")
+  medicalHistoriesUpdated      PatientMedicalHistory[]       @relation("PatientMedicalHistoryUpdatedBy")
+  patientContactsCreated       PatientContact[]              @relation("PatientContactCreatedBy")
+  patientContactsUpdated       PatientContact[]              @relation("PatientContactUpdatedBy")
+  appointmentsCreated          Appointment[]                 @relation("AppointmentCreatedBy")
+  appointmentsUpdated          Appointment[]                 @relation("AppointmentUpdatedBy")
+  appointmentsCancelled        Appointment[]                 @relation("AppointmentCancelledBy")
+  appointmentStatusChanges     AppointmentStatusHistory[]    @relation("AppointmentStatusChangedBy")
+  waitingQueueCreated          WaitingQueueEntry[]           @relation("WaitingQueueCreatedBy")
+  waitingQueueUpdated          WaitingQueueEntry[]           @relation("WaitingQueueUpdatedBy")
+  appointmentServicesAdded     AppointmentService[]          @relation("AppointmentServiceCreatedBy")
+  remindersProcessed           AppointmentReminder[]         @relation("AppointmentReminderProcessedBy")
+  templatesCreated             ClinicalTemplate[]            @relation("ClinicalTemplateCreatedBy")
+  templatesUpdated             ClinicalTemplate[]            @relation("ClinicalTemplateUpdatedBy")
+  consultationsCreated         Consultation[]                @relation("ConsultationCreatedBy")
+  consultationsUpdated         Consultation[]                @relation("ConsultationUpdatedBy")
+  consultationNotesAuthored    ConsultationNote[]            @relation("ConsultationNoteAuthor")
+  vitalSignsRecorded           VitalSign[]                   @relation("VitalSignRecordedBy")
+  diagnosesRecorded            ConsultationDiagnosis[]       @relation("ConsultationDiagnosisRecordedBy")
+  medicationsCreated           Medication[]                  @relation("MedicationCreatedBy")
+  medicationsUpdated           Medication[]                  @relation("MedicationUpdatedBy")
+  prescriptionsCreated         Prescription[]                @relation("PrescriptionCreatedBy")
+  prescriptionsUpdated         Prescription[]                @relation("PrescriptionUpdatedBy")
+  prescriptionDocsCreated      PrescriptionDocument[]        @relation("PrescriptionDocumentCreatedBy")
+  ancillaryOrdersCreated       AncillaryOrder[]              @relation("AncillaryOrderCreatedBy")
+  ancillaryOrdersUpdated       AncillaryOrder[]              @relation("AncillaryOrderUpdatedBy")
+  ancillaryStatusChanges       AncillaryOrderStatusHistory[] @relation("AncillaryOrderStatusChangedBy")
+  ancillaryResultsPerformed    AncillaryResult[]             @relation("AncillaryResultPerformedBy")
+  ancillaryResultsAuthorized   AncillaryResult[]             @relation("AncillaryResultAuthorizedBy")
+  ancillaryResultsCreated      AncillaryResult[]             @relation("AncillaryResultCreatedBy")
+  ancillaryResultsUpdated      AncillaryResult[]             @relation("AncillaryResultUpdatedBy")
+  documentsIssued              ClinicalDocument[]            @relation("DocumentIssuedBy")
+  documentsCreated             ClinicalDocument[]            @relation("DocumentCreatedBy")
+  documentsUpdated             ClinicalDocument[]            @relation("DocumentUpdatedBy")
+  servicesCreated              ServiceCatalog[]              @relation("ServiceCatalogCreatedBy")
+  servicesUpdated              ServiceCatalog[]              @relation("ServiceCatalogUpdatedBy")
+  paymentMethodsCreated        PaymentMethod[]               @relation("PaymentMethodCreatedBy")
+  paymentMethodsUpdated        PaymentMethod[]               @relation("PaymentMethodUpdatedBy")
+  cashRegistersCreated         CashRegister[]                @relation("CashRegisterCreatedBy")
+  cashRegistersUpdated         CashRegister[]                @relation("CashRegisterUpdatedBy")
+  cashClosuresOpened           CashClosure[]                 @relation("CashClosureOpenedBy")
+  cashClosuresClosed           CashClosure[]                 @relation("CashClosureClosedBy")
+  paymentsCollected            Payment[]                     @relation("PaymentCashier")
+  paymentsVoided               Payment[]                     @relation("PaymentVoidedBy")
+  paymentsRefunded             Payment[]                     @relation("PaymentRefundedBy")
+  appointmentServicesCancelled AppointmentService[]          @relation("AppointmentServiceCancelledBy")
+  cashMovementsRecorded        CashMovement[]                @relation("CashMovementRecordedBy")
+  cashMovementsAuthorized      CashMovement[]                @relation("CashMovementAuthorizedBy")
+  settlementsApproved          DoctorSettlement[]            @relation("DoctorSettlementApprovedBy")
+  settlementsCreated           DoctorSettlement[]            @relation("DoctorSettlementCreatedBy")
+  settlementsUpdated           DoctorSettlement[]            @relation("DoctorSettlementUpdatedBy")
+  filesUploaded                FileObject[]                  @relation("FileUploadedBy")
+  fileVersionsUploaded         FileVersion[]                 @relation("FileVersionUploadedBy")
+  documentRelationsCreated     DocumentRelation[]            @relation("DocumentRelationCreatedBy")
+  recoveryRequests             PasswordRecoveryRequest[]     @relation("RecoveryTargetUser")
+  recoveryRequestsIssued       PasswordRecoveryRequest[]     @relation("RecoveryIssuedByUser")
+  holidaysCreated              ClinicHoliday[]               @relation("ClinicHolidayCreatedBy")
+  holidaysUpdated              ClinicHoliday[]               @relation("ClinicHolidayUpdatedBy")
 
   @@index([status, deletedAt])
   @@index([lastName, firstName])
@@ -723,6 +723,7 @@ model Specialty {
   clinicalTemplates ClinicalTemplate[]
   consultations     Consultation[]
   services          ServiceCatalog[]
+  clinicalProtocols ClinicalProtocol[]
 
   @@index([isActive, deletedAt])
   @@map("specialties")
@@ -950,20 +951,20 @@ model PatientAllergy {
 }
 
 model PatientMedicalHistory {
-  id               String                 @id @default(uuid()) @db.Uuid
-  patientId        String                 @map("patient_id") @db.Uuid
+  id                 String                 @id @default(uuid()) @db.Uuid
+  patientId          String                 @map("patient_id") @db.Uuid
   category           MedicalHistoryCategory
   conditionName      String                 @map("condition_name") @db.VarChar(180)
   familyRelationship String?                @map("family_relationship") @db.VarChar(60)
   cie10Id            String?                @map("cie10_id") @db.Uuid
-  clinicalStatus   ClinicalRecordStatus   @default(ACTIVE) @map("clinical_status")
-  diagnosedYear    Int?                   @map("diagnosed_year")
-  notes            String?                @db.Text
-  recordedByUserId String                 @map("recorded_by_user_id") @db.Uuid
-  updatedByUserId  String?                @map("updated_by_user_id") @db.Uuid
-  createdAt        DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt        DateTime               @updatedAt @map("updated_at") @db.Timestamptz(6)
-  deletedAt        DateTime?              @map("deleted_at") @db.Timestamptz(6)
+  clinicalStatus     ClinicalRecordStatus   @default(ACTIVE) @map("clinical_status")
+  diagnosedYear      Int?                   @map("diagnosed_year")
+  notes              String?                @db.Text
+  recordedByUserId   String                 @map("recorded_by_user_id") @db.Uuid
+  updatedByUserId    String?                @map("updated_by_user_id") @db.Uuid
+  createdAt          DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime               @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt          DateTime?              @map("deleted_at") @db.Timestamptz(6)
 
   patient        Patient       @relation(fields: [patientId], references: [id], onDelete: Restrict)
   cie10          Cie10Catalog? @relation(fields: [cie10Id], references: [id], onDelete: Restrict)
@@ -1355,46 +1356,66 @@ model ConsultationDiagnosis {
 
 /// Catálogo de medicamentos (DCI / PNUME / DIGEMID). Vacío en seed inicial hasta carga oficial.
 model Medication {
-  id                  String    @id @default(uuid()) @db.Uuid
-  code                String    @unique @db.VarChar(40)
-  genericName         String    @map("generic_name") @db.VarChar(200)
-  commercialName      String?   @map("commercial_name") @db.VarChar(200)
-  presentation        String?   @db.VarChar(150)
-  concentration       String    @db.VarChar(100)
-  pharmaceuticalForm  String    @map("pharmaceutical_form") @db.VarChar(100)
-  administrationRoute String    @map("administration_route") @db.VarChar(80)
-  isControlled        Boolean   @default(false) @map("is_controlled")
-  isActive            Boolean   @default(true) @map("is_active")
-  createdByUserId     String?   @map("created_by_user_id") @db.Uuid
-  updatedByUserId     String?   @map("updated_by_user_id") @db.Uuid
-  createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt           DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
-  deletedAt           DateTime? @map("deleted_at") @db.Timestamptz(6)
+  id                   String    @id @default(uuid()) @db.Uuid
+  code                 String    @unique @db.VarChar(40)
+  genericName          String    @map("generic_name") @db.VarChar(200)
+  commercialName       String?   @map("commercial_name") @db.VarChar(200)
+  presentation         String?   @db.VarChar(150)
+  concentration        String    @db.VarChar(100)
+  pharmaceuticalForm   String    @map("pharmaceutical_form") @db.VarChar(100)
+  administrationRoute  String    @map("administration_route") @db.VarChar(80)
+  isControlled         Boolean   @default(false) @map("is_controlled")
+  /// Clase terapéutica (Antibiótico, AINE, Antihipertensivo...) para agrupar y filtrar.
+  therapeuticClass     String?   @map("therapeutic_class") @db.VarChar(120)
+  atcCode              String?   @map("atc_code") @db.VarChar(10)
+  /// true = venta bajo receta; false = venta libre
+  requiresPrescription Boolean   @default(true) @map("requires_prescription")
+  /// Datos de la farmacia (opcionales, vienen del catálogo de la dueña)
+  barcode              String?   @db.VarChar(40)
+  isActive             Boolean   @default(true) @map("is_active")
+  createdByUserId      String?   @map("created_by_user_id") @db.Uuid
+  updatedByUserId      String?   @map("updated_by_user_id") @db.Uuid
+  createdAt            DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt            DateTime? @map("deleted_at") @db.Timestamptz(6)
 
-  createdByUser     User?              @relation("MedicationCreatedBy", fields: [createdByUserId], references: [id], onDelete: Restrict)
-  updatedByUser     User?              @relation("MedicationUpdatedBy", fields: [updatedByUserId], references: [id], onDelete: Restrict)
+  createdByUser     User?                 @relation("MedicationCreatedBy", fields: [createdByUserId], references: [id], onDelete: Restrict)
+  updatedByUser     User?                 @relation("MedicationUpdatedBy", fields: [updatedByUserId], references: [id], onDelete: Restrict)
   prescriptionItems PrescriptionItem[]
+  groupItems        MedicationGroupItem[]
 
   @@index([genericName])
+  @@index([therapeuticClass])
   @@index([isActive, deletedAt])
   @@map("medications")
 }
 
 model Prescription {
-  id                 String             @id @default(uuid()) @db.Uuid
-  prescriptionNumber String             @unique @map("prescription_number") @db.VarChar(30)
-  consultationId     String             @map("consultation_id") @db.Uuid
-  patientId          String             @map("patient_id") @db.Uuid
-  doctorId           String             @map("doctor_id") @db.Uuid
-  status             PrescriptionStatus @default(ACTIVE)
-  issuedAt           DateTime           @default(now()) @map("issued_at") @db.Timestamptz(6)
-  validUntil         DateTime?          @map("valid_until") @db.Date
-  generalIndications String?            @map("general_indications") @db.Text
-  createdByUserId    String             @map("created_by_user_id") @db.Uuid
-  updatedByUserId    String?            @map("updated_by_user_id") @db.Uuid
-  createdAt          DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt          DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
-  deletedAt          DateTime?          @map("deleted_at") @db.Timestamptz(6)
+  id                    String             @id @default(uuid()) @db.Uuid
+  prescriptionNumber    String             @unique @map("prescription_number") @db.VarChar(30)
+  consultationId        String             @map("consultation_id") @db.Uuid
+  patientId             String             @map("patient_id") @db.Uuid
+  doctorId              String             @map("doctor_id") @db.Uuid
+  status                PrescriptionStatus @default(ACTIVE)
+  issuedAt              DateTime           @default(now()) @map("issued_at") @db.Timestamptz(6)
+  validUntil            DateTime?          @map("valid_until") @db.Date
+  generalIndications    String?            @map("general_indications") @db.Text
+  /// Mini consentimiento informado: el paciente (o su responsable) declara haber recibido
+  /// explicación completa. Se guarda el texto exacto y el checklist marcado como evidencia.
+  consentAcknowledged   Boolean            @default(false) @map("consent_acknowledged")
+  consentAcknowledgedAt DateTime?          @map("consent_acknowledged_at") @db.Timestamptz(6)
+  consentText           String?            @map("consent_text") @db.Text
+  consentChecklist      Json?              @map("consent_checklist") @db.JsonB
+  consentGivenBy        String?            @map("consent_given_by") @db.VarChar(20)
+  consentSignerName     String?            @map("consent_signer_name") @db.VarChar(200)
+  consentSignerDocument String?            @map("consent_signer_document") @db.VarChar(30)
+  consentSignerRelation String?            @map("consent_signer_relation") @db.VarChar(60)
+  consentNotes          String?            @map("consent_notes") @db.VarChar(500)
+  createdByUserId       String             @map("created_by_user_id") @db.Uuid
+  updatedByUserId       String?            @map("updated_by_user_id") @db.Uuid
+  createdAt             DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt             DateTime?          @map("deleted_at") @db.Timestamptz(6)
 
   consultation  Consultation @relation(fields: [consultationId], references: [id], onDelete: Restrict)
   patient       Patient      @relation(fields: [patientId], references: [id], onDelete: Restrict)
@@ -1413,8 +1434,8 @@ model Prescription {
 }
 
 model PrescriptionItem {
-  id                  String   @id @default(uuid()) @db.Uuid
-  prescriptionId      String   @map("prescription_id") @db.Uuid
+  id                         String   @id @default(uuid()) @db.Uuid
+  prescriptionId             String   @map("prescription_id") @db.Uuid
   medicationId               String?  @map("medication_id") @db.Uuid
   medicationCodeSnapshot     String?  @map("medication_code_snapshot") @db.VarChar(40)
   medicationNameSnapshot     String?  @map("medication_name_snapshot") @db.VarChar(200)
@@ -1423,16 +1444,16 @@ model PrescriptionItem {
   concentrationSnapshot      String?  @map("concentration_snapshot") @db.VarChar(100)
   pharmaceuticalFormSnapshot String?  @map("pharmaceutical_form_snapshot") @db.VarChar(100)
   dciDescription             String   @map("dci_description") @db.VarChar(250)
-  dose                String   @db.VarChar(100)
-  frequency           String   @db.VarChar(100)
-  administrationRoute String   @map("administration_route") @db.VarChar(80)
-  duration            String   @db.VarChar(100)
-  totalQuantity       Decimal  @map("total_quantity") @db.Decimal(10, 2)
-  quantityUnit        String   @map("quantity_unit") @db.VarChar(50)
-  instructions        String?  @db.Text
-  sortOrder           Int      @default(1) @map("sort_order")
-  createdAt           DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt           DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  dose                       String   @db.VarChar(100)
+  frequency                  String   @db.VarChar(100)
+  administrationRoute        String   @map("administration_route") @db.VarChar(80)
+  duration                   String   @db.VarChar(100)
+  totalQuantity              Decimal  @map("total_quantity") @db.Decimal(10, 2)
+  quantityUnit               String   @map("quantity_unit") @db.VarChar(50)
+  instructions               String?  @db.Text
+  sortOrder                  Int      @default(1) @map("sort_order")
+  createdAt                  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                  DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   prescription Prescription @relation(fields: [prescriptionId], references: [id], onDelete: Restrict)
   medication   Medication?  @relation(fields: [medicationId], references: [id], onDelete: Restrict)
@@ -1476,6 +1497,8 @@ model AncillaryOrder {
   status             AncillaryOrderStatus @default(ORDERED)
   clinicalIndication String?              @map("clinical_indication") @db.Text
   observations       String?              @db.Text
+  /// Datos estructurados de la solicitud (ayuno, embarazo/FUR, medicación actual, muestra...)
+  requestDetails     Json?                @map("request_details") @db.JsonB
   cie10Id            String?              @map("cie10_id") @db.Uuid
   orderedAt          DateTime             @default(now()) @map("ordered_at") @db.Timestamptz(6)
   completedAt        DateTime?            @map("completed_at") @db.Timestamptz(6)
@@ -1498,6 +1521,7 @@ model AncillaryOrder {
   results           AncillaryResult[]
   documentRelations DocumentRelation[]
   obligations       AppointmentService[]
+  studyLines        AncillaryOrderStudyLine[]
 
   @@index([patientId, orderedAt])
   @@index([consultationId])
@@ -1649,6 +1673,7 @@ model ServiceCatalog {
   appointmentServices AppointmentService[]
   ancillaryOrderItems AncillaryOrderItem[]
   paymentAllocations  PaymentAllocation[]
+  ancillaryStudies    AncillaryStudy[]
 
   @@index([serviceType, isActive])
   @@index([specialtyId, isActive])
@@ -1954,4 +1979,194 @@ model DocumentRelation {
   @@index([ancillaryResultId])
   @@index([paymentId])
   @@map("document_relations")
+}
+
+// ============================================================================
+// DOMINIO 8: BASE DE CONOCIMIENTOS CLÍNICA, GRUPOS DE MEDICAMENTOS Y ESTUDIOS
+// ============================================================================
+
+/// Protocolo / plantilla inteligente: a partir del motivo de consulta autocompleta
+/// anamnesis, examen, plan, diagnósticos sugeridos, grupos de medicamentos y estudios.
+/// Editable por médicos. `isClinicallyReviewed` indica si un médico validó el contenido.
+model ClinicalProtocol {
+  id                   String    @id @default(uuid()) @db.Uuid
+  code                 String    @unique @db.VarChar(60)
+  name                 String    @db.VarChar(200)
+  specialtyId          String?   @map("specialty_id") @db.Uuid
+  /// Texto canónico que se escribe en "Motivo de consulta"
+  chiefComplaintText   String    @map("chief_complaint_text") @db.VarChar(300)
+  /// Sinónimos / palabras clave que disparan la sugerencia (minúsculas, sin tildes)
+  keywords             String[]
+  illnessDuration      String?   @map("illness_duration") @db.VarChar(100)
+  anamnesis            String?   @db.Text
+  physicalExam         String?   @map("physical_exam") @db.Text
+  assessment           String?   @db.Text
+  clinicalPlan         String?   @map("clinical_plan") @db.Text
+  recommendations      String?   @db.Text
+  warningSigns         String?   @map("warning_signs") @db.Text
+  nextControlDays      Int?      @map("next_control_days")
+  /// [{ "code": "J00", "diagnosisType": "PRESUNTIVO", "isPrimary": true }]
+  suggestedDiagnoses   Json      @default("[]") @map("suggested_diagnoses") @db.JsonB
+  medicationGroupCodes String[]  @map("medication_group_codes")
+  studyPanelCodes      String[]  @map("study_panel_codes")
+  studyCodes           String[]  @map("study_codes")
+  source               String    @default("SEED") @db.VarChar(20)
+  ownerDoctorId        String?   @map("owner_doctor_id") @db.Uuid
+  isClinicallyReviewed Boolean   @default(false) @map("is_clinically_reviewed")
+  reviewedByUserId     String?   @map("reviewed_by_user_id") @db.Uuid
+  reviewedAt           DateTime? @map("reviewed_at") @db.Timestamptz(6)
+  usageCount           Int       @default(0) @map("usage_count")
+  isActive             Boolean   @default(true) @map("is_active")
+  createdByUserId      String?   @map("created_by_user_id") @db.Uuid
+  updatedByUserId      String?   @map("updated_by_user_id") @db.Uuid
+  createdAt            DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt            DateTime? @map("deleted_at") @db.Timestamptz(6)
+
+  specialty Specialty? @relation(fields: [specialtyId], references: [id], onDelete: Restrict)
+
+  @@index([specialtyId, isActive])
+  @@index([ownerDoctorId])
+  @@index([chiefComplaintText])
+  @@map("clinical_protocols")
+}
+
+/// Grupo / esquema terapéutico (ej. "Infección respiratoria aguda (IRA) - adulto").
+model MedicationGroup {
+  id                   String    @id @default(uuid()) @db.Uuid
+  code                 String    @unique @db.VarChar(60)
+  name                 String    @db.VarChar(200)
+  description          String?   @db.VarChar(500)
+  indication           String?   @db.VarChar(300)
+  population           String    @default("ADULT") @db.VarChar(20)
+  keywords             String[]
+  source               String    @default("SEED") @db.VarChar(20)
+  ownerDoctorId        String?   @map("owner_doctor_id") @db.Uuid
+  isClinicallyReviewed Boolean   @default(false) @map("is_clinically_reviewed")
+  isActive             Boolean   @default(true) @map("is_active")
+  createdByUserId      String?   @map("created_by_user_id") @db.Uuid
+  createdAt            DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt            DateTime? @map("deleted_at") @db.Timestamptz(6)
+
+  items MedicationGroupItem[]
+
+  @@index([isActive, deletedAt])
+  @@index([name])
+  @@map("medication_groups")
+}
+
+model MedicationGroupItem {
+  id                  String   @id @default(uuid()) @db.Uuid
+  groupId             String   @map("group_id") @db.Uuid
+  /// Nombre genérico (DCI) con el que se resuelve contra el catálogo de la farmacia.
+  genericName         String   @map("generic_name") @db.VarChar(200)
+  concentration       String?  @db.VarChar(100)
+  pharmaceuticalForm  String?  @map("pharmaceutical_form") @db.VarChar(100)
+  /// Vínculo directo opcional con un medicamento concreto del catálogo
+  medicationId        String?  @map("medication_id") @db.Uuid
+  dose                String   @db.VarChar(100)
+  frequency           String   @db.VarChar(100)
+  duration            String   @db.VarChar(100)
+  administrationRoute String   @default("Oral") @map("administration_route") @db.VarChar(80)
+  totalQuantity       Decimal  @default(1) @map("total_quantity") @db.Decimal(10, 2)
+  quantityUnit        String   @default("Tabletas") @map("quantity_unit") @db.VarChar(50)
+  instructions        String?  @db.Text
+  isOptional          Boolean  @default(false) @map("is_optional")
+  sortOrder           Int      @default(1) @map("sort_order")
+  createdAt           DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  group      MedicationGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  medication Medication?     @relation(fields: [medicationId], references: [id], onDelete: SetNull)
+
+  @@index([groupId, sortOrder])
+  @@index([medicationId])
+  @@map("medication_group_items")
+}
+
+/// Catálogo de estudios auxiliares (laboratorio, imagen) agrupado por secciones,
+/// pensado para la hoja de solicitud con casillas (checkbox) tipo hospital.
+model AncillaryStudy {
+  id              String    @id @default(uuid()) @db.Uuid
+  code            String    @unique @db.VarChar(50)
+  name            String    @db.VarChar(200)
+  ancillaryType   String    @default("LABORATORIO") @map("ancillary_type") @db.VarChar(30)
+  section         String    @db.VarChar(60)
+  sectionLabel    String    @map("section_label") @db.VarChar(120)
+  specimen        String?   @db.VarChar(120)
+  preparation     String?   @db.VarChar(300)
+  requiresFasting Boolean   @default(false) @map("requires_fasting")
+  isCommon        Boolean   @default(false) @map("is_common")
+  keywords        String[]
+  sortOrder       Int       @default(100) @map("sort_order")
+  serviceId       String?   @map("service_id") @db.Uuid
+  isActive        Boolean   @default(true) @map("is_active")
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt       DateTime? @map("deleted_at") @db.Timestamptz(6)
+
+  service    ServiceCatalog?           @relation(fields: [serviceId], references: [id], onDelete: SetNull)
+  panelItems AncillaryStudyPanelItem[]
+  orderLines AncillaryOrderStudyLine[]
+
+  @@index([ancillaryType, section, sortOrder])
+  @@index([name])
+  @@index([isActive, deletedAt])
+  @@map("ancillary_studies")
+}
+
+/// Perfil / panel (ej. "Perfil lipídico", "Chequeo básico", "Control diabético").
+model AncillaryStudyPanel {
+  id            String    @id @default(uuid()) @db.Uuid
+  code          String    @unique @db.VarChar(50)
+  name          String    @db.VarChar(200)
+  description   String?   @db.VarChar(400)
+  ancillaryType String    @default("LABORATORIO") @map("ancillary_type") @db.VarChar(30)
+  keywords      String[]
+  sortOrder     Int       @default(100) @map("sort_order")
+  isActive      Boolean   @default(true) @map("is_active")
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt     DateTime? @map("deleted_at") @db.Timestamptz(6)
+
+  items AncillaryStudyPanelItem[]
+
+  @@index([ancillaryType, isActive])
+  @@map("ancillary_study_panels")
+}
+
+model AncillaryStudyPanelItem {
+  id        String @id @default(uuid()) @db.Uuid
+  panelId   String @map("panel_id") @db.Uuid
+  studyId   String @map("study_id") @db.Uuid
+  sortOrder Int    @default(1) @map("sort_order")
+
+  panel AncillaryStudyPanel @relation(fields: [panelId], references: [id], onDelete: Cascade)
+  study AncillaryStudy      @relation(fields: [studyId], references: [id], onDelete: Cascade)
+
+  @@unique([panelId, studyId])
+  @@index([studyId])
+  @@map("ancillary_study_panel_items")
+}
+
+/// Línea marcada (check) dentro de una orden auxiliar. Guarda copia (snapshot) del estudio.
+model AncillaryOrderStudyLine {
+  id               String   @id @default(uuid()) @db.Uuid
+  ancillaryOrderId String   @map("ancillary_order_id") @db.Uuid
+  studyId          String?  @map("study_id") @db.Uuid
+  codeSnapshot     String?  @map("code_snapshot") @db.VarChar(50)
+  nameSnapshot     String   @map("name_snapshot") @db.VarChar(200)
+  sectionSnapshot  String?  @map("section_snapshot") @db.VarChar(120)
+  specimenSnapshot String?  @map("specimen_snapshot") @db.VarChar(120)
+  notes            String?  @db.VarChar(255)
+  sortOrder        Int      @default(1) @map("sort_order")
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  ancillaryOrder AncillaryOrder  @relation(fields: [ancillaryOrderId], references: [id], onDelete: Restrict)
+  study          AncillaryStudy? @relation(fields: [studyId], references: [id], onDelete: SetNull)
+
+  @@index([ancillaryOrderId, sortOrder])
+  @@index([studyId])
+  @@map("ancillary_order_study_lines")
 }

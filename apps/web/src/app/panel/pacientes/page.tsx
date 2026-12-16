@@ -1,6 +1,8 @@
 'use client';
 
 import * as React from 'react';
+import { SearchInput } from '@/components/ui/search-input';
+import { useDebouncedValue } from '@/lib/hooks/use-debounced-value';
 import { useQuery } from '@tanstack/react-query';
 import { Plus, Search, UserCheck, UserX } from 'lucide-react';
 import { Alert } from '@/components/ui/alert';
@@ -44,8 +46,10 @@ export default function PatientsPage(): React.JSX.Element {
 
   // Search filters
   const [queryText, setQueryText] = React.useState('');
+  const debouncedQueryText = useDebouncedValue(queryText, 250);
   const [docTypeFilter, setDocTypeFilter] = React.useState('');
   const [docNumberFilter, setDocNumberFilter] = React.useState('');
+  const debouncedDocNumber = useDebouncedValue(docNumberFilter, 250);
   const [statusFilter, setStatusFilter] = React.useState('');
 
   // Create patient form
@@ -85,9 +89,9 @@ export default function PatientsPage(): React.JSX.Element {
     setLoading(true);
     setError(null);
     const params = new URLSearchParams({ page: '1', pageSize: '50' });
-    if (queryText.trim()) params.set('q', queryText.trim());
+    if (debouncedQueryText.trim()) params.set('q', debouncedQueryText.trim());
     if (docTypeFilter) params.set('identifierType', docTypeFilter);
-    if (docNumberFilter.trim()) params.set('identifierNumber', docNumberFilter.trim());
+    if (debouncedDocNumber.trim()) params.set('identifierNumber', debouncedDocNumber.trim());
     if (statusFilter) params.set('isActive', statusFilter);
 
     const res = await clinicalApi.listPatients(params);
@@ -97,15 +101,15 @@ export default function PatientsPage(): React.JSX.Element {
       return;
     }
     setPatients(res.data.items);
-  }, [queryText, docTypeFilter, docNumberFilter, statusFilter]);
+  }, [debouncedQueryText, docTypeFilter, debouncedDocNumber, statusFilter]);
 
   React.useEffect(() => {
     let active = true;
     void (async () => {
       const params = new URLSearchParams({ page: '1', pageSize: '50' });
-      if (queryText.trim()) params.set('q', queryText.trim());
+      if (debouncedQueryText.trim()) params.set('q', debouncedQueryText.trim());
       if (docTypeFilter) params.set('identifierType', docTypeFilter);
-      if (docNumberFilter.trim()) params.set('identifierNumber', docNumberFilter.trim());
+      if (debouncedDocNumber.trim()) params.set('identifierNumber', debouncedDocNumber.trim());
       if (statusFilter) params.set('isActive', statusFilter);
 
       const res = await clinicalApi.listPatients(params);
@@ -120,7 +124,7 @@ export default function PatientsPage(): React.JSX.Element {
     return () => {
       active = false;
     };
-  }, [queryText, docTypeFilter, docNumberFilter, statusFilter]);
+  }, [debouncedQueryText, docTypeFilter, debouncedDocNumber, statusFilter]);
 
   async function handleCreatePatient(e: React.FormEvent): Promise<void> {
     e.preventDefault();
@@ -420,10 +424,11 @@ export default function PatientsPage(): React.JSX.Element {
         </CardHeader>
         <CardContent className="grid gap-3 md:grid-cols-5">
           <div className="md:col-span-2">
-            <Input
+            <SearchInput
               placeholder="Buscar por nombres, apellidos o N° HC..."
               value={queryText}
-              onChange={(e) => setQueryText(e.target.value)}
+              onChange={setQueryText}
+              loading={loading}
             />
           </div>
           <Select value={docTypeFilter} onChange={(e) => setDocTypeFilter(e.target.value)}>

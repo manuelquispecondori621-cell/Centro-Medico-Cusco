@@ -9,6 +9,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { type Cie10Item, clinicalApi, type MedicationCatalogItem } from '@/lib/clinical-api';
+import { useDebouncedValue } from '@/lib/hooks/use-debounced-value';
 
 interface CatalogImportModalProps {
   onClose: () => void;
@@ -32,10 +33,12 @@ export function CatalogImportModal({ onClose }: CatalogImportModalProps): React.
   const [notice, setNotice] = React.useState<string | null>(null);
 
   const [cieQuery, setCieQuery] = React.useState('');
+  const debouncedCieQuery = useDebouncedValue(cieQuery, 220);
   const [cieItems, setCieItems] = React.useState<Cie10Item[]>([]);
   const [cieTotal, setCieTotal] = React.useState(0);
 
   const [medQuery, setMedQuery] = React.useState('');
+  const debouncedMedQuery = useDebouncedValue(medQuery, 220);
   const [medItems, setMedItems] = React.useState<MedicationCatalogItem[]>([]);
   const [medTotal, setMedTotal] = React.useState(0);
 
@@ -57,23 +60,31 @@ export function CatalogImportModal({ onClose }: CatalogImportModalProps): React.
 
   React.useEffect(() => {
     let active = true;
-    void Promise.all([clinicalApi.searchCie10('', 15), clinicalApi.searchMedications('', 15)]).then(
-      ([cRes, mRes]) => {
-        if (!active) return;
-        if (cRes.ok && cRes.data) {
-          setCieItems(cRes.data.items);
-          setCieTotal(cRes.data.totalCatalogCount);
-        }
-        if (mRes.ok && mRes.data) {
-          setMedItems(mRes.data.items);
-          setMedTotal(mRes.data.totalCatalogCount);
-        }
-      },
-    );
+    void clinicalApi.searchCie10(debouncedCieQuery, 20).then((cRes) => {
+      if (!active) return;
+      if (cRes.ok && cRes.data) {
+        setCieItems(cRes.data.items);
+        setCieTotal(cRes.data.totalCatalogCount);
+      }
+    });
     return () => {
       active = false;
     };
-  }, []);
+  }, [debouncedCieQuery]);
+
+  React.useEffect(() => {
+    let active = true;
+    void clinicalApi.searchMedications(debouncedMedQuery, 20).then((mRes) => {
+      if (!active) return;
+      if (mRes.ok && mRes.data) {
+        setMedItems(mRes.data.items);
+        setMedTotal(mRes.data.totalCatalogCount);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [debouncedMedQuery]);
 
   async function handleCieUpload(e: React.ChangeEvent<HTMLInputElement>): Promise<void> {
     const file = e.target.files?.[0];

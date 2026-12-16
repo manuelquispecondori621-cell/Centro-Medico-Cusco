@@ -1,7 +1,9 @@
 'use client';
 
 import * as React from 'react';
-import { Search, UserCheck, UserPlus } from 'lucide-react';
+import { SearchInput } from '@/components/ui/search-input';
+import { useDebouncedValue } from '@/lib/hooks/use-debounced-value';
+import { UserCheck, UserPlus } from 'lucide-react';
 import { Alert } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -21,7 +23,7 @@ export function PatientQuickPicker({
 }: PatientQuickPickerProps): React.JSX.Element {
   const [query, setQuery] = React.useState('');
   const [results, setResults] = React.useState<PatientRecord[]>([]);
-  const [searching, setSearching] = React.useState(false);
+  const [loadedKey, setLoadedKey] = React.useState<string | null>(null);
   const [showNewForm, setShowNewForm] = React.useState(false);
   const [creating, setCreating] = React.useState(false);
   const [formError, setFormError] = React.useState<string | null>(null);
@@ -39,16 +41,28 @@ export function PatientQuickPicker({
     whatsappOptIn: true,
   });
 
-  async function handleSearch(e?: React.FormEvent): Promise<void> {
-    e?.preventDefault();
-    setSearching(true);
+  const debouncedQuery = useDebouncedValue(query, 250);
+  const [searchTick, setSearchTick] = React.useState(0);
+
+  React.useEffect(() => {
+    if (showNewForm) return;
+    let cancelled = false;
     const params = new URLSearchParams({ pageSize: '8', isActive: 'true' });
-    if (query.trim()) params.set('search', query.trim());
-    const res = await clinicalApi.listPatients(params);
-    setSearching(false);
-    if (res.ok && res.data) {
-      setResults(res.data.items);
-    }
+    if (debouncedQuery.trim()) params.set('q', debouncedQuery.trim());
+    void clinicalApi.listPatients(params).then((res) => {
+      if (cancelled) return;
+      setLoadedKey(`${debouncedQuery}|${searchTick}`);
+      if (res.ok && res.data) setResults(res.data.items);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [debouncedQuery, searchTick, showNewForm]);
+
+  const searching = loadedKey !== `${debouncedQuery}|${searchTick}`;
+
+  function handleSearch(): void {
+    setSearchTick((n) => n + 1);
   }
 
   async function handleCreatePatient(e: React.FormEvent): Promise<void> {
@@ -151,27 +165,13 @@ export function PatientQuickPicker({
       {!showNewForm ? (
         <div className="space-y-2">
           <div className="flex gap-2">
-            <Input
+            <SearchInput
               placeholder="Buscar por DNI, CE, nombres, apellidos o HC..."
               value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  e.preventDefault();
-                  void handleSearch();
-                }
-              }}
+              onChange={setQuery}
+              onEnter={handleSearch}
+              loading={searching}
             />
-            <Button
-              type="button"
-              size="sm"
-              variant="secondary"
-              disabled={searching}
-              onClick={() => void handleSearch()}
-            >
-              <Search className="h-4 w-4" />
-              Buscar
-            </Button>
           </div>
 
           {results.length > 0 ? (

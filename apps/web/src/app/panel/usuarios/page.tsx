@@ -1,8 +1,10 @@
 'use client';
 
 import * as React from 'react';
+import { SearchInput } from '@/components/ui/search-input';
+import { useDebouncedValue } from '@/lib/hooks/use-debounced-value';
 import { zodResolver } from '@/lib/zod-form-resolver';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ColumnDef } from '@tanstack/react-table';
 import { KeyRound, Lock, Plus, RefreshCw, Shield, Unlock, UserCog } from 'lucide-react';
 import { useForm } from 'react-hook-form';
@@ -48,6 +50,7 @@ export default function UsersPage(): React.JSX.Element {
   const queryClient = useQueryClient();
   const [page, setPage] = React.useState(1);
   const [search, setSearch] = React.useState('');
+  const debouncedSearch = useDebouncedValue(search, 250);
   const [statusFilter, setStatusFilter] = React.useState('');
   const [roleFilter, setRoleFilter] = React.useState('');
 
@@ -91,10 +94,11 @@ export default function UsersPage(): React.JSX.Element {
   });
 
   const usersQuery = useQuery({
-    queryKey: ['users', page, search, statusFilter, roleFilter],
+    queryKey: ['users', page, debouncedSearch, statusFilter, roleFilter],
+    placeholderData: keepPreviousData,
     queryFn: async () => {
       const params = new URLSearchParams({ page: String(page), pageSize: '20' });
-      if (search.trim()) params.set('q', search.trim());
+      if (debouncedSearch.trim()) params.set('q', debouncedSearch.trim());
       if (statusFilter) params.set('status', statusFilter);
       if (roleFilter) params.set('roleCode', roleFilter);
       const res = await clinicalApi.listUsers(params);
@@ -328,14 +332,15 @@ export default function UsersPage(): React.JSX.Element {
       ) : null}
 
       <div className="flex flex-wrap gap-2">
-        <Input
+        <SearchInput
           value={search}
-          onChange={(e) => {
-            setSearch(e.target.value);
+          onChange={(v) => {
+            setSearch(v);
             setPage(1);
           }}
+          loading={usersQuery.isFetching}
           placeholder="Buscar por usuario, correo o nombre..."
-          className="max-w-xs"
+          containerClassName="max-w-xs"
         />
         <Select
           value={statusFilter}

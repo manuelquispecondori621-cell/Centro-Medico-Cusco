@@ -1,6 +1,7 @@
 'use client';
 
 import * as React from 'react';
+import { SearchInput } from '@/components/ui/search-input';
 import {
   CalendarDays,
   CalendarRange,
@@ -10,7 +11,6 @@ import {
   ListChecks,
   Plus,
   RefreshCw,
-  Search,
   UserCheck,
 } from 'lucide-react';
 import { Alert } from '@/components/ui/alert';
@@ -58,6 +58,14 @@ import { AppointmentDetailPanel } from './components/AppointmentDetailPanel';
 import { PatientQuickPicker } from './components/PatientQuickPicker';
 
 type ViewMode = 'daily' | 'weekly' | 'availability' | 'queue';
+
+function normalizeSearch(v: string): string {
+  return v
+    .trim()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+}
 
 export default function ReceptionAgendaPage(): React.JSX.Element {
   const [viewMode, setViewMode] = React.useState<ViewMode>('daily');
@@ -247,14 +255,16 @@ export default function ReceptionAgendaPage(): React.JSX.Element {
 
   const visibleDailyAppointments = React.useMemo(() => {
     const items = dailyData?.items ?? [];
-    const q = patientSearch.trim().toLowerCase();
+    const q = normalizeSearch(patientSearch);
     if (!q) return items;
     return items.filter(
       (a) =>
-        a.patient.fullName.toLowerCase().includes(q) ||
-        a.patient.medicalRecordNumber.toLowerCase().includes(q) ||
-        a.appointmentCode.toLowerCase().includes(q) ||
-        (a.patient.primaryIdentifier?.identifierNumber.toLowerCase().includes(q) ?? false),
+        normalizeSearch(a.patient.fullName).includes(q) ||
+        normalizeSearch(a.patient.medicalRecordNumber).includes(q) ||
+        normalizeSearch(a.appointmentCode).includes(q) ||
+        (a.patient.primaryIdentifier
+          ? normalizeSearch(a.patient.primaryIdentifier.identifierNumber).includes(q)
+          : false),
     );
   }, [dailyData, patientSearch]);
 
@@ -543,15 +553,11 @@ export default function ReceptionAgendaPage(): React.JSX.Element {
 
             <div>
               <Label className="text-xs">Buscar paciente o código</Label>
-              <div className="relative">
-                <Search className="pointer-events-none absolute top-2.5 left-2.5 h-4 w-4 text-muted-foreground" />
-                <Input
-                  className="pl-8"
-                  placeholder="Nombre, DNI, HC o CIT-..."
-                  value={patientSearch}
-                  onChange={(e) => setPatientSearch(e.target.value)}
-                />
-              </div>
+              <SearchInput
+                placeholder="Nombre, DNI, HC o CIT-..."
+                value={patientSearch}
+                onChange={setPatientSearch}
+              />
             </div>
           </div>
         </CardContent>
@@ -781,12 +787,12 @@ export default function ReceptionAgendaPage(): React.JSX.Element {
               <CardContent>
                 <div className="grid grid-cols-1 gap-2.5 md:grid-cols-7">
                   {(weeklyData?.days ?? []).map((day) => {
-                    const q = patientSearch.trim().toLowerCase();
+                    const q = normalizeSearch(patientSearch);
                     const dayAppts = q
                       ? day.appointments.filter(
                           (a) =>
-                            a.patient.fullName.toLowerCase().includes(q) ||
-                            a.appointmentCode.toLowerCase().includes(q),
+                            normalizeSearch(a.patient.fullName).includes(q) ||
+                            normalizeSearch(a.appointmentCode).includes(q),
                         )
                       : day.appointments;
                     const isSelectedDay = day.date === selectedDate;

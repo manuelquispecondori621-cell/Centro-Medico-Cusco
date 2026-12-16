@@ -3,6 +3,7 @@
 import * as React from 'react';
 import {
   type ColumnDef,
+  type FilterFn,
   type SortingState,
   flexRender,
   getCoreRowModel,
@@ -11,9 +12,9 @@ import {
   getSortedRowModel,
   useReactTable,
 } from '@tanstack/react-table';
-import { ArrowUpDown, ChevronLeft, ChevronRight, Search } from 'lucide-react';
+import { ArrowUpDown, ChevronLeft, ChevronRight } from 'lucide-react';
 import { Button } from './button';
-import { Input } from './input';
+import { SearchInput } from './search-input';
 import { Skeleton } from './skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from './table';
 
@@ -38,6 +39,16 @@ export interface DataTableProps<TData> {
   serverPagination?: ServerPaginationProps;
   onRowClick?: (row: TData) => void;
 }
+
+function normalizeText(v: unknown): string {
+  return String(v ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+}
+
+const accentInsensitiveFilter: FilterFn<any> = (row, columnId, filterValue) => // eslint-disable-line @typescript-eslint/no-explicit-any
+  normalizeText(row.getValue(columnId)).includes(normalizeText(filterValue).trim());
 
 export function DataTable<TData>({
   columns,
@@ -65,6 +76,7 @@ export function DataTable<TData>({
     },
     onSortingChange: setSorting,
     onGlobalFilterChange: setGlobalFilter,
+    globalFilterFn: accentInsensitiveFilter,
     getCoreRowModel: getCoreRowModel(),
     getSortedRowModel: getSortedRowModel(),
     getFilteredRowModel: getFilteredRowModel(),
@@ -93,15 +105,12 @@ export function DataTable<TData>({
       {!hideSearch || toolbar ? (
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
           {!hideSearch ? (
-            <div className="relative w-full sm:max-w-xs">
-              <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
-              <Input
-                value={globalFilter}
-                onChange={(e) => setGlobalFilter(e.target.value)}
-                placeholder={searchPlaceholder}
-                className="pl-8"
-              />
-            </div>
+            <SearchInput
+              value={globalFilter}
+              onChange={setGlobalFilter}
+              placeholder={searchPlaceholder}
+              containerClassName="sm:max-w-xs"
+            />
           ) : (
             <div />
           )}

@@ -2,6 +2,8 @@ import {
   Body,
   Controller,
   Get,
+  Param,
+  ParseUUIDPipe,
   Post,
   Query,
   Req,
@@ -16,9 +18,13 @@ import type { AuthenticatedPrincipal } from '../../common/security/authenticated
 import { CurrentUser, RequireAnyPermission } from '../../common/security/security.decorators';
 import { ClinicalCatalogsService } from './clinical-catalogs.service';
 import {
+  CreateProtocolDto,
   ImportCie10JsonDto,
+  QueryAncillaryStudiesDto,
   QueryCie10Dto,
+  QueryMedicationGroupsDto,
   QueryMedicationsDto,
+  QueryProtocolsDto,
   UpsertMedicationDto,
 } from './dto/clinical-catalogs.dto';
 
@@ -119,5 +125,45 @@ export class ClinicalCatalogsController {
     res.setHeader('Content-Type', XLSX_MIME);
     res.setHeader('Content-Disposition', 'attachment; filename="plantilla-medicamentos.xlsx"');
     res.send(buffer);
+  }
+
+  @Get('protocols')
+  @RequireAnyPermission('consultations.read', 'consultations.write')
+  @ApiOperation({ summary: 'Buscar protocolos de consulta por motivo de consulta o palabras clave' })
+  async searchProtocols(@Query() query: QueryProtocolsDto) {
+    return this.catalogsService.searchProtocols(query);
+  }
+
+  @Post('protocols')
+  @RequireAnyPermission('consultations.write', 'doctors.manage')
+  @ApiSecurity('csrf-token')
+  @ApiOperation({ summary: 'Guardar un protocolo de consulta personalizado para reutilizar' })
+  async createProtocol(
+    @Body() dto: CreateProtocolDto,
+    @CurrentUser() actor: AuthenticatedPrincipal,
+  ) {
+    return this.catalogsService.createProtocol(dto, actor);
+  }
+
+  @Post('protocols/:id/use')
+  @RequireAnyPermission('consultations.write')
+  @ApiSecurity('csrf-token')
+  @ApiOperation({ summary: 'Registrar uso de un protocolo clínico' })
+  async markProtocolUsed(@Param('id', new ParseUUIDPipe()) id: string) {
+    return this.catalogsService.markProtocolUsed(id);
+  }
+
+  @Get('medication-groups')
+  @RequireAnyPermission('consultations.read', 'prescriptions.manage')
+  @ApiOperation({ summary: 'Listar o buscar grupos/esquemas de medicamentos (IRA, ITU, etc.)' })
+  async searchMedicationGroups(@Query() query: QueryMedicationGroupsDto) {
+    return this.catalogsService.searchMedicationGroups(query);
+  }
+
+  @Get('ancillary-studies')
+  @RequireAnyPermission('consultations.read', 'ancillary.read', 'ancillary.manage')
+  @ApiOperation({ summary: 'Catálogo de exámenes auxiliares por secciones y perfiles (paneles)' })
+  async getAncillaryStudyCatalog(@Query() query: QueryAncillaryStudiesDto) {
+    return this.catalogsService.getAncillaryStudyCatalog(query);
   }
 }

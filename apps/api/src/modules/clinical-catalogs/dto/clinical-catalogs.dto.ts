@@ -165,3 +165,163 @@ export class UpsertMedicationDto {
   @IsBoolean()
   isActive?: boolean;
 }
+
+export class QueryProtocolsDto {
+  @ApiPropertyOptional({ description: 'Buscar por motivo de consulta, nombre o palabra clave' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  q?: string;
+
+  @ApiPropertyOptional({ default: 12, minimum: 1, maximum: 50 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(50)
+  limit = 12;
+}
+
+export class ProtocolDiagnosisInputDto {
+  @ApiProperty({ example: 'J00' })
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(10)
+  code!: string;
+
+  @ApiPropertyOptional({ example: 'PRESUNTIVO' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(20)
+  diagnosisType?: string;
+
+  @ApiPropertyOptional({ default: false })
+  @IsOptional()
+  @IsBoolean()
+  isPrimary?: boolean;
+}
+
+export class CreateProtocolDto {
+  @ApiProperty({ example: 'Resfriado común / IRA viral' })
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(200)
+  name!: string;
+
+  @ApiProperty({ example: 'Tos, congestión nasal y malestar general' })
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(300)
+  chiefComplaintText!: string;
+
+  @ApiPropertyOptional({ type: [String] })
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  keywords?: string[];
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  illnessDuration?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MaxLength(4000)
+  anamnesis?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MaxLength(4000)
+  physicalExam?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MaxLength(4000)
+  assessment?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MaxLength(4000)
+  clinicalPlan?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MaxLength(4000)
+  recommendations?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MaxLength(2000)
+  warningSigns?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(365)
+  nextControlDays?: number;
+
+  @ApiPropertyOptional({ type: [ProtocolDiagnosisInputDto] })
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => ProtocolDiagnosisInputDto)
+  suggestedDiagnoses?: ProtocolDiagnosisInputDto[];
+
+  @ApiPropertyOptional({ type: [String] })
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  medicationGroupCodes?: string[];
+
+  @ApiPropertyOptional({ type: [String] })
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  studyPanelCodes?: string[];
+}
+
+export class QueryMedicationGroupsDto {
+  @ApiPropertyOptional({ description: 'Buscar por nombre, indicación o palabra clave (ej. IRA, ITU, gastritis)' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(150)
+  q?: string;
+
+  @ApiPropertyOptional({ description: 'ADULT | PEDIATRIC | ALL' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(20)
+  population?: string;
+
+  @ApiPropertyOptional({ default: 40, minimum: 1, maximum: 100 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  limit = 40;
+}
+
+export class QueryAncillaryStudiesDto {
+  @ApiPropertyOptional({ description: 'LABORATORIO | ECOGRAFIA | RADIOGRAFIA | OTROS' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(30)
+  ancillaryType?: string;
+
+  @ApiPropertyOptional({ description: 'Buscar examen por nombre, sección o palabra clave' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(150)
+  q?: string;
+}

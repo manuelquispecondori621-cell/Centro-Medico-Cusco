@@ -6,8 +6,12 @@ import { PrismaService } from '../../core/database/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import type {
   Cie10ImportItemDto,
+  CreateProtocolDto,
+  QueryAncillaryStudiesDto,
   QueryCie10Dto,
+  QueryMedicationGroupsDto,
   QueryMedicationsDto,
+  QueryProtocolsDto,
   UpsertMedicationDto,
 } from './dto/clinical-catalogs.dto';
 import {
@@ -413,5 +417,399 @@ export class ClinicalCatalogsService {
 
   async getMedicationsTemplate(): Promise<Buffer> {
     return buildMedicationsTemplateWorkbook();
+  }
+
+  // ==================== BASE DE CONOCIMIENTOS (PROTOCOLOS) ====================
+
+  private normalizeText(raw: string): string {
+    return raw
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .trim();
+  }
+
+  async searchProtocols(query: QueryProtocolsDto) {
+    const rawQ = query.q?.trim() ?? '';
+    const normQ = this.normalizeText(rawQ);
+    const tokens = normQ.split(/\s+/).filter((t) => t.length >= 2);
+
+    const all = await this.prisma.clinicalProtocol.findMany({
+      where: { isActive: true, deletedAt: null },
+      orderBy: [{ usageCount: 'desc' }, { name: 'asc' }],
+    });
+
+    const scored = all
+      .map((p) => {
+        if (!normQ) return { proto: p, score: 1 + p.usageCount * 0.01 };
+        const nameN = this.normalizeText(p.name);
+        const chiefN = this.normalizeText(p.chiefComplaintText);
+        const kwN = p.keywords.map((k) => this.normalizeText(k));
+        const bodyN = this.normalizeText(`${p.anamnesis ?? ''} ${p.assessment ?? ''}`);
+
+        let score = 0;
+        if (chiefN.includes(normQ)) score += 12;
+        if (nameN.includes(normQ)) score += 10;
+        for (const k of kwN) {
+          if (k === normQ) score += 14;
+          else if (k.includes(normQ) || normQ.includes(k)) score += 8;
+        }
+        for (const tok of tokens) {
+          if (kwN.some((k) => k.includes(tok))) score += 5;
+          if (chiefN.includes(tok)) score += 4;
+          if (nameN.includes(tok)) score += 3;
+          if (bodyN.includes(tok)) score += 1;
+        }
+        return { proto: p, score };
+      })
+      .filter((x) => x.score > 0)
+      .sort((a, b) => b.score - a.score || b.proto.usageCount - a.proto.usageCount)
+      .slice(0, query.limit);
+
+    // Resolver CIE-10 sugeridos en una sola consulta
+    const allCieCodes = new Set<string>();
+    for (const { proto } of scored) {
+      const list = Array.isArray(proto.suggestedDiagnoses)
+        ? (proto.suggestedDiagnoses as Array<{ code?: string }>)
+        : [];
+      for (const d of list) {
+        if (d.code) allCieCodes.add(d.code.toUpperCase());
+      }
+    }
+
+    const cieRows =
+      allCieCodes.size > 0
+        ? await this.prisma.cie10Catalog.findMany({
+            where: { code: { in: Array.from(allCieCodes) }, isActive: true },
+            select: { id: true, code: true, description: true, chapter: true },
+          })
+        : [];
+    const cieByCode = new Map(cieRows.map((c) => [c.code.toUpperCase(), c]));
+
+    return {
+      items: scored.map(({ proto }) => {
+        const rawDx = Array.isArray(proto.suggestedDiagnoses)
+          ? (proto.suggestedDiagnoses as Array<{
+              code?: string;
+              diagnosisType?: string;
+              isPrimary?: boolean;
+            }>)
+          : [];
+        const resolvedDiagnoses = rawDx
+          .map((d) => {
+            const found = d.code ? cieByCode.get(d.code.toUpperCase()) : undefined;
+            if (!found) return null;
+            return {
+              cie10Id: found.id,
+              code: found.code,
+              description: found.description,
+              diagnosisType: d.diagnosisType ?? 'PRESUNTIVO',
+              isPrimary: Boolean(d.isPrimary),
+            };
+          })
+          .filter((x): x is NonNullable<typeof x> => x !== null);
+
+        return {
+          id: proto.id,
+          code: proto.code,
+          name: proto.name,
+          chiefComplaintText: proto.chiefComplaintText,
+          keywords: proto.keywords,
+          illnessDuration: proto.illnessDuration,
+          anamnesis: proto.anamnesis,
+          physicalExam: proto.physicalExam,
+          assessment: proto.assessment,
+          clinicalPlan: proto.clinicalPlan,
+          recommendations: proto.recommendations,
+          warningSigns: proto.warningSigns,
+          nextControlDays: proto.nextControlDays,
+          suggestedDiagnoses: resolvedDiagnoses,
+          medicationGroupCodes: proto.medicationGroupCodes,
+          studyPanelCodes: proto.studyPanelCodes,
+          studyCodes: proto.studyCodes,
+          source: proto.source,
+          isClinicallyReviewed: proto.isClinicallyReviewed,
+          usageCount: proto.usageCount,
+        };
+      }),
+    };
+  }
+
+  async createProtocol(dto: CreateProtocolDto, actor: AuthenticatedPrincipal) {
+    const slug = this.normalizeText(dto.name)
+      .replace(/[^a-z0-9]+/g, '_')
+      .replace(/^_|_$/g, '')
+      .slice(0, 42)
+      .toUpperCase();
+    const code = `CUSTOM_${slug || 'PROTO'}_${Date.now().toString(36).toUpperCase()}`;
+
+    const autoKeywords = Array.from(
+      new Set([
+        ...(dto.keywords ?? []).map((k) => this.normalizeText(k)).filter(Boolean),
+        ...this.normalizeText(dto.chiefComplaintText)
+          .split(/\s+/)
+          .filter((w) => w.length >= 3),
+        ...this.normalizeText(dto.name)
+          .split(/\s+/)
+          .filter((w) => w.length >= 3),
+      ]),
+    );
+
+    const created = await this.prisma.clinicalProtocol.create({
+      data: {
+        code,
+        name: dto.name.trim(),
+        chiefComplaintText: dto.chiefComplaintText.trim(),
+        keywords: autoKeywords,
+        illnessDuration: dto.illnessDuration?.trim() || null,
+        anamnesis: dto.anamnesis?.trim() || null,
+        physicalExam: dto.physicalExam?.trim() || null,
+        assessment: dto.assessment?.trim() || null,
+        clinicalPlan: dto.clinicalPlan?.trim() || null,
+        recommendations: dto.recommendations?.trim() || null,
+        warningSigns: dto.warningSigns?.trim() || null,
+        nextControlDays: dto.nextControlDays ?? null,
+        suggestedDiagnoses: (dto.suggestedDiagnoses ?? []) as unknown as Prisma.InputJsonValue,
+        medicationGroupCodes: dto.medicationGroupCodes ?? [],
+        studyPanelCodes: dto.studyPanelCodes ?? [],
+        studyCodes: [],
+        source: 'CLINIC',
+        ownerDoctorId: actor.doctorId ?? null,
+        isClinicallyReviewed: true,
+        reviewedByUserId: actor.userId,
+        reviewedAt: new Date(),
+        createdByUserId: actor.userId,
+      },
+    });
+
+    return {
+      id: created.id,
+      code: created.code,
+      name: created.name,
+      chiefComplaintText: created.chiefComplaintText,
+    };
+  }
+
+  async markProtocolUsed(id: string) {
+    await this.prisma.clinicalProtocol.updateMany({
+      where: { id, deletedAt: null },
+      data: { usageCount: { increment: 1 } },
+    });
+    return { ok: true };
+  }
+
+  // ==================== GRUPOS DE MEDICAMENTOS ====================
+
+  async searchMedicationGroups(query: QueryMedicationGroupsDto) {
+    const rawQ = query.q?.trim() ?? '';
+    const normQ = this.normalizeText(rawQ);
+    const tokens = normQ.split(/\s+/).filter((t) => t.length >= 2);
+    const pop = query.population?.trim().toUpperCase();
+
+    const groups = await this.prisma.medicationGroup.findMany({
+      where: {
+        isActive: true,
+        deletedAt: null,
+        ...(pop && pop !== 'ALL' ? { population: { in: [pop, 'ALL'] } } : {}),
+      },
+      include: {
+        items: {
+          orderBy: { sortOrder: 'asc' },
+          include: {
+            medication: {
+              select: {
+                id: true,
+                code: true,
+                genericName: true,
+                commercialName: true,
+                presentation: true,
+                concentration: true,
+                pharmaceuticalForm: true,
+                administrationRoute: true,
+                therapeuticClass: true,
+              },
+            },
+          },
+        },
+      },
+      orderBy: [{ name: 'asc' }],
+    });
+
+    const filtered = groups
+      .filter((g) => {
+        if (!normQ) return true;
+        const hay = this.normalizeText(
+          `${g.code} ${g.name} ${g.indication ?? ''} ${g.description ?? ''} ${g.keywords.join(' ')} ${g.items.map((i) => i.genericName).join(' ')}`,
+        );
+        return tokens.every((t) => hay.includes(t));
+      })
+      .slice(0, query.limit);
+
+    return {
+      items: filtered.map((g) => ({
+        id: g.id,
+        code: g.code,
+        name: g.name,
+        description: g.description,
+        indication: g.indication,
+        population: g.population,
+        keywords: g.keywords,
+        isClinicallyReviewed: g.isClinicallyReviewed,
+        items: g.items.map((it) => ({
+          id: it.id,
+          medicationId: it.medication?.id ?? it.medicationId ?? null,
+          genericName: it.medication?.genericName ?? it.genericName,
+          commercialName: it.medication?.commercialName ?? null,
+          presentation: it.medication?.presentation ?? null,
+          concentration: it.medication?.concentration ?? it.concentration ?? '',
+          pharmaceuticalForm: it.medication?.pharmaceuticalForm ?? it.pharmaceuticalForm ?? 'Tableta',
+          administrationRoute: it.medication?.administrationRoute ?? it.administrationRoute,
+          dose: it.dose,
+          frequency: it.frequency,
+          duration: it.duration,
+          totalQuantity: Number(it.totalQuantity),
+          quantityUnit: it.quantityUnit,
+          instructions: it.instructions,
+          isOptional: it.isOptional,
+        })),
+      })),
+    };
+  }
+
+  // ==================== CATÁLOGO DE ESTUDIOS AUXILIARES Y PANELES ====================
+
+  async getAncillaryStudyCatalog(query: QueryAncillaryStudiesDto) {
+    const rawType = query.ancillaryType?.trim().toUpperCase();
+    const normQ = this.normalizeText(query.q ?? '');
+    const tokens = normQ.split(/\s+/).filter((t) => t.length >= 2);
+
+    const [studies, panels] = await Promise.all([
+      this.prisma.ancillaryStudy.findMany({
+        where: {
+          isActive: true,
+          deletedAt: null,
+          ...(rawType ? { ancillaryType: rawType } : {}),
+        },
+        orderBy: [{ section: 'asc' }, { sortOrder: 'asc' }, { name: 'asc' }],
+      }),
+      this.prisma.ancillaryStudyPanel.findMany({
+        where: {
+          isActive: true,
+          deletedAt: null,
+          ...(rawType ? { ancillaryType: rawType } : {}),
+        },
+        include: {
+          items: {
+            orderBy: { sortOrder: 'asc' },
+            include: {
+              study: { select: { id: true, code: true, name: true, sectionLabel: true } },
+            },
+          },
+        },
+        orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
+      }),
+    ]);
+
+    const filteredStudies = studies.filter((st) => {
+      if (!normQ) return true;
+      const hay = this.normalizeText(
+        `${st.code} ${st.name} ${st.sectionLabel} ${st.specimen ?? ''} ${st.keywords.join(' ')}`,
+      );
+      return tokens.every((t) => hay.includes(t));
+    });
+
+    const sectionOrder = [
+      'HEMATOLOGIA',
+      'COAGULACION',
+      'BIOQUIMICA',
+      'LIPIDOS',
+      'ELECTROLITOS',
+      'ORINA',
+      'PARASITOLOGIA',
+      'SEROLOGIA',
+      'HORMONAS',
+      'VITAMINAS_HIERRO',
+      'MARCADORES',
+      'MICROBIOLOGIA',
+      'TORAX',
+      'CRANEO_CARA',
+      'COLUMNA',
+      'ABDOMEN',
+      'EXTREMIDADES',
+      'ABDOMEN_PELVIS',
+      'OBSTETRICIA',
+      'PARTES_BLANDAS',
+      'VASCULAR',
+      'CARDIOLOGIA',
+      'NEUMOLOGIA',
+    ];
+
+    const sectionMap = new Map<
+      string,
+      {
+        section: string;
+        sectionLabel: string;
+        studies: Array<{
+          id: string;
+          code: string;
+          name: string;
+          ancillaryType: string;
+          section: string;
+          sectionLabel: string;
+          specimen: string | null;
+          preparation: string | null;
+          requiresFasting: boolean;
+          isCommon: boolean;
+        }>;
+      }
+    >();
+
+    for (const st of filteredStudies) {
+      let bucket = sectionMap.get(st.section);
+      if (!bucket) {
+        bucket = { section: st.section, sectionLabel: st.sectionLabel, studies: [] };
+        sectionMap.set(st.section, bucket);
+      }
+      bucket.studies.push({
+        id: st.id,
+        code: st.code,
+        name: st.name,
+        ancillaryType: st.ancillaryType,
+        section: st.section,
+        sectionLabel: st.sectionLabel,
+        specimen: st.specimen,
+        preparation: st.preparation,
+        requiresFasting: st.requiresFasting,
+        isCommon: st.isCommon,
+      });
+    }
+
+    const sections = Array.from(sectionMap.values()).sort((a, b) => {
+      const ia = sectionOrder.indexOf(a.section);
+      const ib = sectionOrder.indexOf(b.section);
+      return (ia === -1 ? 999 : ia) - (ib === -1 ? 999 : ib);
+    });
+
+    const filteredPanels = panels.filter((p) => {
+      if (!normQ) return true;
+      const hay = this.normalizeText(
+        `${p.code} ${p.name} ${p.description ?? ''} ${p.keywords.join(' ')}`,
+      );
+      return tokens.every((t) => hay.includes(t));
+    });
+
+    return {
+      sections,
+      panels: filteredPanels.map((p) => ({
+        id: p.id,
+        code: p.code,
+        name: p.name,
+        description: p.description,
+        ancillaryType: p.ancillaryType,
+        studyIds: p.items.map((i) => i.study.id),
+        studyCodes: p.items.map((i) => i.study.code),
+        studyNames: p.items.map((i) => i.study.name),
+      })),
+    };
   }
 }

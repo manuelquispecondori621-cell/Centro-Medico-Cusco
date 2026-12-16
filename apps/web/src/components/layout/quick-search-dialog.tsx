@@ -1,9 +1,11 @@
 'use client';
 
 import * as React from 'react';
+import { SearchInput } from '@/components/ui/search-input';
+import { useDebouncedValue } from '@/lib/hooks/use-debounced-value';
 import { useRouter } from 'next/navigation';
-import { useQuery } from '@tanstack/react-query';
-import { ArrowRight, Search, Stethoscope, User } from 'lucide-react';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { ArrowRight, Stethoscope, User } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import {
   Dialog,
@@ -12,7 +14,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import { Input } from '@/components/ui/input';
 import { type AuthUserProfile, clinicalApi } from '@/lib/clinical-api';
 import { canAccessPanelPath, getAuthorizedNavItems } from './navigation-config';
 
@@ -22,10 +23,19 @@ interface Props {
   user: AuthUserProfile;
 }
 
+function norm(v: string): string {
+  return v
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+}
+
 export function QuickSearchDialog({ open, onOpenChange, user }: Props): React.JSX.Element {
   const router = useRouter();
   const [query, setQuery] = React.useState('');
+  const debouncedQuery = useDebouncedValue(query, 250);
   const trimmed = query.trim();
+  const debouncedTrimmed = debouncedQuery.trim();
 
   const canReadPatients = user.permissions.includes('patients.read');
   const canAccessPatients = canAccessPanelPath('/panel/pacientes', user.permissions);
@@ -36,31 +46,33 @@ export function QuickSearchDialog({ open, onOpenChange, user }: Props): React.JS
   const authorizedScreens = React.useMemo(() => {
     const allowed = getAuthorizedNavItems(user.permissions);
     if (!trimmed) return allowed.slice(0, 8);
-    const q = trimmed.toLowerCase();
+    const q = norm(trimmed);
     return allowed.filter(
       (item) =>
-        item.label.toLowerCase().includes(q) ||
-        item.group.toLowerCase().includes(q) ||
-        item.keywords.some((k) => k.toLowerCase().includes(q)),
+        norm(item.label).includes(q) ||
+        norm(item.group).includes(q) ||
+        item.keywords.some((k) => norm(k).includes(q)),
     );
   }, [trimmed, user.permissions]);
 
   const { data: patients = [] } = useQuery({
-    queryKey: ['quick-search', 'patients', trimmed],
-    enabled: open && canSearchPatients && trimmed.length >= 2,
+    queryKey: ['quick-search', 'patients', debouncedTrimmed],
+    placeholderData: keepPreviousData,
+    enabled: open && canSearchPatients && debouncedTrimmed.length >= 2,
     queryFn: async () => {
       const res = await clinicalApi.listPatients(
-        new URLSearchParams({ q: trimmed, page: '1', pageSize: '5' }),
+        new URLSearchParams({ q: debouncedTrimmed, page: '1', pageSize: '5' }),
       );
       return res.ok && res.data ? res.data.items : [];
     },
   });
 
   const { data: doctors = [] } = useQuery({
-    queryKey: ['quick-search', 'doctors', trimmed],
-    enabled: open && canManageDoctors && trimmed.length >= 2,
+    queryKey: ['quick-search', 'doctors', debouncedTrimmed],
+    placeholderData: keepPreviousData,
+    enabled: open && canManageDoctors && debouncedTrimmed.length >= 2,
     queryFn: async () => {
-      const res = await clinicalApi.listDoctors(new URLSearchParams({ q: trimmed }));
+      const res = await clinicalApi.listDoctors(new URLSearchParams({ q: debouncedTrimmed }));
       return res.ok && res.data ? res.data.items.slice(0, 5) : [];
     },
   });
@@ -82,16 +94,13 @@ export function QuickSearchDialog({ open, onOpenChange, user }: Props): React.JS
         </DialogHeader>
 
         <div className="border-b border-border px-4 py-2.5">
-          <div className="relative">
-            <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
-            <Input
-              autoFocus
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Escriba nombre de módulo, paciente (DNI o apellido) o médico..."
-              className="pl-9"
-            />
-          </div>
+          <SearchInput
+            autoFocus
+            value={query}
+            onChange={setQuery}
+            loading={trimmed !== debouncedTrimmed}
+            placeholder="Escriba nombre de módulo, paciente (DNI o apellido) o médico..."
+          />
         </div>
 
         <div className="max-h-96 space-y-4 overflow-y-auto p-4">
@@ -127,7 +136,7 @@ export function QuickSearchDialog({ open, onOpenChange, user }: Props): React.JS
           </div>
 
           {/* Pacientes en vivo */}
-          {trimmed.length >= 2 && canSearchPatients ? (
+          {debouncedTrimmed.length >= 2 && canSearchPatients ? (
             <div>
               <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
                 Pacientes en PostgreSQL

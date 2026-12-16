@@ -1,8 +1,10 @@
 'use client';
 
 import * as React from 'react';
+import { SearchInput } from '@/components/ui/search-input';
+import { useDebouncedValue } from '@/lib/hooks/use-debounced-value';
 import { zodResolver } from '@/lib/zod-form-resolver';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ColumnDef } from '@tanstack/react-table';
 import { Download, Eye, FileText, Pill, Plus, Printer, Upload } from 'lucide-react';
 import { useForm } from 'react-hook-form';
@@ -47,6 +49,8 @@ export default function PrescriptionsPage(): React.JSX.Element {
   const [rxPage, setRxPage] = React.useState(1);
   const [rxSearch, setRxSearch] = React.useState('');
   const [medSearch, setMedSearch] = React.useState('');
+  const debouncedRxSearch = useDebouncedValue(rxSearch, 250);
+  const debouncedMedSearch = useDebouncedValue(medSearch, 250);
 
   const [selectedRx, setSelectedRx] = React.useState<PrescriptionRecord | null>(null);
   const [printRx, setPrintRx] = React.useState<PrescriptionRecord | null>(null);
@@ -84,10 +88,11 @@ export default function PrescriptionsPage(): React.JSX.Element {
     perms.includes('prescriptions.manage') || perms.includes('doctors.manage');
 
   const rxQuery = useQuery({
-    queryKey: ['prescriptions', 'list', rxPage, rxSearch],
+    queryKey: ['prescriptions', 'list', rxPage, debouncedRxSearch],
+    placeholderData: keepPreviousData,
     queryFn: async () => {
       const params = new URLSearchParams({ page: String(rxPage), pageSize: '20' });
-      if (rxSearch.trim()) params.set('q', rxSearch.trim());
+      if (debouncedRxSearch.trim()) params.set('q', debouncedRxSearch.trim());
       const res = await clinicalApi.listPrescriptions(params);
       if (!res.ok || !res.data) throw new Error(res.error ?? 'Error cargando recetas emitidas');
       return res.data;
@@ -95,9 +100,10 @@ export default function PrescriptionsPage(): React.JSX.Element {
   });
 
   const medsQuery = useQuery({
-    queryKey: ['catalog', 'medications', medSearch],
+    queryKey: ['catalog', 'medications', debouncedMedSearch],
+    placeholderData: keepPreviousData,
     queryFn: async () => {
-      const res = await clinicalApi.searchMedications(medSearch.trim(), 100);
+      const res = await clinicalApi.searchMedications(debouncedMedSearch.trim(), 100);
       if (!res.ok || !res.data) throw new Error(res.error ?? 'Error cargando medicamentos');
       return res.data.items;
     },
@@ -310,14 +316,15 @@ export default function PrescriptionsPage(): React.JSX.Element {
         </TabsList>
 
         <TabsContent value="issued" className="space-y-4">
-          <Input
+          <SearchInput
             value={rxSearch}
-            onChange={(e) => {
-              setRxSearch(e.target.value);
+            onChange={(v) => {
+              setRxSearch(v);
               setRxPage(1);
             }}
+            loading={rxQuery.isFetching}
             placeholder="Buscar por N° receta, paciente o médico..."
-            className="max-w-md"
+            containerClassName="max-w-md"
           />
           <DataTable
             columns={rxColumns}
@@ -339,11 +346,12 @@ export default function PrescriptionsPage(): React.JSX.Element {
 
         <TabsContent value="catalog" className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <Input
+            <SearchInput
               value={medSearch}
-              onChange={(e) => setMedSearch(e.target.value)}
+              onChange={setMedSearch}
+              loading={medsQuery.isFetching}
               placeholder="Buscar medicamento por código, genérico o comercial..."
-              className="max-w-md"
+              containerClassName="max-w-md"
             />
             {canManageMedications ? (
               <div className="flex flex-wrap gap-2">

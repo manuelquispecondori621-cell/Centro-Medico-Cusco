@@ -276,6 +276,48 @@ export function OrderDetailWorkspace({
                 <p className="text-foreground">{order.observations}</p>
               </div>
             ) : null}
+            {order.studyLines && order.studyLines.length > 0 ? (
+              <div className="sm:col-span-2">
+                <span className="text-muted-foreground">
+                  Exámenes solicitados ({order.studyLines.length}):
+                </span>
+                <ul className="mt-1 grid grid-cols-1 gap-1 sm:grid-cols-2">
+                  {order.studyLines.map((ln) => (
+                    <li
+                      key={ln.id}
+                      className="rounded border border-border bg-background px-2 py-1 text-xs"
+                    >
+                      <span className="font-semibold text-primary">✓</span> {ln.name}
+                      {ln.section ? (
+                        <span className="ml-1 text-[10px] text-muted-foreground">
+                          ({ln.section})
+                        </span>
+                      ) : null}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
+            {order.requestDetails ? (
+              <div className="flex flex-wrap gap-2 sm:col-span-2">
+                {order.requestDetails.fastingRequired ? (
+                  <Badge variant="outline" className="border-amber-400 bg-amber-50 text-amber-900">
+                    Requiere ayuno (8-12 h)
+                  </Badge>
+                ) : null}
+                {order.requestDetails.pregnancyStatus &&
+                order.requestDetails.pregnancyStatus !== 'NO_APLICA' ? (
+                  <Badge variant="outline">
+                    Gestación: {String(order.requestDetails.pregnancyStatus)}
+                  </Badge>
+                ) : null}
+                {order.requestDetails.currentMedications ? (
+                  <Badge variant="outline">
+                    Medicación actual: {String(order.requestDetails.currentMedications)}
+                  </Badge>
+                ) : null}
+              </div>
+            ) : null}
           </div>
 
           {/* Controles de estado de orden */}

@@ -1,5 +1,10 @@
 import argon2 from 'argon2';
 import { PrismaClient, UserStatus } from '@prisma/client';
+import { CIE10_COMMON } from './seed-data/cie10-common';
+import { BASE_MEDICATIONS } from './seed-data/medications-base';
+import { MEDICATION_GROUP_SEEDS } from './seed-data/medication-groups';
+import { STUDY_SEEDS, PANEL_SEEDS } from './seed-data/lab-studies';
+import { CLINICAL_PROTOCOL_SEEDS } from './seed-data/clinical-protocols';
 
 const SYSTEM_ROLES = [
   {
@@ -480,6 +485,245 @@ export async function runSeed(prisma: PrismaClient): Promise<void> {
       createdByUserId: adminUser.id,
     },
   });
+
+  // -------------------------------------------------------------------------
+  // Catálogos clínicos base y Base de Conocimientos (idempotente)
+  // -------------------------------------------------------------------------
+  await prisma.cie10Catalog.createMany({
+    data: CIE10_COMMON.map((c) => ({
+      code: c.code,
+      description: c.description,
+      chapter: c.chapter ?? null,
+      sexRestriction: c.sexRestriction ?? null,
+      catalogVersion: 'CIE10-PERU-BASE',
+      isSelectable: true,
+      isActive: true,
+    })),
+    skipDuplicates: true,
+  });
+
+  for (const med of BASE_MEDICATIONS) {
+    await prisma.medication.upsert({
+      where: { code: med.code },
+      update: {
+        therapeuticClass: med.therapeuticClass,
+        requiresPrescription: med.requiresPrescription ?? true,
+        updatedByUserId: adminUser.id,
+      },
+      create: {
+        code: med.code,
+        genericName: med.genericName,
+        commercialName: med.commercialName ?? null,
+        presentation: med.presentation ?? null,
+        concentration: med.concentration,
+        pharmaceuticalForm: med.pharmaceuticalForm,
+        administrationRoute: med.administrationRoute,
+        therapeuticClass: med.therapeuticClass,
+        requiresPrescription: med.requiresPrescription ?? true,
+        isControlled: med.isControlled ?? false,
+        isActive: true,
+        createdByUserId: adminUser.id,
+      },
+    });
+  }
+
+  // Mapa rápido por nombre genérico (minúsculas sin tildes) para enlazar grupos con medicamentos base
+  const allMeds = await prisma.medication.findMany({
+    where: { deletedAt: null },
+    select: { id: true, genericName: true, concentration: true },
+  });
+  const norm = (s: string) =>
+    s
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .trim()
+      .toLowerCase();
+
+  for (const group of MEDICATION_GROUP_SEEDS) {
+    const existingGroup = await prisma.medicationGroup.findUnique({
+      where: { code: group.code },
+      select: { id: true, source: true },
+    });
+    if (existingGroup && existingGroup.source !== 'SEED') {
+      continue; // Respetar grupos editados por médicos de la clínica
+    }
+
+    const savedGroup = await prisma.medicationGroup.upsert({
+      where: { code: group.code },
+      update: {
+        name: group.name,
+        description: group.description,
+        indication: group.indication,
+        population: group.population,
+        keywords: group.keywords,
+      },
+      create: {
+        code: group.code,
+        name: group.name,
+        description: group.description,
+        indication: group.indication,
+        population: group.population,
+        keywords: group.keywords,
+        source: 'SEED',
+        isClinicallyReviewed: false,
+        isActive: true,
+        createdByUserId: adminUser.id,
+      },
+    });
+
+    const itemCount = await prisma.medicationGroupItem.count({
+      where: { groupId: savedGroup.id },
+    });
+    if (itemCount === 0) {
+      await prisma.medicationGroupItem.createMany({
+        data: group.items.map((it, idx) => {
+          const targetGen = norm(it.genericName);
+          const targetConc = it.concentration ? norm(it.concentration) : '';
+          const matched =
+            allMeds.find(
+              (m) =>
+                norm(m.genericName) === targetGen &&
+                (!targetConc || norm(m.concentration) === targetConc),
+            ) ?? allMeds.find((m) => norm(m.genericName) === targetGen);
+          return {
+            groupId: savedGroup.id,
+            genericName: it.genericName,
+            concentration: it.concentration ?? null,
+            pharmaceuticalForm: it.pharmaceuticalForm ?? null,
+            medicationId: matched?.id ?? null,
+            dose: it.dose,
+            frequency: it.frequency,
+            duration: it.duration,
+            administrationRoute: it.administrationRoute ?? 'Oral',
+            totalQuantity: it.totalQuantity,
+            quantityUnit: it.quantityUnit,
+            instructions: it.instructions ?? null,
+            isOptional: it.isOptional ?? false,
+            sortOrder: idx + 1,
+          };
+        }),
+      });
+    }
+  }
+
+  const studyIdByCode = new Map<string, string>();
+  for (const st of STUDY_SEEDS) {
+    const saved = await prisma.ancillaryStudy.upsert({
+      where: { code: st.code },
+      update: {
+        name: st.name,
+        ancillaryType: st.ancillaryType,
+        section: st.section,
+        sectionLabel: st.sectionLabel,
+        specimen: st.specimen ?? null,
+        preparation: st.preparation ?? null,
+        requiresFasting: st.requiresFasting ?? false,
+        isCommon: st.isCommon ?? false,
+        keywords: st.keywords ?? [],
+        sortOrder: st.sortOrder ?? 100,
+      },
+      create: {
+        code: st.code,
+        name: st.name,
+        ancillaryType: st.ancillaryType,
+        section: st.section,
+        sectionLabel: st.sectionLabel,
+        specimen: st.specimen ?? null,
+        preparation: st.preparation ?? null,
+        requiresFasting: st.requiresFasting ?? false,
+        isCommon: st.isCommon ?? false,
+        keywords: st.keywords ?? [],
+        sortOrder: st.sortOrder ?? 100,
+        isActive: true,
+      },
+    });
+    studyIdByCode.set(st.code, saved.id);
+  }
+
+  for (let pIdx = 0; pIdx < PANEL_SEEDS.length; pIdx++) {
+    const panel = PANEL_SEEDS[pIdx]!;
+    const savedPanel = await prisma.ancillaryStudyPanel.upsert({
+      where: { code: panel.code },
+      update: {
+        name: panel.name,
+        description: panel.description ?? null,
+        ancillaryType: panel.ancillaryType,
+        keywords: panel.keywords ?? [],
+        sortOrder: pIdx + 1,
+      },
+      create: {
+        code: panel.code,
+        name: panel.name,
+        description: panel.description ?? null,
+        ancillaryType: panel.ancillaryType,
+        keywords: panel.keywords ?? [],
+        sortOrder: pIdx + 1,
+        isActive: true,
+      },
+    });
+    for (let sIdx = 0; sIdx < panel.studyCodes.length; sIdx++) {
+      const studyId = studyIdByCode.get(panel.studyCodes[sIdx]!);
+      if (!studyId) continue;
+      await prisma.ancillaryStudyPanelItem.upsert({
+        where: { panelId_studyId: { panelId: savedPanel.id, studyId } },
+        update: { sortOrder: sIdx + 1 },
+        create: { panelId: savedPanel.id, studyId, sortOrder: sIdx + 1 },
+      });
+    }
+  }
+
+  for (const proto of CLINICAL_PROTOCOL_SEEDS) {
+    const existingProto = await prisma.clinicalProtocol.findUnique({
+      where: { code: proto.code },
+      select: { id: true, source: true },
+    });
+    if (existingProto && existingProto.source !== 'SEED') {
+      continue;
+    }
+    await prisma.clinicalProtocol.upsert({
+      where: { code: proto.code },
+      update: {
+        name: proto.name,
+        chiefComplaintText: proto.chiefComplaintText,
+        keywords: proto.keywords,
+        illnessDuration: proto.illnessDuration ?? null,
+        anamnesis: proto.anamnesis,
+        physicalExam: proto.physicalExam,
+        assessment: proto.assessment,
+        clinicalPlan: proto.clinicalPlan,
+        recommendations: proto.recommendations,
+        warningSigns: proto.warningSigns,
+        nextControlDays: proto.nextControlDays ?? null,
+        suggestedDiagnoses: proto.diagnoses as unknown as object,
+        medicationGroupCodes: proto.medicationGroupCodes ?? [],
+        studyPanelCodes: proto.studyPanelCodes ?? [],
+        studyCodes: proto.studyCodes ?? [],
+        updatedByUserId: adminUser.id,
+      },
+      create: {
+        code: proto.code,
+        name: proto.name,
+        chiefComplaintText: proto.chiefComplaintText,
+        keywords: proto.keywords,
+        illnessDuration: proto.illnessDuration ?? null,
+        anamnesis: proto.anamnesis,
+        physicalExam: proto.physicalExam,
+        assessment: proto.assessment,
+        clinicalPlan: proto.clinicalPlan,
+        recommendations: proto.recommendations,
+        warningSigns: proto.warningSigns,
+        nextControlDays: proto.nextControlDays ?? null,
+        suggestedDiagnoses: proto.diagnoses as unknown as object,
+        medicationGroupCodes: proto.medicationGroupCodes ?? [],
+        studyPanelCodes: proto.studyPanelCodes ?? [],
+        studyCodes: proto.studyCodes ?? [],
+        source: 'SEED',
+        isClinicallyReviewed: false,
+        isActive: true,
+        createdByUserId: adminUser.id,
+      },
+    });
+  }
 }
 
 async function main(): Promise<void> {

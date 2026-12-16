@@ -91,6 +91,9 @@ const ORDER_DETAIL_INCLUDE = {
   },
   cie10: { select: { id: true, code: true, description: true } },
   createdByUser: { select: USER_SUMMARY_SELECT },
+  studyLines: {
+    orderBy: { sortOrder: 'asc' as const },
+  },
   statusHistory: {
     orderBy: { changedAt: 'asc' as const },
     include: { changedByUser: { select: USER_SUMMARY_SELECT } },
@@ -207,6 +210,17 @@ export class AncillaryService {
       trayStatus,
       clinicalIndication: row.clinicalIndication,
       observations: row.observations,
+      requestDetails: row.requestDetails,
+      studyLines: row.studyLines.map((l) => ({
+        id: l.id,
+        studyId: l.studyId,
+        code: l.codeSnapshot,
+        name: l.nameSnapshot,
+        section: l.sectionSnapshot,
+        specimen: l.specimenSnapshot,
+        notes: l.notes,
+        sortOrder: l.sortOrder,
+      })),
       cancelledReason: row.cancelledReason,
       orderedAt: row.orderedAt.toISOString(),
       completedAt: row.completedAt?.toISOString() ?? null,
@@ -393,6 +407,31 @@ export class AncillaryService {
       if (!cie) throw new NotFoundException('Código CIE-10 no encontrado');
     }
 
+    const uniqueStudyIds = Array.from(new Set(dto.studyIds ?? []));
+    const customList = (dto.customStudies ?? []).map((s) => s.trim()).filter((s) => s.length >= 2);
+    const catalogStudies =
+      uniqueStudyIds.length > 0
+        ? await this.prisma.ancillaryStudy.findMany({
+            where: { id: { in: uniqueStudyIds }, deletedAt: null },
+            orderBy: [{ section: 'asc' }, { sortOrder: 'asc' }, { name: 'asc' }],
+          })
+        : [];
+
+    const combinedNames = [...catalogStudies.map((s) => s.name), ...customList];
+    const explicitName = dto.requestedStudyName?.trim() ?? '';
+    if (!explicitName && combinedNames.length === 0) {
+      throw new BadRequestException(
+        'Debe seleccionar al menos un examen o ingresar el nombre del estudio solicitado',
+      );
+    }
+
+    const summaryName =
+      explicitName ||
+      (combinedNames.length <= 3
+        ? combinedNames.join(' + ')
+        : `${combinedNames.slice(0, 3).join(' + ')} (+${combinedNames.length - 3} más)`
+      ).slice(0, 250);
+
     const now = new Date();
     const orderNumber = generateCode('ORD', now);
 
@@ -405,23 +444,50 @@ export class AncillaryService {
           orderedByDoctorId: resolvedDoctorId,
           category,
           ancillaryType,
-          requestedStudyName: dto.requestedStudyName.trim(),
+          requestedStudyName: summaryName,
           priority: dto.priority ?? OrderPriority.ROUTINE,
           status: AncillaryOrderStatus.ORDERED,
           clinicalIndication: dto.clinicalIndication?.trim() || null,
           observations: dto.observations?.trim() || null,
+          requestDetails: dto.requestDetails
+            ? (dto.requestDetails as Prisma.InputJsonValue)
+            : Prisma.JsonNull,
           cie10Id: dto.cie10Id ?? null,
           orderedAt: now,
           createdByUserId: actor.userId,
         },
       });
 
+      if (catalogStudies.length > 0 || customList.length > 0) {
+        const lines = [
+          ...catalogStudies.map((st, idx) => ({
+            ancillaryOrderId: order.id,
+            studyId: st.id,
+            codeSnapshot: st.code,
+            nameSnapshot: st.name.slice(0, 200),
+            sectionSnapshot: st.sectionLabel.slice(0, 120),
+            specimenSnapshot: st.specimen ? st.specimen.slice(0, 120) : null,
+            sortOrder: idx + 1,
+          })),
+          ...customList.map((name, idx) => ({
+            ancillaryOrderId: order.id,
+            studyId: null,
+            codeSnapshot: null,
+            nameSnapshot: name.slice(0, 200),
+            sectionSnapshot: 'Otros / Adicionales',
+            specimenSnapshot: null,
+            sortOrder: catalogStudies.length + idx + 1,
+          })),
+        ];
+        await tx.ancillaryOrderStudyLine.createMany({ data: lines });
+      }
+
       await tx.ancillaryOrderStatusHistory.create({
         data: {
           ancillaryOrderId: order.id,
           previousStatus: null,
           newStatus: AncillaryOrderStatus.ORDERED,
-          notes: `Orden ${ancillaryTypeToLabel(ancillaryType)} registrada: ${dto.requestedStudyName.trim()}`,
+          notes: `Orden ${ancillaryTypeToLabel(ancillaryType)} registrada: ${summaryName}`.slice(0, 255),
           changedByUserId: actor.userId,
         },
       });

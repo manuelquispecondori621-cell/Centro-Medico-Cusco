@@ -1,9 +1,9 @@
 'use client';
 
 import * as React from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ColumnDef } from '@tanstack/react-table';
-import { Download, Search, Upload } from 'lucide-react';
+import { Download, Upload } from 'lucide-react';
 import { Alert } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -19,11 +19,14 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { PageHeader } from '@/components/ui/page-header';
+import { SearchInput } from '@/components/ui/search-input';
+import { useDebouncedValue } from '@/lib/hooks/use-debounced-value';
 import { type Cie10Item, clinicalApi } from '@/lib/clinical-api';
 
 export default function DiagnosesCatalogPage(): React.JSX.Element {
   const queryClient = useQueryClient();
   const [search, setSearch] = React.useState('');
+  const debouncedSearch = useDebouncedValue(search, 250);
   const [importOpen, setImportOpen] = React.useState(false);
   const [file, setFile] = React.useState<File | null>(null);
   const [uploading, setUploading] = React.useState(false);
@@ -43,9 +46,10 @@ export default function DiagnosesCatalogPage(): React.JSX.Element {
   const canImportCie10 = perms.includes('consultations.write') || perms.includes('doctors.manage');
 
   const cie10Query = useQuery({
-    queryKey: ['catalog', 'cie10', search],
+    queryKey: ['catalog', 'cie10', debouncedSearch],
+    placeholderData: keepPreviousData,
     queryFn: async () => {
-      const res = await clinicalApi.searchCie10(search.trim(), 100);
+      const res = await clinicalApi.searchCie10(debouncedSearch.trim(), 100);
       if (!res.ok || !res.data) throw new Error(res.error ?? 'Error consultando catálogo CIE-10');
       return res.data.items;
     },
@@ -151,15 +155,13 @@ export default function DiagnosesCatalogPage(): React.JSX.Element {
         </Alert>
       ) : null}
 
-      <div className="relative max-w-md">
-        <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
-        <Input
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder="Buscar en PostgreSQL por código (ej. I10) o descripción..."
-          className="pl-9"
-        />
-      </div>
+      <SearchInput
+        value={search}
+        onChange={setSearch}
+        loading={cie10Query.isFetching}
+        placeholder="Buscar por código (ej. I10) o descripción..."
+        containerClassName="max-w-md"
+      />
 
       <DataTable
         columns={columns}

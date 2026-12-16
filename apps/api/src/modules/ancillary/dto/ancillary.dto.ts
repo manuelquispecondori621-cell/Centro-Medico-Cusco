@@ -38,12 +38,36 @@ export class CreateAncillaryOrderDto {
   @IsNotEmpty()
   ancillaryType!: string;
 
-  @ApiProperty({ example: 'Hemograma completo + Glucosa basal' })
+  @ApiPropertyOptional({ example: 'Hemograma completo + Glucosa basal' })
+  @IsOptional()
   @IsString()
-  @IsNotEmpty()
-  @MinLength(3)
   @MaxLength(250)
-  requestedStudyName!: string;
+  requestedStudyName?: string;
+
+  @ApiPropertyOptional({
+    type: [String],
+    description: 'IDs de exámenes marcados con check del catálogo de estudios',
+  })
+  @IsOptional()
+  @IsArray()
+  @IsUUID('4', { each: true })
+  studyIds?: string[];
+
+  @ApiPropertyOptional({
+    type: [String],
+    description: 'Exámenes adicionales escritos manualmente fuera del catálogo',
+  })
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  customStudies?: string[];
+
+  @ApiPropertyOptional({
+    description: 'Datos estructurados de la orden (ayuno, embarazo/FUR, medicación, preparación)',
+  })
+  @IsOptional()
+  @IsObject()
+  requestDetails?: Record<string, unknown>;
 
   @ApiPropertyOptional({ enum: OrderPriority, default: OrderPriority.ROUTINE })
   @IsOptional()

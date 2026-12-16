@@ -3,7 +3,7 @@
 import * as React from 'react';
 import {
   Activity,
-  CheckCircle2,
+  BookOpenCheck,
   FileCheck2,
   FileText,
   FlaskConical,
@@ -11,7 +11,7 @@ import {
   Pill,
   Plus,
   Save,
-  Search,
+  Sparkles,
   Trash2,
 } from 'lucide-react';
 import { Alert } from '@/components/ui/alert';
@@ -20,14 +20,26 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { SearchInput } from '@/components/ui/search-input';
 import { Select } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import {
   type Cie10Item,
   clinicalApi,
+  type ClinicalProtocolItem,
   type ConsultationDetailRecord,
-  type MedicationCatalogItem,
 } from '@/lib/clinical-api';
+import { useDebouncedValue } from '@/lib/hooks/use-debounced-value';
+import {
+  HospitalAncillaryOrderBuilder,
+  type HospitalOrderSubmitPayload,
+} from './HospitalAncillaryOrderBuilder';
+import {
+  DEFAULT_CONSENT_TEXT,
+  type DraftRxItem,
+  PrescriptionBuilderSection,
+  type RxConsentState,
+} from './PrescriptionBuilderSection';
 
 interface ConsultationWorkspaceProps {
   consultation: ConsultationDetailRecord;
@@ -42,22 +54,6 @@ interface DraftDiagnosisRow {
   diagnosisType: 'PRESUNTIVO' | 'DEFINITIVO' | 'REPETITIVO';
   isPrimary: boolean;
   clinicalNotes: string;
-}
-
-interface DraftRxItem {
-  medicationId?: string;
-  medicationName: string;
-  commercialName: string;
-  presentation: string;
-  concentration: string;
-  pharmaceuticalForm: string;
-  dose: string;
-  frequency: string;
-  duration: string;
-  administrationRoute: string;
-  totalQuantity: string;
-  quantityUnit: string;
-  instructions: string;
 }
 
 function mapPrismaDiagType(t: string): 'PRESUNTIVO' | 'DEFINITIVO' | 'REPETITIVO' {
@@ -79,6 +75,12 @@ function computeLiveBmi(weightStr: string, heightStr: string): string | null {
   if (!w || !h || w <= 0 || h <= 0) return null;
   const hm = h / 100;
   return (w / (hm * hm)).toFixed(2);
+}
+
+function addDaysIso(days: number): string {
+  const d = new Date();
+  d.setDate(d.getDate() + days);
+  return d.toISOString().slice(0, 10);
 }
 
 export function ConsultationWorkspace({
@@ -139,7 +141,16 @@ export function ConsultationWorkspace({
     })),
   );
   const [cieQuery, setCieQuery] = React.useState('');
+  const debouncedCieQuery = useDebouncedValue(cieQuery, 220);
   const [cieResults, setCieResults] = React.useState<Cie10Item[]>([]);
+  const [cieLoading, setCieLoading] = React.useState(false);
+
+  // Base de conocimientos (autocompletado desde Motivo de consulta)
+  const debouncedChief = useDebouncedValue(fields.chiefComplaint, 250);
+  const [protocolSuggestions, setProtocolSuggestions] = React.useState<ClinicalProtocolItem[]>([]);
+  const [protocolLoading, setProtocolLoading] = React.useState(false);
+  const [appliedProtocol, setAppliedProtocol] = React.useState<ClinicalProtocolItem | null>(null);
+  const [showProtocolPicker, setShowProtocolPicker] = React.useState(false);
 
   // Evolution note (during IN_PROGRESS)
   const [newEvolutionNote, setNewEvolutionNote] = React.useState('');
@@ -151,18 +162,69 @@ export function ConsultationWorkspace({
   const [rectReason, setRectReason] = React.useState('');
   const [rectContent, setRectContent] = React.useState('');
 
-  // Prescription builder
-  const [medQuery, setMedQuery] = React.useState('');
-  const [medResults, setMedResults] = React.useState<MedicationCatalogItem[]>([]);
+  // Prescription builder + mini consentimiento
   const [rxValidUntil, setRxValidUntil] = React.useState('');
   const [rxGeneralIndications, setRxGeneralIndications] = React.useState('');
   const [rxItems, setRxItems] = React.useState<DraftRxItem[]>([]);
+  const [rxConsent, setRxConsent] = React.useState<RxConsentState>(() => ({
+    acknowledged: true,
+    givenBy: 'PATIENT',
+    signerName: consultation.patient.fullName,
+    signerDocument: '',
+    signerRelation: '',
+    text: DEFAULT_CONSENT_TEXT,
+    checklist: {
+      explainedDiagnosis: true,
+      explainedMedications: true,
+      explainedWarningSigns: true,
+      answeredQuestions: true,
+    },
+  }));
 
-  // Ancillary order builder from consultation
-  const [orderType, setOrderType] = React.useState('LABORATORIO');
-  const [orderStudyName, setOrderStudyName] = React.useState('');
-  const [orderPriority, setOrderPriority] = React.useState('ROUTINE');
-  const [orderIndication, setOrderIndication] = React.useState('');
+  // Búsqueda en vivo de protocolos clínicos mientras se escribe el motivo de consulta
+  React.useEffect(() => {
+    if (isFinalized) return;
+    const q = debouncedChief.trim();
+    if (q.length < 2 && !showProtocolPicker) return;
+    let active = true;
+    void (async () => {
+      setProtocolLoading(true);
+      const res = await clinicalApi.searchProtocols(q, 8);
+      if (!active) return;
+      setProtocolLoading(false);
+      if (res.ok && res.data) {
+        setProtocolSuggestions(res.data.items);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [debouncedChief, isFinalized, showProtocolPicker]);
+
+  const visibleProtocols =
+    debouncedChief.trim().length >= 2 || showProtocolPicker ? protocolSuggestions : [];
+
+  // Búsqueda en vivo de CIE-10 mientras se escribe
+  React.useEffect(() => {
+    if (isFinalized) return;
+    const q = debouncedCieQuery.trim();
+    if (!q) return;
+    let active = true;
+    void (async () => {
+      setCieLoading(true);
+      const res = await clinicalApi.searchCie10(q, 15);
+      if (!active) return;
+      setCieLoading(false);
+      if (res.ok && res.data) {
+        setCieResults(res.data.items);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [debouncedCieQuery, isFinalized]);
+
+  const visibleCieResults = cieQuery.trim() ? cieResults : [];
 
   // Warn user on browser close/reload if unsaved draft exists
   React.useEffect(() => {
@@ -270,11 +332,105 @@ export function ConsultationWorkspace({
     onUpdated(res.data);
   }
 
-  async function handleSearchCie10(): Promise<void> {
-    const res = await clinicalApi.searchCie10(cieQuery, 15);
-    if (res.ok && res.data) {
-      setCieResults(res.data.items);
+  function applyClinicalProtocol(proto: ClinicalProtocolItem, replaceExisting = false): void {
+    const nextDate = proto.nextControlDays ? addDaysIso(proto.nextControlDays) : '';
+    const fullRecs = [
+      proto.recommendations,
+      proto.warningSigns ? `Signos de alarma: ${proto.warningSigns}` : null,
+    ]
+      .filter(Boolean)
+      .join(' ');
+
+    setFields((f) => {
+      const pick = (cur: string, sug: string | null | undefined) =>
+        replaceExisting || !cur.trim() ? (sug ?? cur) : cur;
+      return {
+        ...f,
+        chiefComplaint: f.chiefComplaint.trim() ? f.chiefComplaint : proto.chiefComplaintText,
+        illnessDuration: pick(f.illnessDuration, proto.illnessDuration),
+        anamnesis: pick(f.anamnesis, proto.anamnesis),
+        physicalExam: pick(f.physicalExam, proto.physicalExam),
+        assessment: pick(f.assessment, proto.assessment),
+        clinicalPlan: pick(f.clinicalPlan, proto.clinicalPlan),
+        recommendations: pick(f.recommendations, fullRecs),
+        nextControlDate: pick(f.nextControlDate, nextDate),
+        soapSubjective: pick(f.soapSubjective, proto.anamnesis),
+        soapObjective: pick(f.soapObjective, proto.physicalExam),
+        soapAssessment: pick(f.soapAssessment, proto.assessment),
+        soapPlan: pick(f.soapPlan, proto.clinicalPlan),
+      };
+    });
+
+    // Autocompletar diagnósticos CIE-10 sugeridos por el protocolo
+    if (proto.suggestedDiagnoses.length > 0) {
+      setDiagnoses((prev) => {
+        const next = [...prev];
+        for (const sug of proto.suggestedDiagnoses) {
+          if (next.some((d) => d.cie10Id === sug.cie10Id)) continue;
+          const mappedType =
+            sug.diagnosisType === 'DEFINITIVO' || sug.diagnosisType === 'REPETITIVO'
+              ? sug.diagnosisType
+              : 'PRESUNTIVO';
+          next.push({
+            cie10Id: sug.cie10Id,
+            code: sug.code,
+            description: sug.description,
+            diagnosisType: mappedType,
+            isPrimary: next.length === 0 ? true : Boolean(sug.isPrimary) && !next.some((x) => x.isPrimary),
+            clinicalNotes: '',
+          });
+        }
+        return next;
+      });
     }
+
+    // Prellenar indicaciones generales de receta con recomendaciones + signos de alarma si está vacío
+    if (!rxGeneralIndications.trim() && fullRecs) {
+      setRxGeneralIndications(fullRecs);
+    }
+
+    setAppliedProtocol(proto);
+    setShowProtocolPicker(false);
+    setIsDirty(true);
+    setNotice(
+      `Protocolo "${proto.name}" aplicado: se completó el registro clínico y ${proto.suggestedDiagnoses.length} diagnóstico(s) CIE-10. Revise y ajuste los campos marcados con "___".`,
+    );
+    void clinicalApi.markProtocolUsed(proto.id);
+  }
+
+  async function handleSaveAsProtocol(): Promise<void> {
+    if (!fields.chiefComplaint.trim()) {
+      setError('Ingrese un motivo de consulta antes de guardar como protocolo.');
+      return;
+    }
+    const name = window.prompt(
+      'Nombre para guardar este protocolo reutilizable en la base de conocimientos:',
+      fields.chiefComplaint.trim().slice(0, 80),
+    );
+    if (!name || !name.trim()) return;
+    setBusy(true);
+    setError(null);
+    const res = await clinicalApi.createProtocol({
+      name: name.trim(),
+      chiefComplaintText: fields.chiefComplaint.trim(),
+      illnessDuration: fields.illnessDuration || undefined,
+      anamnesis: fields.anamnesis || undefined,
+      physicalExam: fields.physicalExam || undefined,
+      assessment: fields.assessment || undefined,
+      clinicalPlan: fields.clinicalPlan || undefined,
+      recommendations: fields.recommendations || undefined,
+      suggestedDiagnoses: diagnoses.map((d) => ({
+        code: d.code,
+        diagnosisType: d.diagnosisType,
+        isPrimary: d.isPrimary,
+      })),
+    });
+    setBusy(false);
+    if (!res.ok) {
+      setError(res.error ?? 'No se pudo guardar el protocolo');
+      return;
+    }
+    setNotice(`Protocolo "${name.trim()}" guardado en la base de conocimientos para futuras consultas.`);
   }
 
   function addDiagnosisFromCatalog(item: Cie10Item): void {
@@ -347,34 +503,6 @@ export function ConsultationWorkspace({
     onUpdated(res.data);
   }
 
-  async function handleSearchMeds(): Promise<void> {
-    const res = await clinicalApi.searchMedications(medQuery, 15);
-    if (res.ok && res.data) {
-      setMedResults(res.data.items);
-    }
-  }
-
-  function addMedicationToRx(med: MedicationCatalogItem): void {
-    setRxItems((prev) => [
-      ...prev,
-      {
-        medicationId: med.id,
-        medicationName: med.genericName,
-        commercialName: med.commercialName ?? '',
-        presentation: med.presentation ?? '',
-        concentration: med.concentration,
-        pharmaceuticalForm: med.pharmaceuticalForm,
-        dose: '',
-        frequency: '',
-        duration: '',
-        administrationRoute: med.administrationRoute,
-        totalQuantity: '1',
-        quantityUnit: 'Tabletas',
-        instructions: '',
-      },
-    ]);
-  }
-
   async function handleEmitPrescription(e: React.FormEvent): Promise<void> {
     e.preventDefault();
     if (rxItems.length === 0) {
@@ -388,6 +516,17 @@ export function ConsultationWorkspace({
       consultationId: consultation.id,
       ...(rxValidUntil ? { validUntil: rxValidUntil } : {}),
       ...(rxGeneralIndications.trim() ? { generalIndications: rxGeneralIndications.trim() } : {}),
+      consentAcknowledged: rxConsent.acknowledged,
+      consentText: rxConsent.text.trim() || DEFAULT_CONSENT_TEXT,
+      consentChecklist: rxConsent.checklist,
+      consentGivenBy: rxConsent.givenBy,
+      ...(rxConsent.signerName.trim() ? { consentSignerName: rxConsent.signerName.trim() } : {}),
+      ...(rxConsent.signerDocument.trim()
+        ? { consentSignerDocument: rxConsent.signerDocument.trim() }
+        : {}),
+      ...(rxConsent.signerRelation.trim()
+        ? { consentSignerRelation: rxConsent.signerRelation.trim() }
+        : {}),
       items: rxItems.map((it) => ({
         ...(it.medicationId ? { medicationId: it.medicationId } : {}),
         medicationName: it.medicationName.trim(),
@@ -412,7 +551,7 @@ export function ConsultationWorkspace({
     setRxItems([]);
     setRxGeneralIndications('');
     setNotice(
-      `Receta ${res.data.prescriptionNumber} emitida con copia inmutable de medicamentos y PDF listo.`,
+      `Receta ${res.data.prescriptionNumber} emitida con constancia de conformidad del paciente y PDF listo.`,
     );
     const refreshed = await clinicalApi.getConsultation(consultation.id);
     if (refreshed.ok && refreshed.data) {
@@ -420,32 +559,34 @@ export function ConsultationWorkspace({
     }
   }
 
-  async function handleEmitAncillaryOrder(e: React.FormEvent): Promise<void> {
-    e.preventDefault();
-    if (orderStudyName.trim().length < 3) return;
+  async function handleEmitHospitalOrder(payload: HospitalOrderSubmitPayload): Promise<boolean> {
     setBusy(true);
     setError(null);
     setNotice(null);
+    const primaryCie = diagnoses.find((d) => d.isPrimary) ?? diagnoses[0];
     const res = await clinicalApi.createAncillaryOrder({
       patientId: consultation.patient.id,
       consultationId: consultation.id,
-      ancillaryType: orderType,
-      requestedStudyName: orderStudyName.trim(),
-      priority: orderPriority,
-      ...(orderIndication.trim() ? { clinicalIndication: orderIndication.trim() } : {}),
+      ancillaryType: payload.ancillaryType,
+      priority: payload.priority,
+      studyIds: payload.studyIds,
+      customStudies: payload.customStudies,
+      ...(payload.clinicalIndication ? { clinicalIndication: payload.clinicalIndication } : {}),
+      ...(payload.observations ? { observations: payload.observations } : {}),
+      requestDetails: payload.requestDetails,
+      ...(primaryCie ? { cie10Id: primaryCie.cie10Id } : {}),
     });
     setBusy(false);
     if (!res.ok || !res.data) {
       setError(res.error ?? 'No se pudo emitir la orden auxiliar');
-      return;
+      return false;
     }
-    setOrderStudyName('');
-    setOrderIndication('');
     setNotice(`Orden ${res.data.orderNumber} (${res.data.ancillaryTypeLabel}) enviada a bandeja.`);
     const refreshed = await clinicalApi.getConsultation(consultation.id);
     if (refreshed.ok && refreshed.data) {
       onUpdated(refreshed.data);
     }
+    return true;
   }
 
   return (
@@ -659,14 +800,46 @@ export function ConsultationWorkspace({
       {/* 2. CONSULTA CLÍNICA + SOAP */}
       <Card>
         <CardHeader className="pb-2">
-          <CardTitle className="text-base">Registro de Consulta Clínica y SOAP</CardTitle>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <CardTitle className="text-base">Registro de Consulta Clínica y SOAP</CardTitle>
+              <CardDescription>
+                Escriba el motivo de consulta para recibir sugerencias de la base de conocimientos
+                y autocompletar anamnesis, examen, plan y diagnósticos CIE-10.
+              </CardDescription>
+            </div>
+            {!isFinalized ? (
+              <div className="flex flex-wrap gap-1.5">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setShowProtocolPicker((v) => !v)}
+                >
+                  <Sparkles className="h-3.5 w-3.5 text-amber-600" />
+                  {showProtocolPicker ? 'Ocultar protocolos' : 'Ver protocolos'}
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  disabled={busy}
+                  onClick={() => void handleSaveAsProtocol()}
+                >
+                  <BookOpenCheck className="h-3.5 w-3.5" />
+                  Guardar como protocolo
+                </Button>
+              </div>
+            ) : null}
+          </div>
         </CardHeader>
         <CardContent className="space-y-3">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <div className="sm:col-span-2">
-              <Label className="text-xs">Motivo de consulta *</Label>
+              <Label className="text-xs">Motivo de consulta * (autocompleta al escribir)</Label>
               <Input
                 disabled={isFinalized}
+                placeholder="Ej. Tos y dolor de garganta, ardor al orinar, dolor de estómago, control de presión, soroche..."
                 value={fields.chiefComplaint}
                 onChange={(e) => {
                   setFields((f) => ({ ...f, chiefComplaint: e.target.value }));
@@ -687,6 +860,64 @@ export function ConsultationWorkspace({
               />
             </div>
           </div>
+
+          {/* Sugerencias en vivo de la Base de Conocimientos */}
+          {!isFinalized && (visibleProtocols.length > 0 || protocolLoading) ? (
+            <div className="space-y-1.5 rounded-lg border border-amber-300 bg-amber-50/50 p-2.5">
+              <div className="flex items-center justify-between text-xs">
+                <span className="flex items-center gap-1.5 font-semibold text-amber-900">
+                  <Sparkles className="h-3.5 w-3.5 text-amber-600" />
+                  Base de conocimientos — clic para autocompletar consulta y diagnósticos
+                </span>
+                {protocolLoading ? (
+                  <span className="text-[11px] text-amber-700">Buscando...</span>
+                ) : null}
+              </div>
+              <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                {visibleProtocols.map((proto) => (
+                  <div
+                    key={proto.id}
+                    className="flex items-center justify-between gap-2 rounded-md border border-amber-200 bg-background px-2.5 py-1.5 text-xs"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate font-semibold text-foreground">{proto.name}</p>
+                      <p className="truncate text-[11px] text-muted-foreground">
+                        {proto.suggestedDiagnoses.map((d) => d.code).join(', ') || 'Sin CIE-10'}
+                        {proto.medicationGroupCodes.length > 0
+                          ? ` · ${proto.medicationGroupCodes.length} esquema(s) Rx`
+                          : ''}
+                        {proto.studyPanelCodes.length > 0
+                          ? ` · ${proto.studyPanelCodes.length} perfil(es) Lab`
+                          : ''}
+                      </p>
+                    </div>
+                    <div className="flex shrink-0 gap-1">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        className="h-6 px-2 text-[11px]"
+                        title="Completa los campos vacíos sin borrar lo que ya escribiste"
+                        onClick={() => applyClinicalProtocol(proto, false)}
+                      >
+                        Autocompletar
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        className="h-6 px-1.5 text-[10px] text-muted-foreground"
+                        title="Reemplazar todos los campos con este protocolo"
+                        onClick={() => applyClinicalProtocol(proto, true)}
+                      >
+                        Reemplazar
+                      </Button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : null}
 
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
             <div>
@@ -878,31 +1109,15 @@ export function ConsultationWorkspace({
         <CardContent className="space-y-3">
           {!isFinalized ? (
             <div className="space-y-2">
-              <div className="flex gap-2">
-                <Input
-                  placeholder="Buscar CIE-10 por código (I10) o descripción..."
-                  value={cieQuery}
-                  onChange={(e) => setCieQuery(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault();
-                      void handleSearchCie10();
-                    }
-                  }}
-                />
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="secondary"
-                  onClick={() => void handleSearchCie10()}
-                >
-                  <Search className="h-4 w-4" />
-                  Buscar CIE-10
-                </Button>
-              </div>
-              {cieResults.length > 0 ? (
+              <SearchInput
+                placeholder="Buscar CIE-10 al instante por código (J00, I10) o descripción (gastritis, anemia)..."
+                value={cieQuery}
+                onChange={setCieQuery}
+                loading={cieLoading}
+              />
+              {visibleCieResults.length > 0 ? (
                 <ul className="max-h-40 divide-y divide-border overflow-y-auto rounded-md border border-border text-xs">
-                  {cieResults.map((item) => (
+                  {visibleCieResults.map((item) => (
                     <li
                       key={item.id}
                       className="flex items-center justify-between gap-2 px-3 py-1.5 hover:bg-muted"
@@ -1050,193 +1265,21 @@ export function ConsultationWorkspace({
             </div>
           ) : null}
 
-          {/* Buscador de medicamentos + constructor de nueva receta */}
-          <div className="space-y-3 rounded-md border border-border bg-muted/20 p-3">
-            <p className="text-xs font-semibold">Emitir nueva receta</p>
-            <div className="flex gap-2">
-              <Input
-                placeholder="Buscar medicamento en catálogo importado..."
-                value={medQuery}
-                onChange={(e) => setMedQuery(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    e.preventDefault();
-                    void handleSearchMeds();
-                  }
-                }}
-              />
-              <Button
-                type="button"
-                size="sm"
-                variant="secondary"
-                onClick={() => void handleSearchMeds()}
-              >
-                <Search className="h-4 w-4" />
-                Buscar
-              </Button>
-            </div>
-
-            {medResults.length > 0 ? (
-              <ul className="max-h-36 divide-y divide-border overflow-y-auto rounded-md border border-border bg-card text-xs">
-                {medResults.map((m) => (
-                  <li
-                    key={m.id}
-                    className="flex items-center justify-between gap-2 px-3 py-1.5 hover:bg-muted"
-                  >
-                    <div>
-                      <strong>{m.genericName}</strong> {m.concentration} · {m.pharmaceuticalForm}
-                      {m.presentation ? ` (${m.presentation})` : ''} · {m.administrationRoute}
-                    </div>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      className="h-6 text-[11px]"
-                      onClick={() => addMedicationToRx(m)}
-                    >
-                      Agregar
-                    </Button>
-                  </li>
-                ))}
-              </ul>
-            ) : null}
-
-            {rxItems.length > 0 ? (
-              <form onSubmit={(e) => void handleEmitPrescription(e)} className="space-y-3">
-                {rxItems.map((it, idx) => (
-                  <div
-                    key={`${it.medicationId ?? 'manual'}-${idx}`}
-                    className="space-y-2 rounded-md border border-border bg-card p-2.5 text-xs"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <strong>
-                        {idx + 1}. {it.medicationName} {it.concentration} ({it.pharmaceuticalForm}
-                        {it.presentation ? ` · ${it.presentation}` : ''})
-                      </strong>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="ghost"
-                        className="h-6 w-6 p-0 text-rose-600"
-                        onClick={() => setRxItems((prev) => prev.filter((_, i) => i !== idx))}
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </Button>
-                    </div>
-                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-                      <Input
-                        required
-                        placeholder="Dosis (ej. 1 tab)"
-                        value={it.dose}
-                        onChange={(e) =>
-                          setRxItems((prev) =>
-                            prev.map((r, i) => (i === idx ? { ...r, dose: e.target.value } : r)),
-                          )
-                        }
-                      />
-                      <Input
-                        required
-                        placeholder="Frecuencia (ej. c/12h)"
-                        value={it.frequency}
-                        onChange={(e) =>
-                          setRxItems((prev) =>
-                            prev.map((r, i) =>
-                              i === idx ? { ...r, frequency: e.target.value } : r,
-                            ),
-                          )
-                        }
-                      />
-                      <Input
-                        required
-                        placeholder="Duración (ej. 30 días)"
-                        value={it.duration}
-                        onChange={(e) =>
-                          setRxItems((prev) =>
-                            prev.map((r, i) =>
-                              i === idx ? { ...r, duration: e.target.value } : r,
-                            ),
-                          )
-                        }
-                      />
-                      <Input
-                        required
-                        placeholder="Vía (ej. Oral)"
-                        value={it.administrationRoute}
-                        onChange={(e) =>
-                          setRxItems((prev) =>
-                            prev.map((r, i) =>
-                              i === idx ? { ...r, administrationRoute: e.target.value } : r,
-                            ),
-                          )
-                        }
-                      />
-                      <Input
-                        required
-                        type="number"
-                        step="0.01"
-                        min="0.01"
-                        placeholder="Cantidad"
-                        value={it.totalQuantity}
-                        onChange={(e) =>
-                          setRxItems((prev) =>
-                            prev.map((r, i) =>
-                              i === idx ? { ...r, totalQuantity: e.target.value } : r,
-                            ),
-                          )
-                        }
-                      />
-                      <Input
-                        required
-                        placeholder="Unidad (Tabletas)"
-                        value={it.quantityUnit}
-                        onChange={(e) =>
-                          setRxItems((prev) =>
-                            prev.map((r, i) =>
-                              i === idx ? { ...r, quantityUnit: e.target.value } : r,
-                            ),
-                          )
-                        }
-                      />
-                    </div>
-                    <Input
-                      placeholder="Indicaciones específicas del medicamento"
-                      value={it.instructions}
-                      onChange={(e) =>
-                        setRxItems((prev) =>
-                          prev.map((r, i) =>
-                            i === idx ? { ...r, instructions: e.target.value } : r,
-                          ),
-                        )
-                      }
-                    />
-                  </div>
-                ))}
-
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-                  <div className="sm:col-span-2">
-                    <Label className="text-xs">Indicaciones generales de la receta</Label>
-                    <Input
-                      value={rxGeneralIndications}
-                      onChange={(e) => setRxGeneralIndications(e.target.value)}
-                    />
-                  </div>
-                  <div>
-                    <Label className="text-xs">Vigencia hasta</Label>
-                    <Input
-                      type="date"
-                      value={rxValidUntil}
-                      onChange={(e) => setRxValidUntil(e.target.value)}
-                    />
-                  </div>
-                </div>
-
-                <Button type="submit" size="sm" disabled={busy}>
-                  <CheckCircle2 className="h-4 w-4" />
-                  Emitir receta y generar PDF
-                </Button>
-              </form>
-            ) : null}
-          </div>
+          {/* Buscador en vivo + grupos terapéuticos + mini consentimiento */}
+          <PrescriptionBuilderSection
+            busy={busy}
+            patientFullName={consultation.patient.fullName}
+            suggestedGroupCodes={appliedProtocol?.medicationGroupCodes ?? []}
+            rxItems={rxItems}
+            setRxItems={setRxItems}
+            rxValidUntil={rxValidUntil}
+            setRxValidUntil={setRxValidUntil}
+            rxGeneralIndications={rxGeneralIndications}
+            setRxGeneralIndications={setRxGeneralIndications}
+            consent={rxConsent}
+            setConsent={setRxConsent}
+            onEmitPrescription={handleEmitPrescription}
+          />
         </CardContent>
       </Card>
 
@@ -1245,8 +1288,12 @@ export function ConsultationWorkspace({
         <CardHeader className="pb-2">
           <CardTitle className="flex items-center gap-1.5 text-base">
             <FlaskConical className="h-4 w-4 text-primary" />
-            Órdenes Auxiliares (Laboratorio, Ecografía, Radiografía, Otros)
+            Órdenes de Laboratorio e Imágenes (Hoja de Solicitud con Casillas)
           </CardTitle>
+          <CardDescription>
+            Seleccione perfiles rápidos o marque con casillas (check) cada examen por sección
+            (Hematología, Bioquímica, Orina, Hormonas, Radiografía, Ecografía...).
+          </CardDescription>
         </CardHeader>
         <CardContent className="space-y-3 text-xs">
           {consultation.ancillaryOrders && consultation.ancillaryOrders.length > 0 ? (
@@ -1269,39 +1316,16 @@ export function ConsultationWorkspace({
             </ul>
           ) : null}
 
-          <form
-            onSubmit={(e) => void handleEmitAncillaryOrder(e)}
-            className="grid grid-cols-1 gap-2 rounded-md border border-border bg-muted/10 p-3 sm:grid-cols-4"
-          >
-            <Select value={orderType} onChange={(e) => setOrderType(e.target.value)}>
-              <option value="LABORATORIO">Laboratorio</option>
-              <option value="ECOGRAFIA">Ecografía</option>
-              <option value="RADIOGRAFIA">Radiografía</option>
-              <option value="OTROS">Otros</option>
-            </Select>
-            <Input
-              className="sm:col-span-2"
-              required
-              placeholder="Estudio solicitado (ej. Hemograma completo, Eco abdominal)"
-              value={orderStudyName}
-              onChange={(e) => setOrderStudyName(e.target.value)}
-            />
-            <Select value={orderPriority} onChange={(e) => setOrderPriority(e.target.value)}>
-              <option value="ROUTINE">Rutina</option>
-              <option value="URGENT">Urgente</option>
-              <option value="STAT">STAT</option>
-            </Select>
-            <Input
-              className="sm:col-span-3"
-              placeholder="Indicación clínica (opcional)"
-              value={orderIndication}
-              onChange={(e) => setOrderIndication(e.target.value)}
-            />
-            <Button type="submit" size="sm" disabled={busy}>
-              <Plus className="h-3.5 w-3.5" />
-              Emitir orden
-            </Button>
-          </form>
+          <HospitalAncillaryOrderBuilder
+            busy={busy}
+            suggestedPanelCodes={appliedProtocol?.studyPanelCodes ?? []}
+            defaultIndication={
+              diagnoses[0]
+                ? `${diagnoses[0].code} - ${diagnoses[0].description}`
+                : fields.chiefComplaint
+            }
+            onSubmitOrder={handleEmitHospitalOrder}
+          />
         </CardContent>
       </Card>
 

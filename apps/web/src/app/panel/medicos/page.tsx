@@ -1,6 +1,8 @@
 'use client';
 
 import * as React from 'react';
+import { SearchInput } from '@/components/ui/search-input';
+import { useDebouncedValue } from '@/lib/hooks/use-debounced-value';
 import { Link2, Plus, UserPlus } from 'lucide-react';
 import { Alert } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -33,6 +35,7 @@ export default function DoctorsPage(): React.JSX.Element {
   const [users, setUsers] = React.useState<AdminUserRecord[]>([]);
   const [canManageDoctors, setCanManageDoctors] = React.useState(false);
   const [query, setQuery] = React.useState('');
+  const debouncedQuery = useDebouncedValue(query, 250);
   const [loading, setLoading] = React.useState(true);
   const [showCreate, setShowCreate] = React.useState(false);
   const [createMode, setCreateMode] = React.useState<CreateDoctorMode>('new_user');
@@ -58,7 +61,7 @@ export default function DoctorsPage(): React.JSX.Element {
   const loadData = React.useCallback(async (): Promise<void> => {
     setLoading(true);
     const params = new URLSearchParams();
-    if (query.trim()) params.set('q', query.trim());
+    if (debouncedQuery.trim()) params.set('q', debouncedQuery.trim());
 
     const meRes = await clinicalApi.me();
     const perms = meRes.ok && meRes.data ? meRes.data.user.permissions : [];
@@ -88,7 +91,7 @@ export default function DoctorsPage(): React.JSX.Element {
         setCreateMode('existing_user');
       }
     }
-  }, [query]);
+  }, [debouncedQuery]);
 
   React.useEffect(() => {
     let active = true;
@@ -374,14 +377,13 @@ export default function DoctorsPage(): React.JSX.Element {
         </Card>
       ) : null}
 
-      <div className="flex gap-2">
-        <Input
-          placeholder="Buscar por nombre, código corto, CMP o RNE..."
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          className="max-w-md"
-        />
-      </div>
+      <SearchInput
+        placeholder="Buscar por nombre, código corto, CMP o RNE..."
+        value={query}
+        onChange={setQuery}
+        loading={loading}
+        containerClassName="max-w-md"
+      />
 
       <Table>
         <TableHeader>

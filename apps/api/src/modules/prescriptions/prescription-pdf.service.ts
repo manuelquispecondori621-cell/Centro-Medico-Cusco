@@ -52,6 +52,17 @@ export interface PrescriptionPdfInput {
     quantityUnit: string;
     instructions: string | null;
   }>;
+  consent?: {
+    acknowledged: boolean;
+    acknowledgedAt?: Date | null;
+    text?: string | null;
+    checklist?: Record<string, boolean> | null;
+    givenBy?: string | null;
+    signerName?: string | null;
+    signerDocument?: string | null;
+    signerRelation?: string | null;
+    notes?: string | null;
+  };
 }
 
 const BRAND_NAVY = '#123D67';
@@ -475,11 +486,117 @@ export class PrescriptionPdfService {
         }
       }
 
-      // ===== 6. BLOQUE DE FIRMA Y SELLO DEL MÉDICO =====
-      if (doc.y > doc.page.height - 135) {
+      // ===== 6. MINI CONSENTIMIENTO / CONFORMIDAD DEL PACIENTE Y FIRMAS =====
+      const consentDefaultText =
+        'Declaro que el médico tratante me explicó de manera clara y comprensible mi diagnóstico, el esquema terapéutico (dosis, horarios, vía y duración), posibles efectos adversos y signos de alarma, habiendo absuelto todas mis dudas. Me comprometo a seguir las indicaciones y acudir a control o emergencia ante signos de alarma.';
+      const consentText = input.consent?.text?.trim() || consentDefaultText;
+      const cl = input.consent?.checklist ?? {};
+      const mark = (v: boolean | undefined) => (v ? '[X]' : '[ ]');
+      const checklistSummary =
+        `${mark(cl.explainedDiagnosis ?? input.consent?.acknowledged)} Diagnóstico   ` +
+        `${mark(cl.explainedMedications ?? input.consent?.acknowledged)} Dosis y horarios   ` +
+        `${mark(cl.explainedWarningSigns ?? input.consent?.acknowledged)} Signos de alarma   ` +
+        `${mark(cl.answeredQuestions ?? input.consent?.acknowledged)} Dudas absueltas`;
+
+      // Asegurar espacio suficiente para caja de conformidad + bloque de firmas (paciente + médico)
+      if (doc.y > doc.page.height - 235) {
         doc.addPage();
       }
-      const sigY = Math.max(doc.y + 26, doc.page.height - 145);
+
+      const consentTop = Math.max(doc.y + 12, doc.page.height - 228);
+      doc
+        .roundedRect(startX, consentTop, pageWidth, 68, 4)
+        .fillColor(SURFACE_TINT)
+        .fill()
+        .strokeColor(BORDER_COLOR)
+        .lineWidth(0.75)
+        .stroke();
+
+      doc
+        .fillColor(BRAND_NAVY)
+        .font('Helvetica-Bold')
+        .fontSize(7.5)
+        .text(
+          'CONSTANCIA DE INFORMACIÓN Y CONFORMIDAD DEL PACIENTE',
+          startX + 8,
+          consentTop + 6,
+          { width: pageWidth - 16 },
+        );
+
+      doc
+        .fillColor(TEXT_PRIMARY)
+        .font('Helvetica')
+        .fontSize(7.2)
+        .text(consentText, startX + 8, consentTop + 17, {
+          width: pageWidth - 16,
+          lineGap: 1.2,
+        });
+
+      doc
+        .fillColor(BRAND_NAVY_SEC)
+        .font('Helvetica-Bold')
+        .fontSize(7)
+        .text(checklistSummary, startX + 8, consentTop + 55, {
+          width: pageWidth - 16,
+        });
+
+      const sigY = consentTop + 82;
+
+      // Columna izquierda: Firma del paciente o responsable + recuadro de huella
+      const patBoxWidth = 230;
+      const patX = startX;
+      const thumbSize = 42;
+      const patLineEndX = patX + patBoxWidth - thumbSize - 10;
+
+      doc
+        .moveTo(patX + 6, sigY + 34)
+        .lineTo(patLineEndX, sigY + 34)
+        .stroke(TEXT_SECONDARY);
+
+      // Recuadro para huella dactilar
+      doc
+        .rect(patLineEndX + 8, sigY + 4, thumbSize, thumbSize)
+        .strokeColor(BORDER_COLOR)
+        .lineWidth(0.75)
+        .stroke();
+      doc
+        .fillColor(TEXT_SECONDARY)
+        .font('Helvetica')
+        .fontSize(6)
+        .text('Huella', patLineEndX + 8, sigY + 48, { width: thumbSize, align: 'center' });
+
+      const signerDisplayName =
+        input.consent?.signerName?.trim() || input.patient.fullName;
+      const signerDisplayDoc = input.consent?.signerDocument?.trim()
+        ? `Doc: ${input.consent.signerDocument.trim()}`
+        : input.patient.documentLabel;
+      const signerRoleLabel =
+        input.consent?.givenBy === 'REPRESENTATIVE'
+          ? `Firma Responsable${input.consent.signerRelation ? ` (${input.consent.signerRelation})` : ''}`
+          : 'Firma del Paciente';
+
+      doc
+        .fillColor(TEXT_PRIMARY)
+        .font('Helvetica-Bold')
+        .fontSize(8)
+        .text(signerDisplayName, patX + 6, sigY + 38, {
+          width: patLineEndX - (patX + 6),
+          align: 'center',
+        });
+      doc
+        .fillColor(TEXT_SECONDARY)
+        .font('Helvetica')
+        .fontSize(7)
+        .text(signerDisplayDoc, patX + 6, sigY + 49, {
+          width: patLineEndX - (patX + 6),
+          align: 'center',
+        })
+        .text(signerRoleLabel, patX + 6, sigY + 59, {
+          width: patLineEndX - (patX + 6),
+          align: 'center',
+        });
+
+      // Columna derecha: Firma y sello del médico
       const sigBoxWidth = 240;
       const sigX = startX + pageWidth - sigBoxWidth;
 

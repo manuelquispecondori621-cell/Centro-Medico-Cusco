@@ -355,8 +355,104 @@ export interface MedicationCatalogItem {
   concentration: string;
   pharmaceuticalForm: string;
   administrationRoute: string;
+  therapeuticClass?: string | null;
+  requiresPrescription?: boolean;
   isControlled: boolean;
   isActive: boolean;
+}
+
+export interface ClinicalProtocolItem {
+  id: string;
+  code: string;
+  name: string;
+  chiefComplaintText: string;
+  keywords: string[];
+  illnessDuration: string | null;
+  anamnesis: string | null;
+  physicalExam: string | null;
+  assessment: string | null;
+  clinicalPlan: string | null;
+  recommendations: string | null;
+  warningSigns: string | null;
+  nextControlDays: number | null;
+  suggestedDiagnoses: Array<{
+    cie10Id: string;
+    code: string;
+    description: string;
+    diagnosisType: string;
+    isPrimary: boolean;
+  }>;
+  medicationGroupCodes: string[];
+  studyPanelCodes: string[];
+  studyCodes: string[];
+  source: string;
+  isClinicallyReviewed: boolean;
+  usageCount: number;
+}
+
+export interface MedicationGroupItemEntry {
+  id: string;
+  medicationId: string | null;
+  genericName: string;
+  commercialName: string | null;
+  presentation: string | null;
+  concentration: string;
+  pharmaceuticalForm: string;
+  administrationRoute: string;
+  dose: string;
+  frequency: string;
+  duration: string;
+  totalQuantity: number;
+  quantityUnit: string;
+  instructions: string | null;
+  isOptional: boolean;
+}
+
+export interface MedicationGroupRecord {
+  id: string;
+  code: string;
+  name: string;
+  description: string | null;
+  indication: string | null;
+  population: string;
+  keywords: string[];
+  isClinicallyReviewed: boolean;
+  items: MedicationGroupItemEntry[];
+}
+
+export interface AncillaryStudyCatalogItem {
+  id: string;
+  code: string;
+  name: string;
+  ancillaryType: string;
+  section: string;
+  sectionLabel: string;
+  specimen: string | null;
+  preparation: string | null;
+  requiresFasting: boolean;
+  isCommon: boolean;
+}
+
+export interface AncillaryStudySection {
+  section: string;
+  sectionLabel: string;
+  studies: AncillaryStudyCatalogItem[];
+}
+
+export interface AncillaryStudyPanelRecord {
+  id: string;
+  code: string;
+  name: string;
+  description: string | null;
+  ancillaryType: string;
+  studyIds: string[];
+  studyCodes: string[];
+  studyNames: string[];
+}
+
+export interface AncillaryStudyCatalogResponse {
+  sections: AncillaryStudySection[];
+  panels: AncillaryStudyPanelRecord[];
 }
 
 export interface VitalSignRecord {
@@ -686,6 +782,24 @@ export interface AncillaryOrderRecord {
   trayStatus: 'PENDIENTE' | 'EN_PROCESO' | 'COMPLETADA' | 'CANCELADA';
   clinicalIndication: string | null;
   observations: string | null;
+  requestDetails?: {
+    fastingRequired?: boolean;
+    pregnancyStatus?: string;
+    lastMenstrualPeriod?: string;
+    currentMedications?: string;
+    specimenNotes?: string;
+    [key: string]: unknown;
+  } | null;
+  studyLines?: Array<{
+    id: string;
+    studyId: string | null;
+    code: string | null;
+    name: string;
+    section: string | null;
+    specimen: string | null;
+    notes: string | null;
+    sortOrder: number;
+  }>;
   cancelledReason: string | null;
   orderedAt: string;
   completedAt: string | null;
@@ -1103,6 +1217,38 @@ export const clinicalApi = {
   },
 
   downloadMedicationsTemplate: () => apiFetchBlob('/clinical-catalogs/medications/template.xlsx'),
+
+  searchProtocols: (q = '', limit = 12) =>
+    apiFetch<{ items: ClinicalProtocolItem[] }>(
+      `/clinical-catalogs/protocols?q=${encodeURIComponent(q)}&limit=${limit}`,
+    ),
+
+  createProtocol: (payload: Record<string, unknown>) =>
+    apiFetch<{ id: string; code: string; name: string; chiefComplaintText: string }>(
+      '/clinical-catalogs/protocols',
+      {
+        init: { method: 'POST', body: JSON.stringify(payload) },
+      },
+    ),
+
+  markProtocolUsed: (id: string) =>
+    apiFetch<{ ok: boolean }>(`/clinical-catalogs/protocols/${id}/use`, {
+      init: { method: 'POST' },
+    }),
+
+  searchMedicationGroups: (q = '', population = 'ALL') =>
+    apiFetch<{ items: MedicationGroupRecord[] }>(
+      `/clinical-catalogs/medication-groups?q=${encodeURIComponent(q)}&population=${encodeURIComponent(population)}`,
+    ),
+
+  getAncillaryStudyCatalog: (ancillaryType?: string, q = '') => {
+    const params = new URLSearchParams();
+    if (ancillaryType) params.set('ancillaryType', ancillaryType);
+    if (q.trim()) params.set('q', q.trim());
+    return apiFetch<AncillaryStudyCatalogResponse>(
+      `/clinical-catalogs/ancillary-studies?${params.toString()}`,
+    );
+  },
 
   createPrescription: (payload: Record<string, unknown>) =>
     apiFetch<PrescriptionRecord>('/prescriptions', {
