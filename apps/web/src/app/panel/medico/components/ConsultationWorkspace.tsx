@@ -4,15 +4,21 @@ import * as React from 'react';
 import {
   Activity,
   BookOpenCheck,
+  ChevronDown,
+  ChevronUp,
+  Download,
   FileCheck2,
   FileText,
   FlaskConical,
   Lock,
+  Mic,
+  MicOff,
   Pill,
   Plus,
   Save,
   Sparkles,
   Trash2,
+  Users,
 } from 'lucide-react';
 import { Alert } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -30,6 +36,7 @@ import {
   type ConsultationDetailRecord,
 } from '@/lib/clinical-api';
 import { useDebouncedValue } from '@/lib/hooks/use-debounced-value';
+import { cn } from '@/lib/utils';
 import {
   HospitalAncillaryOrderBuilder,
   type HospitalOrderSubmitPayload,
@@ -43,6 +50,11 @@ import {
 
 interface ConsultationWorkspaceProps {
   consultation: ConsultationDetailRecord;
+  patientSex?: string | null;
+  patientAllergies?: string[];
+  showQueue?: boolean;
+  queueCount?: number;
+  onToggleQueue?: () => void;
   onUpdated: (updated: ConsultationDetailRecord) => void;
   onOpenPrescriptionPdf: (prescriptionId: string) => Promise<void>;
 }
@@ -54,6 +66,48 @@ interface DraftDiagnosisRow {
   diagnosisType: 'PRESUNTIVO' | 'DEFINITIVO' | 'REPETITIVO';
   isPrimary: boolean;
   clinicalNotes: string;
+}
+
+type SoapFieldKey = 'soapSubjective' | 'soapObjective' | 'soapAssessment' | 'soapPlan';
+
+interface QuickMacro {
+  label: string;
+  target: SoapFieldKey;
+  text: string;
+}
+
+const CLINICAL_MACROS: QuickMacro[] = [
+  {
+    label: 'LOTEP / hidratado',
+    target: 'soapObjective',
+    text: 'Paciente despierto, LOTEP, afebril, normohidratado, ventilando espontáneamente.',
+  },
+  {
+    label: 'Tórax y pulmones normal',
+    target: 'soapObjective',
+    text: 'Tórax simétrico, murmullo vesicular pasa bien en ambos campos pulmonares, sin ruidos agregados.',
+  },
+  {
+    label: 'Abdomen normal',
+    target: 'soapObjective',
+    text: 'Abdomen blando, depresible, no doloroso a la palpación superficial ni profunda, RHA (+).',
+  },
+  {
+    label: 'Signos de alarma',
+    target: 'soapPlan',
+    text: 'Se explican signos de alarma y necesidad de acudir a emergencia ante empeoramiento.',
+  },
+];
+
+interface BrowserSpeechRecognition {
+  lang: string;
+  continuous: boolean;
+  interimResults: boolean;
+  onresult: ((event: { results: ArrayLike<{ 0?: { transcript?: string } }> }) => void) | null;
+  onerror: (() => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  stop: () => void;
 }
 
 function mapPrismaDiagType(t: string): 'PRESUNTIVO' | 'DEFINITIVO' | 'REPETITIVO' {
@@ -74,7 +128,7 @@ function computeLiveBmi(weightStr: string, heightStr: string): string | null {
   const h = parseOptionalNumber(heightStr);
   if (!w || !h || w <= 0 || h <= 0) return null;
   const hm = h / 100;
-  return (w / (hm * hm)).toFixed(2);
+  return (w / (hm * hm)).toFixed(1);
 }
 
 function addDaysIso(days: number): string {
@@ -85,18 +139,41 @@ function addDaysIso(days: number): string {
 
 export function ConsultationWorkspace({
   consultation,
+  patientSex,
+  patientAllergies,
+  showQueue = false,
+  queueCount = 0,
+  onToggleQueue,
   onUpdated,
   onOpenPrescriptionPdf,
 }: ConsultationWorkspaceProps): React.JSX.Element {
   const isFinalized = consultation.isFinalized;
   const storageKey = `clinica_hce_draft_${consultation.id}`;
 
+  const resolvedSex = patientSex ?? consultation.patient.biologicalSex;
+  const resolvedAllergies = React.useMemo(
+    () =>
+      patientAllergies ??
+      (consultation.patient.highlightedAllergies ?? []).map((a) => a.allergenName),
+    [patientAllergies, consultation.patient.highlightedAllergies],
+  );
+
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [notice, setNotice] = React.useState<string | null>(null);
   const [isDirty, setIsDirty] = React.useState(false);
 
-  // Clinical & SOAP fields
+  // Panel derecho (Receta DCI vs Lab/Imágenes)
+  const [rightTab, setRightTab] = React.useState<'rx' | 'orders'>('rx');
+  const [showVitalsEditor, setShowVitalsEditor] = React.useState(false);
+  const [showClassicFields, setShowClassicFields] = React.useState(false);
+  const [activeSoapField, setActiveSoapField] = React.useState<SoapFieldKey>('soapSubjective');
+
+  // Dictado por voz (Web Speech API es-PE)
+  const [dictating, setDictating] = React.useState(false);
+  const recognitionRef = React.useRef<BrowserSpeechRecognition | null>(null);
+
+  // Clinical & SOAP fields (inicializa SOAP desde campos clásicos si es una consulta antigua)
   const [fields, setFields] = React.useState({
     chiefComplaint: consultation.chiefComplaint ?? '',
     illnessDuration: consultation.illnessDuration ?? '',
@@ -107,10 +184,10 @@ export function ConsultationWorkspace({
     evolution: consultation.evolution ?? '',
     recommendations: consultation.recommendations ?? '',
     nextControlDate: consultation.nextControlDate ?? '',
-    soapSubjective: consultation.soap.subjective ?? '',
-    soapObjective: consultation.soap.objective ?? '',
-    soapAssessment: consultation.soap.assessment ?? '',
-    soapPlan: consultation.soap.plan ?? '',
+    soapSubjective: consultation.soap.subjective ?? consultation.anamnesis ?? '',
+    soapObjective: consultation.soap.objective ?? consultation.physicalExam ?? '',
+    soapAssessment: consultation.soap.assessment ?? consultation.assessment ?? '',
+    soapPlan: consultation.soap.plan ?? consultation.clinicalPlan ?? '',
   });
 
   // Vital signs
@@ -158,12 +235,12 @@ export function ConsultationWorkspace({
   // Amendments (after SIGNED_CLOSED)
   const [addendumContent, setAddendumContent] = React.useState('');
   const [addendumReason, setAddendumReason] = React.useState('');
-  const [rectSection, setRectSection] = React.useState('ANAMNESIS');
+  const [rectSection, setRectSection] = React.useState('SOAP_SUBJECTIVE');
   const [rectReason, setRectReason] = React.useState('');
   const [rectContent, setRectContent] = React.useState('');
 
-  // Prescription builder + mini consentimiento
-  const [rxValidUntil, setRxValidUntil] = React.useState('');
+  // Prescription builder + vigencia DIGEMID por defecto (+15 días) + conformidad NTS 139
+  const [rxValidUntil, setRxValidUntil] = React.useState(() => addDaysIso(15));
   const [rxGeneralIndications, setRxGeneralIndications] = React.useState('');
   const [rxItems, setRxItems] = React.useState<DraftRxItem[]>([]);
   const [rxConsent, setRxConsent] = React.useState<RxConsentState>(() => ({
@@ -246,9 +323,20 @@ export function ConsultationWorkspace({
     }
   }, [fields, vitals, diagnoses, isDirty, isFinalized, storageKey]);
 
+  // Stop voice recognition on unmount
+  React.useEffect(() => {
+    return () => {
+      try {
+        recognitionRef.current?.stop();
+      } catch {
+        // ignore
+      }
+    };
+  }, []);
+
   const liveBmi = computeLiveBmi(vitals.weightKg, vitals.heightCm);
 
-  function buildDraftPayload(): Record<string, unknown> {
+  const buildDraftPayload = React.useCallback((): Record<string, unknown> => {
     const vitalPayload: Record<string, unknown> = {
       systolicBpMmhg: parseOptionalNumber(vitals.systolicBpMmhg),
       diastolicBpMmhg: parseOptionalNumber(vitals.diastolicBpMmhg),
@@ -261,13 +349,19 @@ export function ConsultationWorkspace({
     };
     const hasAnyVital = Object.values(vitalPayload).some((v) => v !== null);
 
+    // Sincronización transparente SOAP -> campos clásicos para mantener compatibilidad con reportes/PDF
+    const effAnamnesis = fields.anamnesis.trim() || fields.soapSubjective.trim() || null;
+    const effPhysical = fields.physicalExam.trim() || fields.soapObjective.trim() || null;
+    const effAssessment = fields.assessment.trim() || fields.soapAssessment.trim() || null;
+    const effPlan = fields.clinicalPlan.trim() || fields.soapPlan.trim() || null;
+
     return {
       chiefComplaint: fields.chiefComplaint,
       illnessDuration: fields.illnessDuration || null,
-      anamnesis: fields.anamnesis || null,
-      physicalExam: fields.physicalExam || null,
-      assessment: fields.assessment || null,
-      clinicalPlan: fields.clinicalPlan || null,
+      anamnesis: effAnamnesis,
+      physicalExam: effPhysical,
+      assessment: effAssessment,
+      clinicalPlan: effPlan,
       evolution: fields.evolution || null,
       recommendations: fields.recommendations || null,
       nextControlDate: fields.nextControlDate || null,
@@ -284,9 +378,9 @@ export function ConsultationWorkspace({
       })),
       version: consultation.version,
     };
-  }
+  }, [consultation.version, diagnoses, fields, vitals]);
 
-  async function handleSaveDraft(): Promise<void> {
+  const handleSaveDraft = React.useCallback(async (): Promise<void> => {
     setBusy(true);
     setError(null);
     setNotice(null);
@@ -302,20 +396,97 @@ export function ConsultationWorkspace({
     } catch {
       // ignore
     }
-    setNotice(`Borrador guardado correctamente (v${res.data.version})`);
+    setNotice(`Borrador guardado (v${res.data.version})`);
     onUpdated(res.data);
+  }, [buildDraftPayload, consultation.id, onUpdated, storageKey]);
+
+  // Atajos de teclado: Ctrl+S guardar borrador, Alt+R receta, Alt+L laboratorio/imágenes
+  React.useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent): void => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+        if (!isFinalized && !busy) {
+          e.preventDefault();
+          void handleSaveDraft();
+        }
+      } else if (e.altKey && e.key.toLowerCase() === 'r') {
+        e.preventDefault();
+        setRightTab('rx');
+      } else if (e.altKey && e.key.toLowerCase() === 'l') {
+        e.preventDefault();
+        setRightTab('orders');
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [busy, handleSaveDraft, isFinalized]);
+
+  function toggleVoiceDictation(): void {
+    if (isFinalized) return;
+    if (dictating) {
+      try {
+        recognitionRef.current?.stop();
+      } catch {
+        // ignore
+      }
+      setDictating(false);
+      return;
+    }
+
+    const win = window as unknown as {
+      SpeechRecognition?: new () => BrowserSpeechRecognition;
+      webkitSpeechRecognition?: new () => BrowserSpeechRecognition;
+    };
+    const SpeechRec = win.SpeechRecognition ?? win.webkitSpeechRecognition;
+    if (!SpeechRec) {
+      setError('Tu navegador no soporta dictado por voz (usa Chrome o Edge).');
+      return;
+    }
+
+    const recognition = new SpeechRec();
+    recognition.lang = 'es-PE';
+    recognition.continuous = true;
+    recognition.interimResults = false;
+    recognition.onresult = (event) => {
+      const last = event.results[event.results.length - 1];
+      const transcript = last?.[0]?.transcript?.trim();
+      if (!transcript) return;
+      setFields((prev) => ({
+        ...prev,
+        [activeSoapField]: prev[activeSoapField]
+          ? `${prev[activeSoapField].trim()} ${transcript}`
+          : transcript,
+      }));
+      setIsDirty(true);
+    };
+    recognition.onerror = () => setDictating(false);
+    recognition.onend = () => setDictating(false);
+
+    recognitionRef.current = recognition;
+    setError(null);
+    setDictating(true);
+    recognition.start();
+  }
+
+  function applyMacro(macro: QuickMacro): void {
+    if (isFinalized) return;
+    setFields((prev) => ({
+      ...prev,
+      [macro.target]: prev[macro.target]
+        ? `${prev[macro.target].trim()} ${macro.text}`
+        : macro.text,
+    }));
+    setIsDirty(true);
   }
 
   async function handleFinalize(): Promise<void> {
     const confirmed = window.confirm(
-      'Al finalizar y firmar la atención, los campos clínicos quedarán inmutables y solo podrán añadirse addendas o rectificaciones auditadas. ¿Desea continuar?',
+      'Al finalizar y firmar la atención, los campos clínicos quedarán inmutables (NTS 139-MINSA) y solo podrán añadirse addendas o rectificaciones auditadas. ¿Desea continuar?',
     );
     if (!confirmed) return;
 
     setBusy(true);
     setError(null);
     setNotice(null);
-    // Envía el borrador actual atómicamente dentro de finalize para evitar pérdida de datos
     const res = await clinicalApi.finalizeConsultation(consultation.id, buildDraftPayload());
     setBusy(false);
     if (!res.ok || !res.data) {
@@ -361,7 +532,6 @@ export function ConsultationWorkspace({
       };
     });
 
-    // Autocompletar diagnósticos CIE-10 sugeridos por el protocolo
     if (proto.suggestedDiagnoses.length > 0) {
       setDiagnoses((prev) => {
         const next = [...prev];
@@ -376,7 +546,8 @@ export function ConsultationWorkspace({
             code: sug.code,
             description: sug.description,
             diagnosisType: mappedType,
-            isPrimary: next.length === 0 ? true : Boolean(sug.isPrimary) && !next.some((x) => x.isPrimary),
+            isPrimary:
+              next.length === 0 ? true : Boolean(sug.isPrimary) && !next.some((x) => x.isPrimary),
             clinicalNotes: '',
           });
         }
@@ -384,7 +555,6 @@ export function ConsultationWorkspace({
       });
     }
 
-    // Prellenar indicaciones generales de receta con recomendaciones + signos de alarma si está vacío
     if (!rxGeneralIndications.trim() && fullRecs) {
       setRxGeneralIndications(fullRecs);
     }
@@ -393,7 +563,7 @@ export function ConsultationWorkspace({
     setShowProtocolPicker(false);
     setIsDirty(true);
     setNotice(
-      `Protocolo "${proto.name}" aplicado: se completó el registro clínico y ${proto.suggestedDiagnoses.length} diagnóstico(s) CIE-10. Revise y ajuste los campos marcados con "___".`,
+      `Protocolo "${proto.name}" aplicado (${proto.suggestedDiagnoses.length} CIE-10). Revise los campos marcados con "___".`,
     );
     void clinicalApi.markProtocolUsed(proto.id);
   }
@@ -414,10 +584,10 @@ export function ConsultationWorkspace({
       name: name.trim(),
       chiefComplaintText: fields.chiefComplaint.trim(),
       illnessDuration: fields.illnessDuration || undefined,
-      anamnesis: fields.anamnesis || undefined,
-      physicalExam: fields.physicalExam || undefined,
-      assessment: fields.assessment || undefined,
-      clinicalPlan: fields.clinicalPlan || undefined,
+      anamnesis: fields.soapSubjective || fields.anamnesis || undefined,
+      physicalExam: fields.soapObjective || fields.physicalExam || undefined,
+      assessment: fields.soapAssessment || fields.assessment || undefined,
+      clinicalPlan: fields.soapPlan || fields.clinicalPlan || undefined,
       recommendations: fields.recommendations || undefined,
       suggestedDiagnoses: diagnoses.map((d) => ({
         code: d.code,
@@ -430,7 +600,7 @@ export function ConsultationWorkspace({
       setError(res.error ?? 'No se pudo guardar el protocolo');
       return;
     }
-    setNotice(`Protocolo "${name.trim()}" guardado en la base de conocimientos para futuras consultas.`);
+    setNotice(`Protocolo "${name.trim()}" guardado en la base de conocimientos.`);
   }
 
   function addDiagnosisFromCatalog(item: Cie10Item): void {
@@ -446,6 +616,7 @@ export function ConsultationWorkspace({
         clinicalNotes: '',
       },
     ]);
+    setCieQuery('');
     setIsDirty(true);
   }
 
@@ -550,9 +721,7 @@ export function ConsultationWorkspace({
     }
     setRxItems([]);
     setRxGeneralIndications('');
-    setNotice(
-      `Receta ${res.data.prescriptionNumber} emitida con constancia de conformidad del paciente y PDF listo.`,
-    );
+    setNotice(`Receta ${res.data.prescriptionNumber} emitida con PDF listo.`);
     const refreshed = await clinicalApi.getConsultation(consultation.id);
     if (refreshed.ok && refreshed.data) {
       onUpdated(refreshed.data);
@@ -589,856 +758,1118 @@ export function ConsultationWorkspace({
     return true;
   }
 
-  return (
-    <div className="space-y-4">
-      {/* Cabecera de consulta y acciones de borrador/cierre */}
-      <Card className={isFinalized ? 'border-emerald-400' : 'border-primary/40'}>
-        <CardHeader className="pb-3">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <div className="flex flex-wrap items-center gap-2">
-                <CardTitle className="text-lg">{consultation.consultationCode}</CardTitle>
-                {isFinalized ? (
-                  <Badge variant="success">
-                    <Lock className="mr-1 h-3 w-3" />
-                    {consultation.status === 'AMENDED'
-                      ? 'Finalizada y Enmendada'
-                      : 'Finalizada y Firmada'}
-                  </Badge>
-                ) : (
-                  <Badge variant="warning">En curso · Borrador v{consultation.version}</Badge>
-                )}
-                {isDirty && !isFinalized ? (
-                  <Badge variant="outline" className="border-amber-400 text-amber-800">
-                    Cambios sin guardar
-                  </Badge>
-                ) : null}
-              </div>
-              <CardDescription className="mt-1">
-                {consultation.specialty.name} · Dr(a). {consultation.doctor.fullName} (
-                {consultation.doctor.professionalLicenseType} {consultation.doctor.cmpNumber}
-                {consultation.doctor.rneNumber ? ` · RNE ${consultation.doctor.rneNumber}` : ''}) ·
-                Cita {consultation.appointment.appointmentCode} ({consultation.appointment.date}{' '}
-                {consultation.appointment.startTime})
-              </CardDescription>
-            </div>
+  // Semáforo clínico de signos vitales (adaptado a altitud de Cusco para SpO2)
+  const sysNum = parseOptionalNumber(vitals.systolicBpMmhg);
+  const diaNum = parseOptionalNumber(vitals.diastolicBpMmhg);
+  const hrNum = parseOptionalNumber(vitals.heartRateBpm);
+  const tempNum = parseOptionalNumber(vitals.temperatureCelsius);
+  const spo2Num = parseOptionalNumber(vitals.oxygenSaturationPct);
 
-            {!isFinalized ? (
-              <div className="flex flex-wrap gap-2">
+  const bpAlert =
+    (sysNum !== null && (sysNum >= 140 || sysNum < 90)) ||
+    (diaNum !== null && (diaNum >= 90 || diaNum < 60));
+  const hrAlert = hrNum !== null && (hrNum > 100 || hrNum < 60);
+  const tempAlert = tempNum !== null && (tempNum >= 37.8 || tempNum < 35.5);
+  const spo2Alert = spo2Num !== null && spo2Num < 90;
+
+  const issuedOrdersCount = consultation.ancillaryOrders?.length ?? 0;
+  const issuedRxCount = consultation.prescriptions.length;
+
+  return (
+    <div className="space-y-3">
+      {/* BARRA STICKY SUPERIOR (Acciones siempre visibles sin hacer scroll) */}
+      <div
+        className={cn(
+          'sticky top-0 z-20 rounded-xl border bg-card/95 px-3.5 py-2.5 shadow-sm backdrop-blur',
+          isFinalized ? 'border-emerald-400' : 'border-primary/35',
+        )}
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {onToggleQueue ? (
                 <Button
                   type="button"
                   size="sm"
-                  variant="outline"
-                  disabled={busy}
-                  onClick={() => void handleSaveDraft()}
+                  variant={showQueue ? 'secondary' : 'outline'}
+                  className="h-7 px-2 text-xs"
+                  onClick={onToggleQueue}
                 >
-                  <Save className="h-4 w-4" />
-                  Guardar borrador
+                  <Users className="h-3.5 w-3.5" />
+                  {showQueue ? 'Ocultar cola' : `Cola (${queueCount})`}
                 </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  disabled={busy}
-                  onClick={() => void handleFinalize()}
-                >
-                  <FileCheck2 className="h-4 w-4" />
-                  Finalizar y firmar
-                </Button>
-              </div>
-            ) : (
-              <div className="text-right text-xs text-muted-foreground">
-                <p className="font-medium text-emerald-800">
-                  Firmada el{' '}
-                  {consultation.signedAt
-                    ? new Date(consultation.signedAt).toLocaleString('es-PE', {
-                        timeZone: 'America/Lima',
-                      })
-                    : '-'}
-                </p>
-                <p>Registro clínico inmutable (solo addendas/rectificaciones)</p>
-              </div>
-            )}
+              ) : null}
+              <span className="font-mono text-sm font-bold text-foreground">
+                {consultation.consultationCode}
+              </span>
+              {isFinalized ? (
+                <Badge variant="success" className="text-[11px]">
+                  <Lock className="mr-1 h-3 w-3" />
+                  {consultation.status === 'AMENDED' ? 'Enmendada' : 'Firmada'}
+                </Badge>
+              ) : (
+                <Badge variant="warning" className="text-[11px]">
+                  Borrador v{consultation.version}
+                </Badge>
+              )}
+              {isDirty && !isFinalized ? (
+                <Badge variant="outline" className="border-amber-400 text-[11px] text-amber-800">
+                  Sin guardar
+                </Badge>
+              ) : null}
+            </div>
+            <p className="mt-0.5 truncate text-[11px] text-muted-foreground">
+              {consultation.specialty.name} · Dr(a). {consultation.doctor.fullName} (
+              {consultation.doctor.professionalLicenseType} {consultation.doctor.cmpNumber}
+              {consultation.doctor.rneNumber ? ` · RNE ${consultation.doctor.rneNumber}` : ''}) ·{' '}
+              {consultation.appointment.date} {consultation.appointment.startTime}
+            </p>
           </div>
-        </CardHeader>
+
+          {!isFinalized ? (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Button
+                type="button"
+                size="sm"
+                variant={dictating ? 'destructive' : 'outline'}
+                className="h-8 px-2.5 text-xs"
+                title="Dictar por voz en el campo SOAP activo (es-PE)"
+                onClick={toggleVoiceDictation}
+              >
+                {dictating ? <MicOff className="h-3.5 w-3.5" /> : <Mic className="h-3.5 w-3.5" />}
+                {dictating ? 'Detener' : 'Dictar'}
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="h-8 text-xs"
+                disabled={busy}
+                title="Guardar borrador (Ctrl+S)"
+                onClick={() => void handleSaveDraft()}
+              >
+                <Save className="h-3.5 w-3.5" />
+                Guardar
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                className="h-8 text-xs"
+                disabled={busy}
+                onClick={() => void handleFinalize()}
+              >
+                <FileCheck2 className="h-3.5 w-3.5" />
+                Finalizar y firmar
+              </Button>
+            </div>
+          ) : (
+            <div className="text-right text-[11px] text-muted-foreground">
+              <p className="font-medium text-emerald-800">
+                Firmada{' '}
+                {consultation.signedAt
+                  ? new Date(consultation.signedAt).toLocaleString('es-PE', {
+                      timeZone: 'America/Lima',
+                    })
+                  : '-'}
+              </p>
+              <p>Inmutable (NTS 139)</p>
+            </div>
+          )}
+        </div>
+
         {error || notice ? (
-          <CardContent className="space-y-2 pt-0">
+          <div className="mt-2 space-y-1.5">
             {error ? <Alert variant="error">{error}</Alert> : null}
             {notice ? <Alert variant="success">{notice}</Alert> : null}
-          </CardContent>
+          </div>
         ) : null}
-      </Card>
+      </div>
 
-      {/* 1. SIGNOS VITALES + IMC CALCULADO */}
-      <Card>
-        <CardHeader className="pb-2">
-          <div className="flex items-center justify-between">
-            <CardTitle className="flex items-center gap-1.5 text-base">
-              <Activity className="h-4 w-4 text-primary" />
-              Signos Vitales y Antropometría
-            </CardTitle>
-            {liveBmi ? (
-              <Badge variant="secondary" className="text-xs">
-                IMC calculado: {liveBmi} kg/m²
-              </Badge>
-            ) : null}
-          </div>
-        </CardHeader>
-        <CardContent>
-          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-            <div>
-              <Label className="text-xs">PA Sistólica (mmHg)</Label>
-              <Input
-                type="number"
-                disabled={isFinalized}
-                placeholder="120"
-                value={vitals.systolicBpMmhg}
-                onChange={(e) => {
-                  setVitals((v) => ({ ...v, systolicBpMmhg: e.target.value }));
-                  setIsDirty(true);
-                }}
-              />
-            </div>
-            <div>
-              <Label className="text-xs">PA Diastólica (mmHg)</Label>
-              <Input
-                type="number"
-                disabled={isFinalized}
-                placeholder="80"
-                value={vitals.diastolicBpMmhg}
-                onChange={(e) => {
-                  setVitals((v) => ({ ...v, diastolicBpMmhg: e.target.value }));
-                  setIsDirty(true);
-                }}
-              />
-            </div>
-            <div>
-              <Label className="text-xs">Frec. Cardíaca (lpm)</Label>
-              <Input
-                type="number"
-                disabled={isFinalized}
-                placeholder="72"
-                value={vitals.heartRateBpm}
-                onChange={(e) => {
-                  setVitals((v) => ({ ...v, heartRateBpm: e.target.value }));
-                  setIsDirty(true);
-                }}
-              />
-            </div>
-            <div>
-              <Label className="text-xs">Frec. Resp. (rpm)</Label>
-              <Input
-                type="number"
-                disabled={isFinalized}
-                placeholder="16"
-                value={vitals.respiratoryRateRpm}
-                onChange={(e) => {
-                  setVitals((v) => ({ ...v, respiratoryRateRpm: e.target.value }));
-                  setIsDirty(true);
-                }}
-              />
-            </div>
-            <div>
-              <Label className="text-xs">Temperatura (°C)</Label>
-              <Input
-                type="number"
-                step="0.1"
-                disabled={isFinalized}
-                placeholder="36.6"
-                value={vitals.temperatureCelsius}
-                onChange={(e) => {
-                  setVitals((v) => ({ ...v, temperatureCelsius: e.target.value }));
-                  setIsDirty(true);
-                }}
-              />
-            </div>
-            <div>
-              <Label className="text-xs">SpO2 (%)</Label>
-              <Input
-                type="number"
-                step="0.1"
-                disabled={isFinalized}
-                placeholder="98"
-                value={vitals.oxygenSaturationPct}
-                onChange={(e) => {
-                  setVitals((v) => ({ ...v, oxygenSaturationPct: e.target.value }));
-                  setIsDirty(true);
-                }}
-              />
-            </div>
-            <div>
-              <Label className="text-xs">Peso (kg)</Label>
-              <Input
-                type="number"
-                step="0.1"
-                disabled={isFinalized}
-                placeholder="70.0"
-                value={vitals.weightKg}
-                onChange={(e) => {
-                  setVitals((v) => ({ ...v, weightKg: e.target.value }));
-                  setIsDirty(true);
-                }}
-              />
-            </div>
-            <div>
-              <Label className="text-xs">Talla (cm)</Label>
-              <Input
-                type="number"
-                step="0.1"
-                disabled={isFinalized}
-                placeholder="170"
-                value={vitals.heightCm}
-                onChange={(e) => {
-                  setVitals((v) => ({ ...v, heightCm: e.target.value }));
-                  setIsDirty(true);
-                }}
-              />
-            </div>
-          </div>
-        </CardContent>
-      </Card>
-
-      {/* 2. CONSULTA CLÍNICA + SOAP */}
-      <Card>
-        <CardHeader className="pb-2">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <CardTitle className="text-base">Registro de Consulta Clínica y SOAP</CardTitle>
-              <CardDescription>
-                Escriba el motivo de consulta para recibir sugerencias de la base de conocimientos
-                y autocompletar anamnesis, examen, plan y diagnósticos CIE-10.
-              </CardDescription>
-            </div>
-            {!isFinalized ? (
-              <div className="flex flex-wrap gap-1.5">
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  onClick={() => setShowProtocolPicker((v) => !v)}
-                >
-                  <Sparkles className="h-3.5 w-3.5 text-amber-600" />
-                  {showProtocolPicker ? 'Ocultar protocolos' : 'Ver protocolos'}
-                </Button>
+      {/* GRID PRINCIPAL DE LA CABINA: CENTRO (DOCUMENTACIÓN) + DERECHA (ACCIONES CLÍNICAS) */}
+      <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_410px]">
+        {/* ZONA CENTRO: SIGNOS VITALES COMPACTOS + SOAP UNIFICADO + CIE-10 */}
+        <div className="min-w-0 space-y-3">
+          {/* 1. BARRA COMPACTA DE SIGNOS VITALES (desplegable para editar) */}
+          <Card>
+            <CardContent className="p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                  <span className="flex items-center gap-1 font-semibold text-foreground">
+                    <Activity className="h-3.5 w-3.5 text-primary" />
+                    Vitales:
+                  </span>
+                  <Badge
+                    variant="outline"
+                    className={cn(
+                      'cursor-pointer font-mono text-[11px]',
+                      bpAlert && 'border-rose-400 bg-rose-50 text-rose-800',
+                    )}
+                    onClick={() => setShowVitalsEditor(true)}
+                  >
+                    PA {vitals.systolicBpMmhg || '--'}/{vitals.diastolicBpMmhg || '--'}
+                  </Badge>
+                  <Badge
+                    variant="outline"
+                    className={cn(
+                      'cursor-pointer font-mono text-[11px]',
+                      hrAlert && 'border-amber-400 bg-amber-50 text-amber-800',
+                    )}
+                    onClick={() => setShowVitalsEditor(true)}
+                  >
+                    FC {vitals.heartRateBpm || '--'}
+                  </Badge>
+                  <Badge
+                    variant="outline"
+                    className="cursor-pointer font-mono text-[11px]"
+                    onClick={() => setShowVitalsEditor(true)}
+                  >
+                    FR {vitals.respiratoryRateRpm || '--'}
+                  </Badge>
+                  <Badge
+                    variant="outline"
+                    className={cn(
+                      'cursor-pointer font-mono text-[11px]',
+                      tempAlert && 'border-rose-400 bg-rose-50 text-rose-800',
+                    )}
+                    onClick={() => setShowVitalsEditor(true)}
+                  >
+                    T° {vitals.temperatureCelsius || '--'}°C
+                  </Badge>
+                  <Badge
+                    variant="outline"
+                    className={cn(
+                      'cursor-pointer font-mono text-[11px]',
+                      spo2Alert && 'border-rose-400 bg-rose-50 text-rose-800',
+                    )}
+                    onClick={() => setShowVitalsEditor(true)}
+                  >
+                    SpO2 {vitals.oxygenSaturationPct || '--'}%
+                  </Badge>
+                  {liveBmi ? (
+                    <Badge
+                      variant="secondary"
+                      className="cursor-pointer font-mono text-[11px]"
+                      onClick={() => setShowVitalsEditor(true)}
+                    >
+                      IMC {liveBmi}
+                    </Badge>
+                  ) : null}
+                </div>
                 <Button
                   type="button"
                   size="sm"
                   variant="ghost"
-                  disabled={busy}
-                  onClick={() => void handleSaveAsProtocol()}
+                  className="h-7 px-2 text-xs text-primary"
+                  onClick={() => setShowVitalsEditor((v) => !v)}
                 >
-                  <BookOpenCheck className="h-3.5 w-3.5" />
-                  Guardar como protocolo
+                  {showVitalsEditor ? (
+                    <>
+                      <ChevronUp className="h-3.5 w-3.5" />
+                      Ocultar
+                    </>
+                  ) : (
+                    <>
+                      <ChevronDown className="h-3.5 w-3.5" />
+                      {isFinalized ? 'Ver detalle' : 'Editar vitales'}
+                    </>
+                  )}
                 </Button>
               </div>
-            ) : null}
-          </div>
-        </CardHeader>
-        <CardContent className="space-y-3">
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-            <div className="sm:col-span-2">
-              <Label className="text-xs">Motivo de consulta * (autocompleta al escribir)</Label>
-              <Input
-                disabled={isFinalized}
-                placeholder="Ej. Tos y dolor de garganta, ardor al orinar, dolor de estómago, control de presión, soroche..."
-                value={fields.chiefComplaint}
-                onChange={(e) => {
-                  setFields((f) => ({ ...f, chiefComplaint: e.target.value }));
-                  setIsDirty(true);
-                }}
-              />
-            </div>
-            <div>
-              <Label className="text-xs">Tiempo de enfermedad</Label>
-              <Input
-                disabled={isFinalized}
-                placeholder="Ej. 3 días"
-                value={fields.illnessDuration}
-                onChange={(e) => {
-                  setFields((f) => ({ ...f, illnessDuration: e.target.value }));
-                  setIsDirty(true);
-                }}
-              />
-            </div>
-          </div>
 
-          {/* Sugerencias en vivo de la Base de Conocimientos */}
-          {!isFinalized && (visibleProtocols.length > 0 || protocolLoading) ? (
-            <div className="space-y-1.5 rounded-lg border border-amber-300 bg-amber-50/50 p-2.5">
-              <div className="flex items-center justify-between text-xs">
-                <span className="flex items-center gap-1.5 font-semibold text-amber-900">
-                  <Sparkles className="h-3.5 w-3.5 text-amber-600" />
-                  Base de conocimientos — clic para autocompletar consulta y diagnósticos
-                </span>
-                {protocolLoading ? (
-                  <span className="text-[11px] text-amber-700">Buscando...</span>
-                ) : null}
-              </div>
-              <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
-                {visibleProtocols.map((proto) => (
-                  <div
-                    key={proto.id}
-                    className="flex items-center justify-between gap-2 rounded-md border border-amber-200 bg-background px-2.5 py-1.5 text-xs"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate font-semibold text-foreground">{proto.name}</p>
-                      <p className="truncate text-[11px] text-muted-foreground">
-                        {proto.suggestedDiagnoses.map((d) => d.code).join(', ') || 'Sin CIE-10'}
-                        {proto.medicationGroupCodes.length > 0
-                          ? ` · ${proto.medicationGroupCodes.length} esquema(s) Rx`
-                          : ''}
-                        {proto.studyPanelCodes.length > 0
-                          ? ` · ${proto.studyPanelCodes.length} perfil(es) Lab`
-                          : ''}
-                      </p>
-                    </div>
-                    <div className="flex shrink-0 gap-1">
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        className="h-6 px-2 text-[11px]"
-                        title="Completa los campos vacíos sin borrar lo que ya escribiste"
-                        onClick={() => applyClinicalProtocol(proto, false)}
-                      >
-                        Autocompletar
-                      </Button>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="ghost"
-                        className="h-6 px-1.5 text-[10px] text-muted-foreground"
-                        title="Reemplazar todos los campos con este protocolo"
-                        onClick={() => applyClinicalProtocol(proto, true)}
-                      >
-                        Reemplazar
-                      </Button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          ) : null}
-
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-            <div>
-              <Label className="text-xs">Anamnesis</Label>
-              <Textarea
-                rows={3}
-                disabled={isFinalized}
-                value={fields.anamnesis}
-                onChange={(e) => {
-                  setFields((f) => ({ ...f, anamnesis: e.target.value }));
-                  setIsDirty(true);
-                }}
-              />
-            </div>
-            <div>
-              <Label className="text-xs">Examen físico</Label>
-              <Textarea
-                rows={3}
-                disabled={isFinalized}
-                value={fields.physicalExam}
-                onChange={(e) => {
-                  setFields((f) => ({ ...f, physicalExam: e.target.value }));
-                  setIsDirty(true);
-                }}
-              />
-            </div>
-            <div>
-              <Label className="text-xs">Evaluación clínica</Label>
-              <Textarea
-                rows={2}
-                disabled={isFinalized}
-                value={fields.assessment}
-                onChange={(e) => {
-                  setFields((f) => ({ ...f, assessment: e.target.value }));
-                  setIsDirty(true);
-                }}
-              />
-            </div>
-            <div>
-              <Label className="text-xs">Plan terapéutico / diagnóstico</Label>
-              <Textarea
-                rows={2}
-                disabled={isFinalized}
-                value={fields.clinicalPlan}
-                onChange={(e) => {
-                  setFields((f) => ({ ...f, clinicalPlan: e.target.value }));
-                  setIsDirty(true);
-                }}
-              />
-            </div>
-          </div>
-
-          <div>
-            <Label className="text-xs">Evolución</Label>
-            <Textarea
-              rows={2}
-              disabled={isFinalized}
-              value={fields.evolution}
-              onChange={(e) => {
-                setFields((f) => ({ ...f, evolution: e.target.value }));
-                setIsDirty(true);
-              }}
-            />
-          </div>
-
-          {/* Bloque SOAP */}
-          <div className="space-y-2 rounded-md border border-border bg-muted/20 p-3">
-            <p className="text-xs font-semibold uppercase tracking-wide text-primary">
-              Nota Estructurada SOAP
-            </p>
-            <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
-              <div>
-                <Label className="text-xs">S — Subjetivo</Label>
-                <Textarea
-                  rows={2}
-                  disabled={isFinalized}
-                  value={fields.soapSubjective}
-                  onChange={(e) => {
-                    setFields((f) => ({ ...f, soapSubjective: e.target.value }));
-                    setIsDirty(true);
-                  }}
-                />
-              </div>
-              <div>
-                <Label className="text-xs">O — Objetivo</Label>
-                <Textarea
-                  rows={2}
-                  disabled={isFinalized}
-                  value={fields.soapObjective}
-                  onChange={(e) => {
-                    setFields((f) => ({ ...f, soapObjective: e.target.value }));
-                    setIsDirty(true);
-                  }}
-                />
-              </div>
-              <div>
-                <Label className="text-xs">A — Evaluación</Label>
-                <Textarea
-                  rows={2}
-                  disabled={isFinalized}
-                  value={fields.soapAssessment}
-                  onChange={(e) => {
-                    setFields((f) => ({ ...f, soapAssessment: e.target.value }));
-                    setIsDirty(true);
-                  }}
-                />
-              </div>
-              <div>
-                <Label className="text-xs">P — Plan</Label>
-                <Textarea
-                  rows={2}
-                  disabled={isFinalized}
-                  value={fields.soapPlan}
-                  onChange={(e) => {
-                    setFields((f) => ({ ...f, soapPlan: e.target.value }));
-                    setIsDirty(true);
-                  }}
-                />
-              </div>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-            <div className="sm:col-span-2">
-              <Label className="text-xs">Recomendaciones / Indicaciones al paciente</Label>
-              <Input
-                disabled={isFinalized}
-                value={fields.recommendations}
-                onChange={(e) => {
-                  setFields((f) => ({ ...f, recommendations: e.target.value }));
-                  setIsDirty(true);
-                }}
-              />
-            </div>
-            <div>
-              <Label className="text-xs">Próximo control</Label>
-              <Input
-                type="date"
-                disabled={isFinalized}
-                value={fields.nextControlDate}
-                onChange={(e) => {
-                  setFields((f) => ({ ...f, nextControlDate: e.target.value }));
-                  setIsDirty(true);
-                }}
-              />
-            </div>
-          </div>
-
-          {/* Notas de evolución cronológicas */}
-          {!isFinalized ? (
-            <form onSubmit={(e) => void handleAddEvolutionNote(e)} className="flex gap-2 pt-1">
-              <Input
-                placeholder="Agregar nota de evolución con fecha y autor..."
-                value={newEvolutionNote}
-                onChange={(e) => setNewEvolutionNote(e.target.value)}
-              />
-              <Button type="submit" size="sm" variant="outline" disabled={busy}>
-                <Plus className="h-3.5 w-3.5" />
-                Nota
-              </Button>
-            </form>
-          ) : null}
-
-          {consultation.evolutionNotes.length > 0 ? (
-            <ul className="space-y-1.5 text-xs">
-              {consultation.evolutionNotes.map((n) => (
-                <li key={n.id} className="rounded border border-border bg-muted/30 px-2.5 py-1.5">
-                  <p className="text-foreground">{n.content}</p>
-                  <p className="mt-0.5 text-[10px] text-muted-foreground">
-                    {n.author?.fullName ?? '-'} ·{' '}
-                    {new Date(n.createdAt).toLocaleString('es-PE', { timeZone: 'America/Lima' })}
-                  </p>
-                </li>
-              ))}
-            </ul>
-          ) : null}
-        </CardContent>
-      </Card>
-
-      {/* 3. DIAGNÓSTICOS CIE-10 */}
-      <Card>
-        <CardHeader className="pb-2">
-          <CardTitle className="text-base">Diagnósticos (CIE-10)</CardTitle>
-          <CardDescription>
-            Busque en el catálogo CIE-10 importado por código o descripción y clasifique como
-            Presuntivo, Definitivo o Repetitivo.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-3">
-          {!isFinalized ? (
-            <div className="space-y-2">
-              <SearchInput
-                placeholder="Buscar CIE-10 al instante por código (J00, I10) o descripción (gastritis, anemia)..."
-                value={cieQuery}
-                onChange={setCieQuery}
-                loading={cieLoading}
-              />
-              {visibleCieResults.length > 0 ? (
-                <ul className="max-h-40 divide-y divide-border overflow-y-auto rounded-md border border-border text-xs">
-                  {visibleCieResults.map((item) => (
-                    <li
-                      key={item.id}
-                      className="flex items-center justify-between gap-2 px-3 py-1.5 hover:bg-muted"
-                    >
-                      <span>
-                        <strong className="font-mono text-primary">{item.code}</strong> —{' '}
-                        {item.description}
-                      </span>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        className="h-6 text-[11px]"
-                        onClick={() => addDiagnosisFromCatalog(item)}
-                      >
-                        Agregar
-                      </Button>
-                    </li>
-                  ))}
-                </ul>
-              ) : null}
-            </div>
-          ) : null}
-
-          {diagnoses.length === 0 ? (
-            <p className="text-xs text-muted-foreground">
-              Sin diagnósticos registrados aún (se requiere al menos 1 diagnóstico CIE-10 para
-              finalizar).
-            </p>
-          ) : (
-            <div className="space-y-2">
-              {diagnoses.map((d, idx) => (
-                <div
-                  key={d.cie10Id}
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-muted/20 p-2.5 text-xs"
-                >
-                  <div className="min-w-[200px] flex-1">
-                    <span className="font-mono font-bold text-primary">{d.code}</span>{' '}
-                    <span className="font-medium text-foreground">{d.description}</span>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Select
+              {showVitalsEditor ? (
+                <div className="mt-3 grid grid-cols-2 gap-2 border-t border-border pt-3 sm:grid-cols-4">
+                  <div>
+                    <Label className="text-[11px]">PA Sist. (mmHg)</Label>
+                    <Input
+                      type="number"
+                      className="h-8 text-xs"
                       disabled={isFinalized}
-                      className="h-8 w-32 text-xs"
-                      value={d.diagnosisType}
+                      placeholder="120"
+                      value={vitals.systolicBpMmhg}
                       onChange={(e) => {
-                        const val = e.target.value as 'PRESUNTIVO' | 'DEFINITIVO' | 'REPETITIVO';
-                        setDiagnoses((prev) =>
-                          prev.map((row, i) => (i === idx ? { ...row, diagnosisType: val } : row)),
-                        );
+                        setVitals((v) => ({ ...v, systolicBpMmhg: e.target.value }));
                         setIsDirty(true);
                       }}
-                    >
-                      <option value="PRESUNTIVO">Presuntivo</option>
-                      <option value="DEFINITIVO">Definitivo</option>
-                      <option value="REPETITIVO">Repetitivo</option>
-                    </Select>
-                    <label className="flex items-center gap-1 text-[11px]">
-                      <input
-                        type="radio"
-                        name="primaryDiag"
-                        disabled={isFinalized}
-                        checked={d.isPrimary}
-                        onChange={() => {
-                          setDiagnoses((prev) =>
-                            prev.map((row, i) => ({ ...row, isPrimary: i === idx })),
-                          );
-                          setIsDirty(true);
-                        }}
-                      />
-                      Principal
-                    </label>
-                    {!isFinalized ? (
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="ghost"
-                        className="h-7 w-7 p-0 text-rose-600"
-                        onClick={() => {
-                          setDiagnoses((prev) => prev.filter((_, i) => i !== idx));
-                          setIsDirty(true);
-                        }}
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </Button>
-                    ) : null}
+                    />
+                  </div>
+                  <div>
+                    <Label className="text-[11px]">PA Diast. (mmHg)</Label>
+                    <Input
+                      type="number"
+                      className="h-8 text-xs"
+                      disabled={isFinalized}
+                      placeholder="80"
+                      value={vitals.diastolicBpMmhg}
+                      onChange={(e) => {
+                        setVitals((v) => ({ ...v, diastolicBpMmhg: e.target.value }));
+                        setIsDirty(true);
+                      }}
+                    />
+                  </div>
+                  <div>
+                    <Label className="text-[11px]">FC (lpm)</Label>
+                    <Input
+                      type="number"
+                      className="h-8 text-xs"
+                      disabled={isFinalized}
+                      placeholder="72"
+                      value={vitals.heartRateBpm}
+                      onChange={(e) => {
+                        setVitals((v) => ({ ...v, heartRateBpm: e.target.value }));
+                        setIsDirty(true);
+                      }}
+                    />
+                  </div>
+                  <div>
+                    <Label className="text-[11px]">FR (rpm)</Label>
+                    <Input
+                      type="number"
+                      className="h-8 text-xs"
+                      disabled={isFinalized}
+                      placeholder="16"
+                      value={vitals.respiratoryRateRpm}
+                      onChange={(e) => {
+                        setVitals((v) => ({ ...v, respiratoryRateRpm: e.target.value }));
+                        setIsDirty(true);
+                      }}
+                    />
+                  </div>
+                  <div>
+                    <Label className="text-[11px]">Temp. (°C)</Label>
+                    <Input
+                      type="number"
+                      step="0.1"
+                      className="h-8 text-xs"
+                      disabled={isFinalized}
+                      placeholder="36.6"
+                      value={vitals.temperatureCelsius}
+                      onChange={(e) => {
+                        setVitals((v) => ({ ...v, temperatureCelsius: e.target.value }));
+                        setIsDirty(true);
+                      }}
+                    />
+                  </div>
+                  <div>
+                    <Label className="text-[11px]">SpO2 (%)</Label>
+                    <Input
+                      type="number"
+                      step="0.1"
+                      className="h-8 text-xs"
+                      disabled={isFinalized}
+                      placeholder="95"
+                      value={vitals.oxygenSaturationPct}
+                      onChange={(e) => {
+                        setVitals((v) => ({ ...v, oxygenSaturationPct: e.target.value }));
+                        setIsDirty(true);
+                      }}
+                    />
+                  </div>
+                  <div>
+                    <Label className="text-[11px]">Peso (kg)</Label>
+                    <Input
+                      type="number"
+                      step="0.1"
+                      className="h-8 text-xs"
+                      disabled={isFinalized}
+                      placeholder="70.0"
+                      value={vitals.weightKg}
+                      onChange={(e) => {
+                        setVitals((v) => ({ ...v, weightKg: e.target.value }));
+                        setIsDirty(true);
+                      }}
+                    />
+                  </div>
+                  <div>
+                    <Label className="text-[11px]">Talla (cm)</Label>
+                    <Input
+                      type="number"
+                      step="0.1"
+                      className="h-8 text-xs"
+                      disabled={isFinalized}
+                      placeholder="170"
+                      value={vitals.heightCm}
+                      onChange={(e) => {
+                        setVitals((v) => ({ ...v, heightCm: e.target.value }));
+                        setIsDirty(true);
+                      }}
+                    />
                   </div>
                 </div>
-              ))}
-            </div>
-          )}
-        </CardContent>
-      </Card>
+              ) : null}
+            </CardContent>
+          </Card>
 
-      {/* 4. RECETAS MÉDICAS Y GENERACIÓN PDF */}
-      <Card>
-        <CardHeader className="pb-2">
-          <CardTitle className="flex items-center gap-1.5 text-base">
-            <Pill className="h-4 w-4 text-primary" />
-            Recetas Médicas y PDF Profesional
-          </CardTitle>
-          <CardDescription>
-            Cada receta conserva una copia inmutable de los datos del medicamento al momento de
-            emitirse.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          {/* Recetas ya emitidas */}
-          {consultation.prescriptions.length > 0 ? (
-            <div className="space-y-2">
-              {consultation.prescriptions.map((rx) => (
-                <div
-                  key={rx.id}
-                  className="rounded-md border border-emerald-300 bg-emerald-50/40 p-3 text-xs"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                      <strong className="text-foreground">{rx.prescriptionNumber}</strong> ·{' '}
-                      {rx.items.length} medicamento(s) · Emitida{' '}
-                      {new Date(rx.issuedAt).toLocaleString('es-PE', { timeZone: 'America/Lima' })}
-                    </div>
+          {/* 2. NOTA CLÍNICA SOAP UNIFICADA */}
+          <Card>
+            <CardHeader className="pb-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <CardTitle className="text-base">Nota Clínica SOAP</CardTitle>
+                {!isFinalized ? (
+                  <div className="flex flex-wrap gap-1.5">
                     <Button
                       type="button"
                       size="sm"
                       variant="outline"
-                      onClick={() => void onOpenPrescriptionPdf(rx.id)}
+                      className="h-7 text-xs"
+                      onClick={() => setShowProtocolPicker((v) => !v)}
                     >
-                      <FileText className="h-3.5 w-3.5" />
-                      Ver / Descargar PDF
+                      <Sparkles className="h-3.5 w-3.5 text-amber-600" />
+                      {showProtocolPicker ? 'Ocultar protocolos' : 'Protocolos'}
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      className="h-7 text-xs"
+                      disabled={busy}
+                      onClick={() => void handleSaveAsProtocol()}
+                    >
+                      <BookOpenCheck className="h-3.5 w-3.5" />
+                      Guardar protocolo
                     </Button>
                   </div>
-                  <ul className="mt-2 space-y-1">
-                    {rx.items.map((it) => (
-                      <li key={it.id} className="text-foreground">
-                        • <strong>{it.medicationNameSnapshot}</strong>{' '}
-                        {it.concentrationSnapshot ?? ''} ({it.pharmaceuticalFormSnapshot ?? ''}
-                        {it.presentationSnapshot ? ` · ${it.presentationSnapshot}` : ''}) —{' '}
-                        {it.dose}, {it.frequency}, {it.duration}, {it.administrationRoute} · Cant:{' '}
-                        {it.totalQuantity} {it.quantityUnit}
+                ) : null}
+              </div>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              {/* Motivo + Tiempo */}
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                <div className="sm:col-span-2">
+                  <Label className="text-xs">Motivo de consulta *</Label>
+                  <Input
+                    disabled={isFinalized}
+                    placeholder="Ej. Tos y dolor de garganta, ardor al orinar, control de presión..."
+                    value={fields.chiefComplaint}
+                    onChange={(e) => {
+                      setFields((f) => ({ ...f, chiefComplaint: e.target.value }));
+                      setIsDirty(true);
+                    }}
+                  />
+                </div>
+                <div>
+                  <Label className="text-xs">Tiempo de enfermedad</Label>
+                  <Input
+                    disabled={isFinalized}
+                    placeholder="Ej. 3 días"
+                    value={fields.illnessDuration}
+                    onChange={(e) => {
+                      setFields((f) => ({ ...f, illnessDuration: e.target.value }));
+                      setIsDirty(true);
+                    }}
+                  />
+                </div>
+              </div>
+
+              {/* Sugerencias en vivo de Base de Conocimientos */}
+              {!isFinalized && (visibleProtocols.length > 0 || protocolLoading) ? (
+                <div className="space-y-1.5 rounded-lg border border-amber-300 bg-amber-50/50 p-2.5">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="flex items-center gap-1.5 font-semibold text-amber-900">
+                      <Sparkles className="h-3.5 w-3.5 text-amber-600" />
+                      Protocolos sugeridos (1 clic para autocompletar)
+                    </span>
+                    {protocolLoading ? (
+                      <span className="text-[11px] text-amber-700">Buscando...</span>
+                    ) : null}
+                  </div>
+                  <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                    {visibleProtocols.map((proto) => (
+                      <div
+                        key={proto.id}
+                        className="flex items-center justify-between gap-2 rounded-md border border-amber-200 bg-background px-2 py-1.5 text-xs"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate font-semibold text-foreground">{proto.name}</p>
+                          <p className="truncate text-[10px] text-muted-foreground">
+                            {proto.suggestedDiagnoses.map((d) => d.code).join(', ') || 'Sin CIE-10'}
+                          </p>
+                        </div>
+                        <div className="flex shrink-0 gap-1">
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            className="h-6 px-2 text-[11px]"
+                            onClick={() => applyClinicalProtocol(proto, false)}
+                          >
+                            Aplicar
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            className="h-6 px-1.5 text-[10px] text-muted-foreground"
+                            onClick={() => applyClinicalProtocol(proto, true)}
+                          >
+                            Reemp.
+                          </Button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
+
+              {/* Macros rápidas (frases clínicas en 1 clic) */}
+              {!isFinalized ? (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-[11px] font-medium text-muted-foreground">Macros:</span>
+                  {CLINICAL_MACROS.map((m) => (
+                    <button
+                      key={m.label}
+                      type="button"
+                      onClick={() => applyMacro(m)}
+                      className="rounded-full border border-border bg-muted/40 px-2 py-0.5 text-[11px] text-foreground transition-colors hover:border-primary/50 hover:bg-primary/10"
+                    >
+                      + {m.label}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
+
+              {/* 4 bloques SOAP limpios (fuente única de verdad) */}
+              <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
+                <div>
+                  <Label className="text-xs font-semibold text-primary">
+                    S — Subjetivo / Anamnesis
+                  </Label>
+                  <Textarea
+                    rows={3}
+                    disabled={isFinalized}
+                    placeholder="Relato del paciente, síntomas, antecedentes relevantes..."
+                    value={fields.soapSubjective}
+                    onFocus={() => setActiveSoapField('soapSubjective')}
+                    onChange={(e) => {
+                      setFields((f) => ({ ...f, soapSubjective: e.target.value }));
+                      setIsDirty(true);
+                    }}
+                  />
+                </div>
+                <div>
+                  <Label className="text-xs font-semibold text-primary">
+                    O — Objetivo / Examen Físico
+                  </Label>
+                  <Textarea
+                    rows={3}
+                    disabled={isFinalized}
+                    placeholder="Hallazgos al examen físico por sistemas..."
+                    value={fields.soapObjective}
+                    onFocus={() => setActiveSoapField('soapObjective')}
+                    onChange={(e) => {
+                      setFields((f) => ({ ...f, soapObjective: e.target.value }));
+                      setIsDirty(true);
+                    }}
+                  />
+                </div>
+                <div>
+                  <Label className="text-xs font-semibold text-primary">
+                    A — Análisis / Impresión Clínica
+                  </Label>
+                  <Textarea
+                    rows={2}
+                    disabled={isFinalized}
+                    placeholder="Interpretación clínica, diagnósticos diferenciales..."
+                    value={fields.soapAssessment}
+                    onFocus={() => setActiveSoapField('soapAssessment')}
+                    onChange={(e) => {
+                      setFields((f) => ({ ...f, soapAssessment: e.target.value }));
+                      setIsDirty(true);
+                    }}
+                  />
+                </div>
+                <div>
+                  <Label className="text-xs font-semibold text-primary">
+                    P — Plan Terapéutico y Seguimiento
+                  </Label>
+                  <Textarea
+                    rows={2}
+                    disabled={isFinalized}
+                    placeholder="Conducta, tratamiento, exámenes solicitados, signos de alarma..."
+                    value={fields.soapPlan}
+                    onFocus={() => setActiveSoapField('soapPlan')}
+                    onChange={(e) => {
+                      setFields((f) => ({ ...f, soapPlan: e.target.value }));
+                      setIsDirty(true);
+                    }}
+                  />
+                </div>
+              </div>
+
+              {/* Recomendaciones + Próximo control */}
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                <div className="sm:col-span-2">
+                  <Label className="text-xs">Recomendaciones / Signos de alarma al paciente</Label>
+                  <Input
+                    disabled={isFinalized}
+                    placeholder="Dieta, reposo, signos de alarma..."
+                    value={fields.recommendations}
+                    onChange={(e) => {
+                      setFields((f) => ({ ...f, recommendations: e.target.value }));
+                      setIsDirty(true);
+                    }}
+                  />
+                </div>
+                <div>
+                  <Label className="text-xs">Próximo control</Label>
+                  <Input
+                    type="date"
+                    disabled={isFinalized}
+                    value={fields.nextControlDate}
+                    onChange={(e) => {
+                      setFields((f) => ({ ...f, nextControlDate: e.target.value }));
+                      setIsDirty(true);
+                    }}
+                  />
+                </div>
+              </div>
+
+              {/* Divulgación progresiva para campos clásicos/evolución */}
+              <div className="border-t border-border pt-2">
+                <button
+                  type="button"
+                  onClick={() => setShowClassicFields((v) => !v)}
+                  className="flex items-center gap-1 text-[11px] font-medium text-muted-foreground hover:text-foreground"
+                >
+                  {showClassicFields ? (
+                    <ChevronUp className="h-3.5 w-3.5" />
+                  ) : (
+                    <ChevronDown className="h-3.5 w-3.5" />
+                  )}
+                  Evolución y campos clásicos (opcional — SOAP ya se sincroniza automáticamente)
+                </button>
+                {showClassicFields ? (
+                  <div className="mt-2.5 space-y-2.5">
+                    <div>
+                      <Label className="text-xs">Evolución</Label>
+                      <Textarea
+                        rows={2}
+                        disabled={isFinalized}
+                        value={fields.evolution}
+                        onChange={(e) => {
+                          setFields((f) => ({ ...f, evolution: e.target.value }));
+                          setIsDirty(true);
+                        }}
+                      />
+                    </div>
+                    {!isFinalized ? (
+                      <form
+                        onSubmit={(e) => void handleAddEvolutionNote(e)}
+                        className="flex gap-2"
+                      >
+                        <Input
+                          placeholder="Agregar nota de evolución cronológica con fecha y autor..."
+                          value={newEvolutionNote}
+                          onChange={(e) => setNewEvolutionNote(e.target.value)}
+                        />
+                        <Button type="submit" size="sm" variant="outline" disabled={busy}>
+                          <Plus className="h-3.5 w-3.5" />
+                          Nota
+                        </Button>
+                      </form>
+                    ) : null}
+                  </div>
+                ) : null}
+              </div>
+
+              {consultation.evolutionNotes.length > 0 ? (
+                <ul className="space-y-1.5 text-xs">
+                  {consultation.evolutionNotes.map((n) => (
+                    <li
+                      key={n.id}
+                      className="rounded border border-border bg-muted/30 px-2.5 py-1.5"
+                    >
+                      <p className="text-foreground">{n.content}</p>
+                      <p className="mt-0.5 text-[10px] text-muted-foreground">
+                        {n.author?.fullName ?? '-'} ·{' '}
+                        {new Date(n.createdAt).toLocaleString('es-PE', {
+                          timeZone: 'America/Lima',
+                        })}
+                      </p>
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+            </CardContent>
+          </Card>
+
+          {/* 3. DIAGNÓSTICOS CIE-10 (P/D/R) */}
+          <Card>
+            <CardHeader className="pb-2">
+              <div className="flex items-center justify-between">
+                <CardTitle className="text-base">Diagnósticos CIE-10 (P / D / R)</CardTitle>
+                <Badge variant={diagnoses.length > 0 ? 'secondary' : 'warning'} className="text-[11px]">
+                  {diagnoses.length} diagnóstico(s)
+                </Badge>
+              </div>
+            </CardHeader>
+            <CardContent className="space-y-2.5">
+              {!isFinalized ? (
+                <div className="space-y-1.5">
+                  <SearchInput
+                    placeholder="Buscar CIE-10 por código (J00, I10) o descripción (gastritis, anemia)..."
+                    value={cieQuery}
+                    onChange={setCieQuery}
+                    loading={cieLoading}
+                  />
+                  {visibleCieResults.length > 0 ? (
+                    <ul className="max-h-40 divide-y divide-border overflow-y-auto rounded-md border border-border text-xs">
+                      {visibleCieResults.map((item) => (
+                        <li
+                          key={item.id}
+                          className="flex items-center justify-between gap-2 px-3 py-1.5 hover:bg-muted"
+                        >
+                          <span>
+                            <strong className="font-mono text-primary">{item.code}</strong> —{' '}
+                            {item.description}
+                          </span>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            className="h-6 text-[11px]"
+                            onClick={() => addDiagnosisFromCatalog(item)}
+                          >
+                            Agregar
+                          </Button>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : null}
+                </div>
+              ) : null}
+
+              {diagnoses.length === 0 ? (
+                <p className="text-xs text-muted-foreground">
+                  Requerido al menos 1 diagnóstico CIE-10 para finalizar y firmar (NTS 139).
+                </p>
+              ) : (
+                <div className="space-y-1.5">
+                  {diagnoses.map((d, idx) => (
+                    <div
+                      key={d.cie10Id}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-muted/20 p-2 text-xs"
+                    >
+                      <div className="min-w-[180px] flex-1">
+                        <span className="font-mono font-bold text-primary">{d.code}</span>{' '}
+                        <span className="font-medium text-foreground">{d.description}</span>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Select
+                          disabled={isFinalized}
+                          className="h-7 w-28 text-xs"
+                          value={d.diagnosisType}
+                          onChange={(e) => {
+                            const val = e.target.value as
+                              | 'PRESUNTIVO'
+                              | 'DEFINITIVO'
+                              | 'REPETITIVO';
+                            setDiagnoses((prev) =>
+                              prev.map((row, i) =>
+                                i === idx ? { ...row, diagnosisType: val } : row,
+                              ),
+                            );
+                            setIsDirty(true);
+                          }}
+                        >
+                          <option value="PRESUNTIVO">Presuntivo (P)</option>
+                          <option value="DEFINITIVO">Definitivo (D)</option>
+                          <option value="REPETITIVO">Repetitivo (R)</option>
+                        </Select>
+                        <label className="flex items-center gap-1 text-[11px]">
+                          <input
+                            type="radio"
+                            name="primaryDiag"
+                            disabled={isFinalized}
+                            checked={d.isPrimary}
+                            onChange={() => {
+                              setDiagnoses((prev) =>
+                                prev.map((row, i) => ({ ...row, isPrimary: i === idx })),
+                              );
+                              setIsDirty(true);
+                            }}
+                          />
+                          Principal
+                        </label>
+                        {!isFinalized ? (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            className="h-6 w-6 p-0 text-rose-600"
+                            onClick={() => {
+                              setDiagnoses((prev) => prev.filter((_, i) => i !== idx));
+                              setIsDirty(true);
+                            }}
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </Button>
+                        ) : null}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </CardContent>
+          </Card>
+
+          {/* 4. ADDENDAS Y RECTIFICACIONES (SOLO EN CONSULTAS FINALIZADAS) */}
+          {isFinalized ? (
+            <Card className="border-amber-300">
+              <CardHeader className="pb-2">
+                <CardTitle className="text-base">
+                  Addendas y Rectificaciones (NTS 139-MINSA)
+                </CardTitle>
+                <CardDescription>
+                  El registro firmado nunca se sobrescribe. Toda aclaración se anexa con autor y
+                  fecha.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                {consultation.amendments.length > 0 ? (
+                  <ul className="space-y-2 text-xs">
+                    {consultation.amendments.map((am) => (
+                      <li
+                        key={am.id}
+                        className="rounded-md border border-amber-300 bg-amber-50/50 p-2.5"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-1.5">
+                            <Badge variant="warning">
+                              {am.amendmentKind === 'RECTIFICATION' ? 'Rectificación' : 'Addenda'}
+                            </Badge>
+                            {am.targetSection ? (
+                              <Badge variant="outline">{am.targetSection}</Badge>
+                            ) : null}
+                          </div>
+                          <span className="text-[11px] text-muted-foreground">
+                            {am.author?.fullName ?? '-'} ·{' '}
+                            {new Date(am.signedAt).toLocaleString('es-PE', {
+                              timeZone: 'America/Lima',
+                            })}
+                          </span>
+                        </div>
+                        {am.reason ? (
+                          <p className="mt-1 text-[11px] text-muted-foreground">
+                            <strong>Motivo:</strong> {am.reason}
+                          </p>
+                        ) : null}
+                        <p className="mt-1 text-foreground">{am.content}</p>
                       </li>
                     ))}
                   </ul>
-                </div>
-              ))}
-            </div>
-          ) : null}
+                ) : null}
 
-          {/* Buscador en vivo + grupos terapéuticos + mini consentimiento */}
-          <PrescriptionBuilderSection
-            busy={busy}
-            patientFullName={consultation.patient.fullName}
-            suggestedGroupCodes={appliedProtocol?.medicationGroupCodes ?? []}
-            rxItems={rxItems}
-            setRxItems={setRxItems}
-            rxValidUntil={rxValidUntil}
-            setRxValidUntil={setRxValidUntil}
-            rxGeneralIndications={rxGeneralIndications}
-            setRxGeneralIndications={setRxGeneralIndications}
-            consent={rxConsent}
-            setConsent={setRxConsent}
-            onEmitPrescription={handleEmitPrescription}
-          />
-        </CardContent>
-      </Card>
-
-      {/* 4B. ÓRDENES DE LABORATORIO E IMÁGENES VINCULADAS A LA ATENCIÓN */}
-      <Card>
-        <CardHeader className="pb-2">
-          <CardTitle className="flex items-center gap-1.5 text-base">
-            <FlaskConical className="h-4 w-4 text-primary" />
-            Órdenes de Laboratorio e Imágenes (Hoja de Solicitud con Casillas)
-          </CardTitle>
-          <CardDescription>
-            Seleccione perfiles rápidos o marque con casillas (check) cada examen por sección
-            (Hematología, Bioquímica, Orina, Hormonas, Radiografía, Ecografía...).
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-3 text-xs">
-          {consultation.ancillaryOrders && consultation.ancillaryOrders.length > 0 ? (
-            <ul className="space-y-1.5">
-              {consultation.ancillaryOrders.map((ord) => (
-                <li
-                  key={ord.id}
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-muted/20 px-3 py-2"
-                >
-                  <div>
-                    <strong className="text-foreground">{ord.orderNumber}</strong> ·{' '}
-                    {ord.requestedStudyName}
-                  </div>
-                  <div className="flex gap-1.5">
-                    <Badge variant="outline">{ord.ancillaryTypeLabel}</Badge>
-                    <Badge variant="secondary">{ord.trayStatus}</Badge>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          ) : null}
-
-          <HospitalAncillaryOrderBuilder
-            busy={busy}
-            suggestedPanelCodes={appliedProtocol?.studyPanelCodes ?? []}
-            defaultIndication={
-              diagnoses[0]
-                ? `${diagnoses[0].code} - ${diagnoses[0].description}`
-                : fields.chiefComplaint
-            }
-            onSubmitOrder={handleEmitHospitalOrder}
-          />
-        </CardContent>
-      </Card>
-
-      {/* 5. ADDENDAS Y RECTIFICACIONES (SOLO EN CONSULTAS FINALIZADAS) */}
-      {isFinalized ? (
-        <Card className="border-amber-300">
-          <CardHeader className="pb-2">
-            <CardTitle className="text-base">
-              Addendas y Rectificaciones Auditadas (Inmutabilidad Clínica)
-            </CardTitle>
-            <CardDescription>
-              El registro original firmado nunca se sobrescribe. Toda aclaración o rectificación se
-              anexa con autor, fecha, motivo y respaldo del valor previo.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            {consultation.amendments.length > 0 ? (
-              <ul className="space-y-2 text-xs">
-                {consultation.amendments.map((am) => (
-                  <li
-                    key={am.id}
-                    className="rounded-md border border-amber-300 bg-amber-50/50 p-2.5"
+                <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                  <form
+                    onSubmit={(e) => void handleAddAddendum(e)}
+                    className="space-y-2 rounded-md border border-border p-2.5"
                   >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex items-center gap-1.5">
-                        <Badge variant="warning">
-                          {am.amendmentKind === 'RECTIFICATION' ? 'Rectificación' : 'Addenda'}
-                        </Badge>
-                        {am.targetSection ? (
-                          <Badge variant="outline">{am.targetSection}</Badge>
-                        ) : null}
-                      </div>
-                      <span className="text-[11px] text-muted-foreground">
-                        {am.author?.fullName ?? '-'} ({am.author?.username ?? '-'}) ·{' '}
-                        {new Date(am.signedAt).toLocaleString('es-PE', {
-                          timeZone: 'America/Lima',
-                        })}
-                      </span>
+                    <p className="text-xs font-semibold">Registrar Addenda</p>
+                    <Input
+                      placeholder="Motivo (opcional)"
+                      value={addendumReason}
+                      onChange={(e) => setAddendumReason(e.target.value)}
+                    />
+                    <Textarea
+                      rows={2}
+                      required
+                      placeholder="Texto complementario..."
+                      value={addendumContent}
+                      onChange={(e) => setAddendumContent(e.target.value)}
+                    />
+                    <Button type="submit" size="sm" variant="outline" disabled={busy}>
+                      Guardar Addenda
+                    </Button>
+                  </form>
+
+                  <form
+                    onSubmit={(e) => void handleAddRectification(e)}
+                    className="space-y-2 rounded-md border border-border p-2.5"
+                  >
+                    <p className="text-xs font-semibold">Registrar Rectificación</p>
+                    <Select value={rectSection} onChange={(e) => setRectSection(e.target.value)}>
+                      <option value="SOAP_SUBJECTIVE">SOAP Subjetivo</option>
+                      <option value="SOAP_OBJECTIVE">SOAP Objetivo</option>
+                      <option value="SOAP_ASSESSMENT">SOAP Análisis</option>
+                      <option value="SOAP_PLAN">SOAP Plan</option>
+                      <option value="CHIEF_COMPLAINT">Motivo de consulta</option>
+                      <option value="DIAGNOSES">Diagnósticos</option>
+                      <option value="VITAL_SIGNS">Signos vitales</option>
+                    </Select>
+                    <Input
+                      required
+                      placeholder="Motivo obligatorio *"
+                      value={rectReason}
+                      onChange={(e) => setRectReason(e.target.value)}
+                    />
+                    <Textarea
+                      rows={2}
+                      required
+                      placeholder="Texto rectificado..."
+                      value={rectContent}
+                      onChange={(e) => setRectContent(e.target.value)}
+                    />
+                    <Button type="submit" size="sm" variant="outline" disabled={busy}>
+                      Guardar Rectificación
+                    </Button>
+                  </form>
+                </div>
+              </CardContent>
+            </Card>
+          ) : null}
+        </div>
+
+        {/* ZONA DERECHA: ACCIONES CLÍNICAS (RECETA DCI / LAB E IMÁGENES EN EL MISMO FLUJO) */}
+        <div className="min-w-0 xl:sticky xl:top-20">
+          <Card>
+            <CardHeader className="pb-2">
+              {/* Switcher segmentado */}
+              <div className="grid grid-cols-2 gap-1 rounded-lg bg-muted p-1">
+                <button
+                  type="button"
+                  onClick={() => setRightTab('rx')}
+                  title="Atajo: Alt+R"
+                  className={cn(
+                    'flex items-center justify-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-semibold transition-colors',
+                    rightTab === 'rx'
+                      ? 'bg-background text-primary shadow-sm'
+                      : 'text-muted-foreground hover:text-foreground',
+                  )}
+                >
+                  <Pill className="h-3.5 w-3.5" />
+                  Receta DCI
+                  {issuedRxCount + rxItems.length > 0 ? (
+                    <Badge variant="secondary" className="h-4 px-1 text-[10px]">
+                      {issuedRxCount + rxItems.length}
+                    </Badge>
+                  ) : null}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setRightTab('orders')}
+                  title="Atajo: Alt+L"
+                  className={cn(
+                    'flex items-center justify-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-semibold transition-colors',
+                    rightTab === 'orders'
+                      ? 'bg-background text-primary shadow-sm'
+                      : 'text-muted-foreground hover:text-foreground',
+                  )}
+                >
+                  <FlaskConical className="h-3.5 w-3.5" />
+                  Lab / Imágenes
+                  {issuedOrdersCount > 0 ? (
+                    <Badge variant="secondary" className="h-4 px-1 text-[10px]">
+                      {issuedOrdersCount}
+                    </Badge>
+                  ) : null}
+                </button>
+              </div>
+            </CardHeader>
+
+            <CardContent className="max-h-[calc(100vh-11rem)] space-y-3 overflow-y-auto pt-1">
+              {rightTab === 'rx' ? (
+                <>
+                  {/* Recetas ya emitidas */}
+                  {consultation.prescriptions.length > 0 ? (
+                    <div className="space-y-2">
+                      {consultation.prescriptions.map((rx) => (
+                        <div
+                          key={rx.id}
+                          className="rounded-md border border-emerald-300 bg-emerald-50/40 p-2.5 text-xs"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-1.5">
+                            <strong className="text-foreground">{rx.prescriptionNumber}</strong>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              className="h-7 px-2 text-[11px]"
+                              onClick={() => void onOpenPrescriptionPdf(rx.id)}
+                            >
+                              <FileText className="h-3 w-3" />
+                              PDF
+                            </Button>
+                          </div>
+                          <ul className="mt-1.5 space-y-1 text-[11px]">
+                            {rx.items.map((it) => (
+                              <li key={it.id} className="text-foreground">
+                                • <strong>{it.medicationNameSnapshot}</strong>{' '}
+                                {it.concentrationSnapshot ?? ''} — {it.dose}, {it.frequency},{' '}
+                                {it.duration} ({it.totalQuantity} {it.quantityUnit})
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      ))}
                     </div>
-                    {am.reason ? (
-                      <p className="mt-1 text-[11px] text-muted-foreground">
-                        <strong>Motivo:</strong> {am.reason}
-                      </p>
-                    ) : null}
-                    <p className="mt-1 text-foreground">{am.content}</p>
-                  </li>
-                ))}
-              </ul>
-            ) : null}
+                  ) : null}
 
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-              <form
-                onSubmit={(e) => void handleAddAddendum(e)}
-                className="space-y-2 rounded-md border border-border p-3"
-              >
-                <p className="text-xs font-semibold">Registrar Addenda</p>
-                <Input
-                  placeholder="Motivo de la addenda (opcional)"
-                  value={addendumReason}
-                  onChange={(e) => setAddendumReason(e.target.value)}
-                />
-                <Textarea
-                  rows={3}
-                  required
-                  placeholder="Texto complementario..."
-                  value={addendumContent}
-                  onChange={(e) => setAddendumContent(e.target.value)}
-                />
-                <Button type="submit" size="sm" variant="outline" disabled={busy}>
-                  Guardar Addenda
-                </Button>
-              </form>
+                  <PrescriptionBuilderSection
+                    busy={busy}
+                    patientFullName={consultation.patient.fullName}
+                    patientAllergies={resolvedAllergies}
+                    suggestedGroupCodes={appliedProtocol?.medicationGroupCodes ?? []}
+                    rxItems={rxItems}
+                    setRxItems={setRxItems}
+                    rxValidUntil={rxValidUntil}
+                    setRxValidUntil={setRxValidUntil}
+                    rxGeneralIndications={rxGeneralIndications}
+                    setRxGeneralIndications={setRxGeneralIndications}
+                    consent={rxConsent}
+                    setConsent={setRxConsent}
+                    onEmitPrescription={handleEmitPrescription}
+                  />
+                </>
+              ) : (
+                <>
+                  {/* Órdenes ya emitidas + resultados y adjuntos en tiempo real */}
+                  {consultation.ancillaryOrders && consultation.ancillaryOrders.length > 0 ? (
+                    <ul className="space-y-2 text-xs">
+                      {consultation.ancillaryOrders.map((ord) => {
+                        const statusVariant: 'success' | 'warning' | 'secondary' | 'outline' =
+                          ord.trayStatus === 'COMPLETADA'
+                            ? 'success'
+                            : ord.trayStatus === 'EN_PROCESO'
+                              ? 'warning'
+                              : ord.trayStatus === 'CANCELADA'
+                                ? 'outline'
+                                : 'secondary';
+                        const hasCritical = (ord.results ?? []).some((r) => r.isCriticalAbnormal);
+                        const openDoc = async (docId: string) => {
+                          const res = await clinicalApi.downloadDocument(docId);
+                          if (!res.ok || !res.data) return;
+                          const url = URL.createObjectURL(res.data);
+                          window.open(url, '_blank', 'noopener,noreferrer');
+                          setTimeout(() => URL.revokeObjectURL(url), 60_000);
+                        };
+                        return (
+                          <li
+                            key={ord.id}
+                            className={`space-y-1.5 rounded-md border p-2.5 ${
+                              hasCritical
+                                ? 'border-destructive/60 bg-destructive/5'
+                                : 'border-border bg-muted/20'
+                            }`}
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-1.5">
+                              <div className="min-w-0 flex-1">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <strong className="text-foreground">{ord.orderNumber}</strong>
+                                  <Badge variant="outline" className="text-[10px]">
+                                    {ord.ancillaryTypeLabel}
+                                  </Badge>
+                                  <Badge variant={statusVariant} className="text-[10px]">
+                                    {ord.trayStatus}
+                                  </Badge>
+                                  {hasCritical ? (
+                                    <Badge
+                                      variant="outline"
+                                      className="border-rose-300 bg-rose-100 text-[10px] text-rose-800"
+                                    >
+                                      VALOR CRÍTICO
+                                    </Badge>
+                                  ) : null}
+                                </div>
+                                <p className="mt-0.5 text-[11px] text-muted-foreground">
+                                  {ord.requestedStudyName}
+                                </p>
+                              </div>
+                            </div>
 
-              <form
-                onSubmit={(e) => void handleAddRectification(e)}
-                className="space-y-2 rounded-md border border-border p-3"
-              >
-                <p className="text-xs font-semibold">Registrar Rectificación Formal</p>
-                <Select value={rectSection} onChange={(e) => setRectSection(e.target.value)}>
-                  <option value="CHIEF_COMPLAINT">Motivo de consulta</option>
-                  <option value="ANAMNESIS">Anamnesis</option>
-                  <option value="PHYSICAL_EXAM">Examen físico</option>
-                  <option value="ASSESSMENT">Evaluación</option>
-                  <option value="CLINICAL_PLAN">Plan</option>
-                  <option value="EVOLUTION">Evolución</option>
-                  <option value="SOAP_SUBJECTIVE">SOAP Subjetivo</option>
-                  <option value="SOAP_OBJECTIVE">SOAP Objetivo</option>
-                  <option value="SOAP_ASSESSMENT">SOAP Evaluación</option>
-                  <option value="SOAP_PLAN">SOAP Plan</option>
-                  <option value="DIAGNOSES">Diagnósticos</option>
-                  <option value="VITAL_SIGNS">Signos vitales</option>
-                </Select>
-                <Input
-                  required
-                  placeholder="Motivo obligatorio de rectificación *"
-                  value={rectReason}
-                  onChange={(e) => setRectReason(e.target.value)}
-                />
-                <Textarea
-                  rows={2}
-                  required
-                  placeholder="Texto rectificado..."
-                  value={rectContent}
-                  onChange={(e) => setRectContent(e.target.value)}
-                />
-                <Button type="submit" size="sm" variant="outline" disabled={busy}>
-                  Guardar Rectificación
-                </Button>
-              </form>
-            </div>
-          </CardContent>
-        </Card>
-      ) : null}
+                            {ord.attachments && ord.attachments.length > 0 ? (
+                              <div className="flex flex-wrap gap-1 pt-0.5">
+                                {ord.attachments.map((att) => (
+                                  <Button
+                                    key={att.id}
+                                    type="button"
+                                    size="sm"
+                                    variant="outline"
+                                    className="h-6 px-2 text-[10px]"
+                                    onClick={() => void openDoc(att.id)}
+                                  >
+                                    <Download className="h-3 w-3" />
+                                    {att.originalFilename}
+                                  </Button>
+                                ))}
+                              </div>
+                            ) : null}
+
+                            {ord.results && ord.results.length > 0 ? (
+                              <div className="space-y-1.5 border-t border-border/60 pt-1.5">
+                                {ord.results.map((res) => (
+                                  <div
+                                    key={res.id}
+                                    className="space-y-1 rounded bg-background/80 p-2 text-[11px]"
+                                  >
+                                    <div className="flex flex-wrap items-center justify-between gap-1">
+                                      <span className="font-semibold text-foreground">
+                                        {res.reportTitle ?? res.resultCode}
+                                      </span>
+                                      <Badge
+                                        variant={
+                                          res.status === 'FINAL_VALIDATED' ? 'success' : 'warning'
+                                        }
+                                        className="text-[10px]"
+                                      >
+                                        {res.status === 'FINAL_VALIDATED'
+                                          ? 'Autorizado'
+                                          : 'Preliminar'}
+                                      </Badge>
+                                    </div>
+                                    {res.reportContent ? (
+                                      <p className="whitespace-pre-wrap text-foreground/90">
+                                        {res.reportContent}
+                                      </p>
+                                    ) : null}
+                                    {res.summaryText ? (
+                                      <p className="text-muted-foreground">
+                                        <strong>Conclusión:</strong> {res.summaryText}
+                                      </p>
+                                    ) : null}
+                                    {res.attachments.length > 0 ? (
+                                      <div className="flex flex-wrap gap-1 pt-0.5">
+                                        {res.attachments.map((att) => (
+                                          <Button
+                                            key={att.id}
+                                            type="button"
+                                            size="sm"
+                                            variant="outline"
+                                            className="h-6 px-2 text-[10px]"
+                                            onClick={() => void openDoc(att.id)}
+                                          >
+                                            <Download className="h-3 w-3" />
+                                            {att.originalFilename}
+                                          </Button>
+                                        ))}
+                                      </div>
+                                    ) : null}
+                                  </div>
+                                ))}
+                              </div>
+                            ) : null}
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  ) : null}
+
+                  <HospitalAncillaryOrderBuilder
+                    busy={busy}
+                    patientSex={resolvedSex}
+                    suggestedPanelCodes={appliedProtocol?.studyPanelCodes ?? []}
+                    defaultIndication={
+                      diagnoses[0]
+                        ? `${diagnoses[0].code} - ${diagnoses[0].description}`
+                        : fields.chiefComplaint
+                    }
+                    onSubmitOrder={handleEmitHospitalOrder}
+                  />
+                </>
+              )}
+            </CardContent>
+          </Card>
+        </div>
+      </div>
     </div>
   );
 }

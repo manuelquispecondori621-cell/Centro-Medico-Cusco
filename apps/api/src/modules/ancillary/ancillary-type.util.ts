@@ -1,7 +1,18 @@
 import { BadRequestException } from '@nestjs/common';
 import { AncillaryCategory, AncillaryOrderStatus } from '@prisma/client';
 
-export const ANCILLARY_STUDY_TYPES = ['LABORATORIO', 'ECOGRAFIA', 'RADIOGRAFIA', 'OTROS'] as const;
+export const ANCILLARY_STUDY_TYPES = [
+  'LABORATORIO',
+  'ECOGRAFIA',
+  'RADIOGRAFIA',
+  'TOMOGRAFIA',
+  'RESONANCIA',
+  'CARDIOLOGIA',
+  'ENDOSCOPIA',
+  'ANATOMIA_PATOLOGICA',
+  'PROCEDIMIENTOS',
+  'OTROS',
+] as const;
 
 export type AncillaryStudyType = (typeof ANCILLARY_STUDY_TYPES)[number];
 
@@ -18,6 +29,12 @@ const TYPE_LABELS: Record<AncillaryStudyType, string> = {
   LABORATORIO: 'Laboratorio',
   ECOGRAFIA: 'Ecografía',
   RADIOGRAFIA: 'Radiografía',
+  TOMOGRAFIA: 'Tomografía (TAC)',
+  RESONANCIA: 'Resonancia (RMN)',
+  CARDIOLOGIA: 'Cardiología / EKG',
+  ENDOSCOPIA: 'Endoscopía',
+  ANATOMIA_PATOLOGICA: 'Anatomía Patológica',
+  PROCEDIMIENTOS: 'Procedimientos',
   OTROS: 'Otros',
 };
 
@@ -25,6 +42,12 @@ const TYPE_TO_CATEGORY: Record<AncillaryStudyType, AncillaryCategory> = {
   LABORATORIO: AncillaryCategory.LABORATORY,
   ECOGRAFIA: AncillaryCategory.IMAGING,
   RADIOGRAFIA: AncillaryCategory.IMAGING,
+  TOMOGRAFIA: AncillaryCategory.IMAGING,
+  RESONANCIA: AncillaryCategory.IMAGING,
+  CARDIOLOGIA: AncillaryCategory.CARDIOLOGY_TEST,
+  ENDOSCOPIA: AncillaryCategory.ENDOSCOPY,
+  ANATOMIA_PATOLOGICA: AncillaryCategory.PATHOLOGY,
+  PROCEDIMIENTOS: AncillaryCategory.OTHER_DIAGNOSTIC,
   OTROS: AncillaryCategory.OTHER_DIAGNOSTIC,
 };
 
@@ -33,17 +56,38 @@ export function parseAncillaryStudyType(raw: string): AncillaryStudyType {
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .trim()
-    .toUpperCase();
+    .toUpperCase()
+    .replace(/[\s-]+/g, '_');
 
   if (normalized === 'LABORATORIO' || normalized === 'LABORATORY') return 'LABORATORIO';
-  if (normalized === 'ECOGRAFIA') return 'ECOGRAFIA';
-  if (normalized === 'RADIOGRAFIA' || normalized === 'RAYOS_X') return 'RADIOGRAFIA';
+  if (normalized === 'ECOGRAFIA' || normalized === 'ECO') return 'ECOGRAFIA';
+  if (normalized === 'RADIOGRAFIA' || normalized === 'RAYOS_X' || normalized === 'RX') {
+    return 'RADIOGRAFIA';
+  }
+  if (normalized === 'TOMOGRAFIA' || normalized === 'TAC' || normalized === 'TEM') {
+    return 'TOMOGRAFIA';
+  }
+  if (normalized === 'RESONANCIA' || normalized === 'RMN' || normalized === 'RESONANCIA_MAGNETICA') {
+    return 'RESONANCIA';
+  }
+  if (normalized === 'CARDIOLOGIA' || normalized === 'CARDIOLOGY_TEST' || normalized === 'EKG') {
+    return 'CARDIOLOGIA';
+  }
+  if (normalized === 'ENDOSCOPIA' || normalized === 'ENDOSCOPY') return 'ENDOSCOPIA';
+  if (
+    normalized === 'ANATOMIA_PATOLOGICA' ||
+    normalized === 'PATOLOGIA' ||
+    normalized === 'PATHOLOGY'
+  ) {
+    return 'ANATOMIA_PATOLOGICA';
+  }
+  if (normalized === 'PROCEDIMIENTOS' || normalized === 'PROCEDIMIENTO') return 'PROCEDIMIENTOS';
   if (normalized === 'OTROS' || normalized === 'OTRO' || normalized === 'OTHER_DIAGNOSTIC') {
     return 'OTROS';
   }
 
   throw new BadRequestException(
-    `Tipo de orden auxiliar inválido '${raw}'. Valores permitidos: LABORATORIO, ECOGRAFIA, RADIOGRAFIA, OTROS`,
+    `Tipo de orden auxiliar inválido '${raw}'. Valores permitidos: ${ANCILLARY_STUDY_TYPES.join(', ')}`,
   );
 }
 

@@ -4,6 +4,7 @@ import * as React from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Printer } from 'lucide-react';
 import { BrandHeader } from '@/components/brand/BrandHeader';
+import { BrandSymbol } from '@/components/brand/BrandSymbol';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -53,65 +54,89 @@ export function PrintableDocumentModal({
     staleTime: 5 * 60_000,
   });
 
+  const clinicName = configQuery.data?.clinicName || 'Centro Médico Cusco';
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[92vh] max-w-4xl overflow-y-auto print-sheet">
+      <DialogContent className="print-dialog-shell max-h-[92vh] max-w-4xl overflow-y-auto bg-[#EDF2F5] p-4 sm:p-6">
         <DialogHeader className="no-print">
-          <DialogTitle className="text-[#123D67]">
-            Vista Institucional Imprimible — {documentTypeLabel}
+          <DialogTitle className="text-[#163F73]">
+            Documento Institucional — {documentTypeLabel}
           </DialogTitle>
           <DialogDescription>
-            Formato corporativo de Centro Médico Cusco listo para impresión o guardado como PDF.
+            Formato clínico A4 de {clinicName} listo para imprimir o guardar como PDF.
           </DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-5 rounded-xl border border-border bg-white p-5 text-[#172B3A] shadow-sm print-sheet">
-          <BrandHeader
-            config={configQuery.data}
-            documentTypeLabel={documentTypeLabel}
-            documentCode={documentCode}
-            issuedAtLabel={issuedAtLabel}
-          />
+        {/* Hoja clínica A4 con marca de agua sutil */}
+        <article className="print-sheet print-document-sheet relative overflow-hidden rounded-lg border border-[#D6E1E8] bg-white px-6 py-5 text-[#142638] shadow-md sm:px-8 sm:py-7">
+          {/* Marca de agua institucional muy sutil */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 flex items-center justify-center opacity-[0.035]"
+          >
+            <BrandSymbol size={310} theme="color" />
+          </div>
 
-          <div className="space-y-4 text-sm">{children}</div>
+          <div className="relative z-10 space-y-5">
+            <BrandHeader
+              config={configQuery.data}
+              documentTypeLabel={documentTypeLabel}
+              documentCode={documentCode}
+              issuedAtLabel={issuedAtLabel}
+            />
 
-          {doctorSignature ? (
-            <div className="mt-8 flex justify-end pt-6">
-              <div className="w-64 border-t border-[#123D67] pt-2 text-center">
-                <p className="text-xs font-bold text-[#172B3A]">
-                  Dr(a). {doctorSignature.fullName}
-                </p>
-                {doctorSignature.specialtyName ? (
-                  <p className="text-[11px] text-muted-foreground">
-                    {doctorSignature.specialtyName}
+            <div className="space-y-4 text-sm leading-relaxed">{children}</div>
+
+            {doctorSignature ? (
+              <div className="print-avoid-break mt-10 flex justify-end pt-8">
+                <div className="w-64 border-t-[1.5px] border-[#163F73] pt-2 text-center">
+                  <p className="text-xs font-bold text-[#142638]">
+                    Dr(a). {doctorSignature.fullName}
                   </p>
-                ) : null}
-                <p className="text-[11px] text-muted-foreground">
-                  {[
-                    doctorSignature.cmpNumber ? `CMP: ${doctorSignature.cmpNumber}` : 'CMP: ______',
-                    doctorSignature.rneNumber ? `RNE: ${doctorSignature.rneNumber}` : null,
-                  ]
-                    .filter(Boolean)
-                    .join(' · ')}
-                </p>
-                <p className="mt-1 text-[10px] uppercase tracking-wider text-muted-foreground">
-                  Firma y Sello Médico
-                </p>
+                  {doctorSignature.specialtyName ? (
+                    <p className="text-[11px] font-semibold text-[#138092]">
+                      {doctorSignature.specialtyName}
+                    </p>
+                  ) : null}
+                  <p className="mt-0.5 text-[11px] text-[#536778]">
+                    {[
+                      doctorSignature.cmpNumber ? `CMP: ${doctorSignature.cmpNumber}` : 'CMP: ______',
+                      doctorSignature.rneNumber ? `RNE: ${doctorSignature.rneNumber}` : null,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </p>
+                  <p className="mt-1.5 text-[9.5px] font-semibold uppercase tracking-[0.16em] text-[#7A8D9C]">
+                    Firma y Sello Médico
+                  </p>
+                </div>
               </div>
-            </div>
-          ) : null}
+            ) : null}
 
-          <footer className="border-t border-border pt-3 text-center text-[11px] text-muted-foreground">
-            {footerNote ??
-              `Documento generado por ${configQuery.data?.clinicName || 'Centro Médico Cusco'} · Sistema de Gestión Clínica Local`}
-          </footer>
-        </div>
+            <footer className="print-avoid-break mt-6 border-t border-[#D6E1E8] pt-3">
+              <div className="flex flex-col items-center justify-between gap-1 text-center text-[10.5px] text-[#7A8D9C] sm:flex-row sm:text-left">
+                <span>
+                  {footerNote ??
+                    `${clinicName} · Documento clínico confidencial (Ley N° 26842 — Ley General de Salud)`}
+                </span>
+                {documentCode ? (
+                  <span className="font-mono font-semibold text-[#163F73]">{documentCode}</span>
+                ) : null}
+              </div>
+            </footer>
+          </div>
+        </article>
 
         <DialogFooter className="no-print">
           <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
             Cerrar
           </Button>
-          <Button type="button" onClick={() => window.print()}>
+          <Button
+            type="button"
+            className="bg-[#163F73] text-white hover:bg-[#0E2C52]"
+            onClick={() => window.print()}
+          >
             <Printer className="h-4 w-4" />
             Imprimir / Guardar PDF
           </Button>

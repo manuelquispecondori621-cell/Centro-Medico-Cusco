@@ -657,48 +657,63 @@ export function CheckoutWorkspace({
           issuedAtLabel={`Fecha de pago: ${printPayment.paidAt.slice(0, 16).replace('T', ' ')}`}
           footerNote="Comprobante interno de control de caja — Centro Médico Cusco. No sustituye comprobante de pago electrónico SUNAT."
         >
-          <div className="grid gap-3 rounded-lg border border-border bg-[#F5F7F8] p-3 text-xs sm:grid-cols-2">
+          <div className="print-avoid-break grid gap-3 rounded-lg border border-[#D6E1E8] bg-[#F7FAFC] p-3.5 text-xs sm:grid-cols-2">
             <div>
-              <p className="text-muted-foreground">Método de pago</p>
-              <p className="font-semibold text-[#123D67]">{printPayment.paymentMethodName}</p>
+              <p className="text-[10px] font-bold uppercase tracking-wider text-[#7A8D9C]">
+                Método de pago
+              </p>
+              <p className="mt-0.5 font-bold text-[#163F73]">{printPayment.paymentMethodName}</p>
             </div>
             <div>
-              <p className="text-muted-foreground">Estado del movimiento</p>
-              <p className="font-semibold">{printPayment.status}</p>
+              <p className="text-[10px] font-bold uppercase tracking-wider text-[#7A8D9C]">
+                Estado del movimiento
+              </p>
+              <span className="mt-0.5 inline-block rounded border border-[#B8DFE4] bg-[#EDF7F8] px-2 py-0.5 text-[10.5px] font-bold uppercase tracking-wider text-[#163F73]">
+                {printPayment.status}
+              </span>
             </div>
             <div>
-              <p className="text-muted-foreground">Referencia externa</p>
-              <p className="font-mono">{printPayment.externalReference ?? '—'}</p>
+              <p className="text-[10px] font-bold uppercase tracking-wider text-[#7A8D9C]">
+                Referencia externa
+              </p>
+              <p className="mt-0.5 font-mono text-[#142638]">
+                {printPayment.externalReference ?? '—'}
+              </p>
             </div>
             <div>
-              <p className="text-muted-foreground">Moneda</p>
-              <p className="font-semibold">Soles (PEN)</p>
+              <p className="text-[10px] font-bold uppercase tracking-wider text-[#7A8D9C]">
+                Moneda
+              </p>
+              <p className="mt-0.5 font-semibold text-[#142638]">Soles Peruanos (PEN)</p>
             </div>
           </div>
-          <div className="overflow-x-auto rounded-lg border border-border">
+
+          <div className="print-avoid-break overflow-hidden rounded-lg border border-[#D6E1E8]">
             <table className="w-full text-left text-xs">
-              <thead className="bg-[#F5F7F8] text-[#123D67]">
+              <thead className="bg-[#163F73] text-[10.5px] uppercase tracking-wider text-white">
                 <tr>
-                  <th className="p-2.5 font-semibold">Concepto</th>
-                  <th className="p-2.5 text-right font-semibold">Importe (PEN)</th>
+                  <th className="px-3.5 py-2.5 font-bold">Concepto de Caja</th>
+                  <th className="px-3.5 py-2.5 text-right font-bold">Importe (PEN)</th>
                 </tr>
               </thead>
               <tbody>
-                <tr className="border-t border-border">
-                  <td className="p-2.5">Importe cobrado</td>
-                  <td className="p-2.5 text-right font-mono font-semibold">
+                <tr className="border-t border-[#E7EEF3]">
+                  <td className="px-3.5 py-2.5 text-[#142638]">Importe cobrado</td>
+                  <td className="px-3.5 py-2.5 text-right font-mono font-semibold text-[#142638] tabular-nums">
                     S/ {printPayment.totalAmountPen}
                   </td>
                 </tr>
-                <tr className="border-t border-border">
-                  <td className="p-2.5">Devoluciones aplicadas</td>
-                  <td className="p-2.5 text-right font-mono">
+                <tr className="border-t border-[#E7EEF3]">
+                  <td className="px-3.5 py-2.5 text-[#536778]">Devoluciones aplicadas</td>
+                  <td className="px-3.5 py-2.5 text-right font-mono text-[#536778] tabular-nums">
                     S/ {printPayment.refundedAmountPen}
                   </td>
                 </tr>
-                <tr className="border-t-2 border-[#123D67] bg-[#EAF6F6]/60">
-                  <td className="p-2.5 font-bold text-[#123D67]">Importe Neto</td>
-                  <td className="p-2.5 text-right font-mono text-sm font-bold text-[#123D67]">
+                <tr className="border-t-2 border-[#163F73] bg-[#EDF7F8]">
+                  <td className="px-3.5 py-3 text-xs font-bold uppercase tracking-wider text-[#163F73]">
+                    Importe Neto Recibido
+                  </td>
+                  <td className="px-3.5 py-3 text-right font-mono text-base font-bold text-[#163F73] tabular-nums">
                     S/ {printPayment.netAmountPen}
                   </td>
                 </tr>

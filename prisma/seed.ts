@@ -1,3 +1,5 @@
+import fs from 'fs';
+import path from 'path';
 import argon2 from 'argon2';
 import { PrismaClient, UserStatus } from '@prisma/client';
 import { CIE10_COMMON } from './seed-data/cie10-common';
@@ -239,14 +241,17 @@ const ROLE_PERMISSION_MATRIX: Record<(typeof SYSTEM_ROLES)[number]['code'], stri
     'appointments.read',
     'appointments.manage',
     'queue.manage',
+    'ancillary_orders.read',
     'cash.open_close',
     'payments.manage',
     'documents.read',
+    'documents.manage',
   ],
   MEDICO: [
     'doctors.read',
     'patients.read',
     'appointments.read',
+    'queue.manage',
     'consultations.read',
     'consultations.write',
     'consultations.sign',
@@ -501,6 +506,29 @@ export async function runSeed(prisma: PrismaClient): Promise<void> {
     })),
     skipDuplicates: true,
   });
+
+  // Cargar catálogo completo CIE-10 en español (~12,600 códigos OMS/OPS)
+  const cie10CompletePath = path.join(__dirname, 'seed-data', 'cie10-complete.json');
+  if (fs.existsSync(cie10CompletePath)) {
+    const fullCie10 = JSON.parse(
+      fs.readFileSync(cie10CompletePath, 'utf8'),
+    ) as Array<[string, string, string | null]>;
+    const batchSize = 1000;
+    for (let i = 0; i < fullCie10.length; i += batchSize) {
+      const slice = fullCie10.slice(i, i + batchSize);
+      await prisma.cie10Catalog.createMany({
+        data: slice.map(([code, description, chapter]) => ({
+          code,
+          description,
+          chapter: chapter ?? null,
+          catalogVersion: 'CIE10-ES-OFICIAL',
+          isSelectable: true,
+          isActive: true,
+        })),
+        skipDuplicates: true,
+      });
+    }
+  }
 
   for (const med of BASE_MEDICATIONS) {
     await prisma.medication.upsert({

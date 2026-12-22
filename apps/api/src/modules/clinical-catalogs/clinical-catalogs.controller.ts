@@ -161,7 +161,12 @@ export class ClinicalCatalogsController {
   }
 
   @Get('ancillary-studies')
-  @RequireAnyPermission('consultations.read', 'ancillary.read', 'ancillary.manage')
+  @RequireAnyPermission(
+    'consultations.read',
+    'ancillary_orders.read',
+    'ancillary_orders.manage',
+    'ancillary_results.write',
+  )
   @ApiOperation({ summary: 'Catálogo de exámenes auxiliares por secciones y perfiles (paneles)' })
   async getAncillaryStudyCatalog(@Query() query: QueryAncillaryStudiesDto) {
     return this.catalogsService.getAncillaryStudyCatalog(query);

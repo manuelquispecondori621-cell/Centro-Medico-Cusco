@@ -71,15 +71,15 @@ export function BrandLogo({
   const isDark = theme === 'dark';
   const isMono = theme === 'mono';
 
-  const prefixColor = isDark ? 'text-[#66C6C2]' : isMono ? 'text-[#123D67]/85' : 'text-[#245B85]';
-  const mainColor = isDark ? 'text-white' : 'text-[#123D67]';
+  const prefixColor = isDark ? 'text-[#66C6C2]' : isMono ? 'text-[#163F73]/85' : 'text-[#163F73]';
+  const mainColor = isDark ? 'text-white' : 'text-[#163F73]';
   const secondaryColor = isDark
     ? 'text-[#C7DAE6]'
     : isMono
-      ? 'text-[#123D67]/75'
-      : 'text-[#647583]';
-  const tealBar = isMono ? 'bg-[#123D67]' : isDark ? 'bg-[#66C6C2]' : 'bg-[#239E9C]';
-  const goldBar = isMono ? 'bg-[#123D67]/50' : 'bg-[#D9B96C]';
+      ? 'text-[#163F73]/75'
+      : 'text-[#163F73]/80';
+  const tealBar = isMono ? 'bg-[#163F73]' : isDark ? 'bg-[#1CA3B8]' : 'bg-[#138092]';
+  const goldBar = isMono ? 'bg-[#163F73]/50' : 'bg-[#E7AE39]';
 
   const renderSecondary = (): React.ReactNode => {
     if (secondaryVariant === 'none' || orientation === 'compact') return null;

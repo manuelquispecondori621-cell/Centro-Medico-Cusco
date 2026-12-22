@@ -542,44 +542,121 @@ export default function PrescriptionsPage(): React.JSX.Element {
               : null
           }
         >
-          <div className="rounded-lg border border-border bg-[#F5F7F8] p-3 text-xs">
-            <p className="font-semibold text-[#123D67]">
-              Paciente: {printRx.patient?.fullName ?? '—'} (HC:{' '}
-              {printRx.patient?.medicalRecordNumber ?? '—'})
-            </p>
-            <p className="mt-1 text-muted-foreground">
-              Especialidad: {printRx.specialty?.name ?? 'Consulta Externa'}
-              {printRx.validUntil ? ` · Vigencia: ${printRx.validUntil}` : ''}
-            </p>
+          {/* Ficha de filiación del paciente y vigencia */}
+          <div className="print-avoid-break grid gap-3 rounded-lg border border-[#D6E1E8] bg-[#F7FAFC] p-3.5 text-xs sm:grid-cols-3">
+            <div className="sm:col-span-2">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-[#7A8D9C]">
+                Paciente
+              </p>
+              <p className="mt-0.5 text-sm font-bold text-[#142638]">
+                {printRx.patient?.fullName ?? '—'}
+              </p>
+              <p className="mt-0.5 text-[#536778]">
+                Historia Clínica:{' '}
+                <strong className="font-semibold text-[#163F73]">
+                  {printRx.patient?.medicalRecordNumber ?? '—'}
+                </strong>
+              </p>
+            </div>
+            <div className="space-y-1 border-t border-[#D6E1E8] pt-2 sm:border-l sm:border-t-0 sm:pl-3 sm:pt-0">
+              <div>
+                <p className="text-[10px] font-bold uppercase tracking-wider text-[#7A8D9C]">
+                  Especialidad
+                </p>
+                <p className="font-semibold text-[#138092]">
+                  {printRx.specialty?.name ?? 'Consulta Externa'}
+                </p>
+              </div>
+              {printRx.validUntil ? (
+                <div>
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-[#7A8D9C]">
+                    Vigencia
+                  </p>
+                  <p className="font-semibold text-[#142638]">{printRx.validUntil}</p>
+                </div>
+              ) : null}
+            </div>
           </div>
-          <div className="space-y-2">
-            <p className="text-xs font-bold uppercase tracking-wider text-[#123D67]">
-              Rp. — Medicamentos Prescritos
-            </p>
+
+          {/* Prescripción farmacológica Rp. */}
+          <div className="space-y-2.5">
+            <div className="flex items-center gap-2 border-b border-[#D6E1E8] pb-1.5">
+              <span className="h-3.5 w-1 rounded-full bg-[#138092]" />
+              <span className="rounded bg-[#163F73] px-1.5 py-0.5 text-[11px] font-bold text-white">
+                Rp.
+              </span>
+              <p className="text-xs font-bold uppercase tracking-wider text-[#163F73]">
+                Prescripción Farmacológica e Indicaciones
+              </p>
+            </div>
+
             {printRx.items.map((item, idx) => (
               <div
                 key={item.id}
-                className="rounded-lg border border-border border-l-4 border-l-[#239E9C] p-3 text-xs"
+                className="print-avoid-break rounded-lg border border-[#D6E1E8] border-l-[3.5px] border-l-[#138092] bg-white p-3 text-xs"
               >
-                <p className="font-semibold text-[#172B3A]">
-                  {idx + 1}. {item.medicationNameSnapshot}
-                  {item.concentrationSnapshot ? ` — ${item.concentrationSnapshot}` : ''}
-                </p>
-                <p className="mt-0.5 text-muted-foreground">
-                  Dosis: {item.dose} · Vía: {item.administrationRoute} · Frecuencia:{' '}
-                  {item.frequency} · Duración: {item.duration} · Cantidad: {item.totalQuantity}{' '}
-                  {item.quantityUnit}
-                </p>
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div className="flex items-start gap-2">
+                    <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#163F73] text-[10px] font-bold text-white">
+                      {idx + 1}
+                    </span>
+                    <div>
+                      <p className="text-[13px] font-bold text-[#142638]">
+                        {item.medicationNameSnapshot}
+                        {item.concentrationSnapshot ? ` — ${item.concentrationSnapshot}` : ''}
+                      </p>
+                    </div>
+                  </div>
+                  <span className="rounded border border-[#B8DFE4] bg-[#EDF7F8] px-2 py-0.5 font-mono text-[11px] font-bold text-[#163F73]">
+                    Cant.: {item.totalQuantity} {item.quantityUnit}
+                  </span>
+                </div>
+
+                <div className="mt-2.5 grid grid-cols-2 gap-2 rounded-md border border-[#E7EEF3] bg-[#F7FAFC] px-2.5 py-2 sm:grid-cols-4">
+                  <div>
+                    <p className="text-[9.5px] font-bold uppercase tracking-wider text-[#7A8D9C]">
+                      Dosis
+                    </p>
+                    <p className="font-semibold text-[#142638]">{item.dose}</p>
+                  </div>
+                  <div>
+                    <p className="text-[9.5px] font-bold uppercase tracking-wider text-[#7A8D9C]">
+                      Vía
+                    </p>
+                    <p className="font-semibold text-[#142638]">{item.administrationRoute}</p>
+                  </div>
+                  <div>
+                    <p className="text-[9.5px] font-bold uppercase tracking-wider text-[#7A8D9C]">
+                      Frecuencia
+                    </p>
+                    <p className="font-semibold text-[#142638]">{item.frequency}</p>
+                  </div>
+                  <div>
+                    <p className="text-[9.5px] font-bold uppercase tracking-wider text-[#7A8D9C]">
+                      Duración
+                    </p>
+                    <p className="font-semibold text-[#142638]">{item.duration}</p>
+                  </div>
+                </div>
+
                 {item.instructions ? (
-                  <p className="mt-1 italic text-[#245B85]">Indicaciones: {item.instructions}</p>
+                  <p className="mt-2 italic text-[#245B85]">
+                    <strong className="not-italic font-semibold">Indicaciones:</strong>{' '}
+                    {item.instructions}
+                  </p>
                 ) : null}
               </div>
             ))}
           </div>
+
           {printRx.generalIndications ? (
-            <div className="rounded-lg border border-border p-3 text-xs">
-              <p className="font-bold uppercase text-[#123D67]">Indicaciones Generales</p>
-              <p className="mt-1 whitespace-pre-wrap">{printRx.generalIndications}</p>
+            <div className="print-avoid-break rounded-lg border border-[#EED9A4] border-l-[3.5px] border-l-[#E7AE39] bg-[#FDF8EB] p-3.5 text-xs">
+              <p className="text-[10.5px] font-bold uppercase tracking-wider text-[#163F73]">
+                Indicaciones Generales y Recomendaciones
+              </p>
+              <p className="mt-1 whitespace-pre-wrap text-[#142638]">
+                {printRx.generalIndications}
+              </p>
             </div>
           ) : null}
         </PrintableDocumentModal>

@@ -40,6 +40,7 @@ export default function DoctorWorkbenchPage(): React.JSX.Element {
     null,
   );
   const [showCatalogs, setShowCatalogs] = React.useState(false);
+  const [showQueue, setShowQueue] = React.useState(true);
 
   const [loading, setLoading] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
@@ -89,6 +90,7 @@ export default function DoctorWorkbenchPage(): React.JSX.Element {
       const res = await clinicalApi.getConsultation(item.consultation.id);
       if (res.ok && res.data) {
         setSelectedConsultation(res.data);
+        setShowQueue(false);
       } else {
         setError(res.error ?? 'No se pudo cargar la consulta');
       }
@@ -104,6 +106,7 @@ export default function DoctorWorkbenchPage(): React.JSX.Element {
       return;
     }
     setSelectedConsultation(startRes.data);
+    setShowQueue(false);
     await loadWorkbench(date);
     await loadPatientHistory(item.patient.id);
   }
@@ -112,6 +115,7 @@ export default function DoctorWorkbenchPage(): React.JSX.Element {
     const res = await clinicalApi.getConsultation(consultationId);
     if (res.ok && res.data) {
       setSelectedConsultation(res.data);
+      setShowQueue(false);
     }
   }
 
@@ -157,23 +161,34 @@ export default function DoctorWorkbenchPage(): React.JSX.Element {
 
   return (
     <div className="space-y-5">
-      {/* Encabezado */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="flex items-center gap-2 text-2xl font-bold tracking-tight text-foreground">
-            <Stethoscope className="h-6 w-6 text-primary" />
-            Pantalla del Médico · Historia Clínica Electrónica
+      {/* Encabezado compacto */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="min-w-0">
+          <h1 className="flex items-center gap-2 text-xl font-bold tracking-tight text-foreground">
+            <Stethoscope className="h-5 w-5 text-primary" />
+            Cabina del Médico · Historia Clínica Electrónica
           </h1>
-          <p className="text-sm text-muted-foreground">
-            Pacientes del día, sala de espera, consulta clínica (SOAP, signos vitales, CIE-10),
-            recetas PDF y seguridad clínica.
-          </p>
+          {!selectedConsultation || showQueue ? (
+            <p className="text-xs text-muted-foreground">
+              Sala de espera, consulta SOAP + CIE-10, receta DCI (DIGEMID) y órdenes de laboratorio.
+            </p>
+          ) : null}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {selectedConsultation ? (
+            <Button
+              size="sm"
+              variant={showQueue ? 'secondary' : 'outline'}
+              onClick={() => setShowQueue((prev) => !prev)}
+            >
+              <Users className="h-3.5 w-3.5" />
+              {showQueue ? 'Ocultar cola' : `Cola del día (${workbench?.summary.waitingCount ?? 0})`}
+            </Button>
+          ) : null}
           <Input
             type="date"
-            className="w-40"
+            className="h-8 w-36 text-xs"
             value={date}
             onChange={(e) => {
               if (e.target.value) setDate(e.target.value);
@@ -183,7 +198,7 @@ export default function DoctorWorkbenchPage(): React.JSX.Element {
             Hoy
           </Button>
           <Button size="sm" variant="outline" onClick={() => void loadWorkbench(date)}>
-            <RefreshCw className={cn('h-4 w-4', loading && 'animate-spin')} />
+            <RefreshCw className={cn('h-3.5 w-3.5', loading && 'animate-spin')} />
             Actualizar
           </Button>
           <Button
@@ -191,8 +206,8 @@ export default function DoctorWorkbenchPage(): React.JSX.Element {
             variant={showCatalogs ? 'secondary' : 'outline'}
             onClick={() => setShowCatalogs((p) => !p)}
           >
-            <FileSpreadsheet className="h-4 w-4" />
-            Catálogos CIE-10 / Excel
+            <FileSpreadsheet className="h-3.5 w-3.5" />
+            Catálogos
           </Button>
         </div>
       </div>
@@ -210,8 +225,8 @@ export default function DoctorWorkbenchPage(): React.JSX.Element {
 
       {showCatalogs ? <CatalogImportModal onClose={() => setShowCatalogs(false)} /> : null}
 
-      {/* KPIs de la bandeja del día */}
-      {workbench ? (
+      {/* KPIs y cola del día (se colapsan automáticamente al abrir una consulta) */}
+      {workbench && (!selectedConsultation || showQueue) ? (
         <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-5">
           <button
             type="button"
@@ -284,7 +299,7 @@ export default function DoctorWorkbenchPage(): React.JSX.Element {
       ) : null}
 
       {/* Lista de pacientes/citas del día */}
-      {workbench ? (
+      {workbench && (!selectedConsultation || showQueue) ? (
         <Card>
           <CardHeader className="pb-2">
             <CardTitle className="flex items-center gap-2 text-base">
@@ -393,11 +408,16 @@ export default function DoctorWorkbenchPage(): React.JSX.Element {
         </Card>
       ) : null}
 
-      {/* Área clínica activa: Sidebar de Historial/Alergias/Antecedentes + Workspace de Consulta */}
+      {/* Cabina del Médico (3 zonas): Contexto Izquierda + Documentación Centro + Acciones Derecha */}
       {patientHistory || selectedConsultation ? (
-        <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
+        <div
+          className={cn(
+            'grid grid-cols-1 items-start gap-4',
+            patientHistory ? 'xl:grid-cols-[270px_minmax(0,1fr)]' : 'xl:grid-cols-1',
+          )}
+        >
           {patientHistory ? (
-            <div className="xl:col-span-4">
+            <div className="min-w-0">
               <PatientClinicalSidebar
                 history={patientHistory}
                 activeConsultationId={selectedConsultation?.id ?? null}
@@ -409,11 +429,22 @@ export default function DoctorWorkbenchPage(): React.JSX.Element {
             </div>
           ) : null}
 
-          <div className={patientHistory ? 'xl:col-span-8' : 'xl:col-span-12'}>
+          <div className="min-w-0">
             {selectedConsultation ? (
               <ConsultationWorkspace
                 key={`${selectedConsultation.id}-v${selectedConsultation.version}-${selectedConsultation.status}`}
                 consultation={selectedConsultation}
+                patientSex={
+                  patientHistory?.patient.biologicalSex ?? selectedConsultation.patient.biologicalSex
+                }
+                patientAllergies={(
+                  patientHistory?.highlightedAllergies ??
+                  selectedConsultation.patient.highlightedAllergies ??
+                  []
+                ).map((a) => a.allergenName)}
+                showQueue={showQueue}
+                queueCount={workbench?.summary.waitingCount ?? 0}
+                onToggleQueue={() => setShowQueue((prev) => !prev)}
                 onUpdated={(updated) => {
                   setSelectedConsultation(updated);
                   void loadWorkbench(date);

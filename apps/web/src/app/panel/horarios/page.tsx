@@ -94,46 +94,52 @@ const SLOT_DURATION_PRESETS = [15, 20, 30, 45, 60] as const;
 
 const DOCTOR_PALETTES = [
   {
-    bg: 'bg-[#123D67]/10 hover:bg-[#123D67]/15',
-    border: 'border-l-[#123D67] border-[#123D67]/25',
-    title: 'text-[#123D67]',
-    chip: 'bg-[#123D67] text-white',
+    bg: 'bg-[#EEF4FA] hover:bg-[#E2EDF8]',
+    border: 'border-l-[#163F73] border-[#163F73]/25',
+    title: 'text-[#163F73]',
+    dot: 'bg-[#163F73]',
+    chip: 'bg-[#163F73] text-white',
   },
   {
-    bg: 'bg-[#239E9C]/12 hover:bg-[#239E9C]/20',
-    border: 'border-l-[#239E9C] border-[#239E9C]/30',
-    title: 'text-[#116462]',
-    chip: 'bg-[#239E9C] text-white',
+    bg: 'bg-[#EDF7F8] hover:bg-[#DFF1F3]',
+    border: 'border-l-[#138092] border-[#138092]/30',
+    title: 'text-[#0E5E6C]',
+    dot: 'bg-[#138092]',
+    chip: 'bg-[#138092] text-white',
   },
   {
-    bg: 'bg-amber-50 hover:bg-amber-100/80',
+    bg: 'bg-amber-50/90 hover:bg-amber-100/80',
     border: 'border-l-amber-600 border-amber-300',
     title: 'text-amber-900',
+    dot: 'bg-amber-600',
     chip: 'bg-amber-600 text-white',
   },
   {
-    bg: 'bg-indigo-50 hover:bg-indigo-100/80',
+    bg: 'bg-indigo-50/90 hover:bg-indigo-100/80',
     border: 'border-l-indigo-600 border-indigo-200',
     title: 'text-indigo-900',
+    dot: 'bg-indigo-600',
     chip: 'bg-indigo-600 text-white',
   },
   {
-    bg: 'bg-emerald-50 hover:bg-emerald-100/80',
+    bg: 'bg-emerald-50/90 hover:bg-emerald-100/80',
     border: 'border-l-emerald-600 border-emerald-200',
     title: 'text-emerald-900',
+    dot: 'bg-emerald-600',
     chip: 'bg-emerald-600 text-white',
   },
   {
-    bg: 'bg-rose-50 hover:bg-rose-100/80',
+    bg: 'bg-rose-50/90 hover:bg-rose-100/80',
     border: 'border-l-rose-600 border-rose-200',
     title: 'text-rose-900',
+    dot: 'bg-rose-600',
     chip: 'bg-rose-600 text-white',
   },
 ];
 
 const CALENDAR_START_HOUR = 7;
 const CALENDAR_END_HOUR = 21;
-const HOUR_HEIGHT_PX = 56;
+const HOUR_HEIGHT_PX = 60;
 const HOURS = Array.from(
   { length: CALENDAR_END_HOUR - CALENDAR_START_HOUR },
   (_, idx) => CALENDAR_START_HOUR + idx,
@@ -840,31 +846,84 @@ export default function SchedulesPage(): React.JSX.Element {
             </CardContent>
           </Card>
 
-          <Card className="overflow-hidden">
-            <CardHeader className="border-b bg-muted/30 px-4 py-3">
+          <Card className="overflow-hidden border-[#D6E1E8] shadow-sm">
+            <CardHeader className="border-b border-[#D6E1E8] bg-[#F7FAFC] px-4 py-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <CardTitle className="text-sm font-semibold text-[#123D67]">
+                  <CardTitle className="text-sm font-bold text-[#163F73]">
                     Grilla Horaria Semanal (07:00 – 21:00)
                   </CardTitle>
                   <CardDescription className="text-xs">
-                    Haga clic en cualquier celda vacía para asignar un turno o en un bloque
-                    existente para editarlo o desactivarlo.
+                    Haga clic en una franja vacía para asignar un turno o en un bloque para editarlo.
                   </CardDescription>
                 </div>
-                <div className="flex flex-wrap items-center gap-2 text-[11px]">
-                  <span className="inline-flex items-center gap-1 text-muted-foreground">
-                    <Coffee className="h-3 w-3" /> Franja rayada = descanso
+                <div className="flex flex-wrap items-center gap-3 text-[11px] text-muted-foreground">
+                  <span className="inline-flex items-center gap-1.5">
+                    <span
+                      className="inline-block h-3 w-5 rounded-sm border border-slate-300"
+                      style={{
+                        backgroundImage:
+                          'repeating-linear-gradient(-45deg, rgba(100,116,139,0.22), rgba(100,116,139,0.22) 3px, rgba(255,255,255,0.85) 3px, rgba(255,255,255,0.85) 6px)',
+                      }}
+                    />
+                    Descanso / refrigerio
                   </span>
                 </div>
               </div>
+
+              {/* Leyenda interactiva por médico */}
+              {doctors.length > 0 ? (
+                <div className="mt-2.5 flex flex-wrap items-center gap-1.5 border-t border-[#E7EEF3] pt-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setFilterDoctorId('')}
+                    className={cn(
+                      'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-colors',
+                      !filterDoctorId
+                        ? 'border-[#163F73] bg-[#163F73] text-white'
+                        : 'border-[#D6E1E8] bg-white text-[#536778] hover:bg-slate-50',
+                    )}
+                  >
+                    Todos ({doctors.length})
+                  </button>
+                  {doctors.map((doc) => {
+                    const pal =
+                      DOCTOR_PALETTES[doctorColorIndex.get(doc.id) ?? 0] ?? DOCTOR_PALETTES[0]!;
+                    const selected = filterDoctorId === doc.id;
+                    return (
+                      <button
+                        key={doc.id}
+                        type="button"
+                        onClick={() => setFilterDoctorId(selected ? '' : doc.id)}
+                        className={cn(
+                          'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-colors',
+                          selected
+                            ? 'border-[#163F73] bg-[#163F73] text-white shadow-xs'
+                            : 'border-[#D6E1E8] bg-white text-[#142638] hover:bg-slate-50',
+                        )}
+                      >
+                        <span
+                          className={cn(
+                            'h-2 w-2 rounded-full',
+                            selected ? 'bg-white' : pal.dot,
+                          )}
+                        />
+                        <span className="font-semibold">{doc.shortCode}</span>
+                        <span className={cn('hidden sm:inline', selected ? 'text-white/85' : 'text-muted-foreground')}>
+                          {doc.fullName.split(' ').slice(0, 2).join(' ')}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : null}
             </CardHeader>
 
-            <div className="overflow-x-auto">
-              <div className="min-w-[860px]">
-                {/* Day Headers */}
-                <div className="grid grid-cols-[64px_repeat(7,minmax(0,1fr))] border-b bg-muted/20">
-                  <div className="border-r p-2 text-center text-[11px] font-medium text-muted-foreground">
+            <div className="max-h-[660px] overflow-auto">
+              <div className="min-w-[920px]">
+                {/* Day Headers (Sticky) */}
+                <div className="sticky top-0 z-30 grid grid-cols-[68px_repeat(7,minmax(0,1fr))] border-b border-[#D6E1E8] bg-white/95 backdrop-blur-sm">
+                  <div className="flex items-center justify-center border-r border-[#E7EEF3] p-2 text-[10px] font-bold uppercase tracking-wider text-[#7A8D9C]">
                     Hora
                   </div>
                   {weekDates.map((day) => {
@@ -874,40 +933,55 @@ export default function SchedulesPage(): React.JSX.Element {
                       (s) => s.dayOfWeek === day.value,
                     ).length;
                     const dayExceptions = exceptionsForWeekDay(day.isoDate);
+                    const dayNum = day.isoDate.slice(8, 10);
 
                     return (
                       <div
                         key={day.value}
                         className={cn(
-                          'border-r p-2 text-center last:border-r-0',
-                          isToday && 'bg-[#239E9C]/10',
-                          holiday && 'bg-rose-50/70',
+                          'border-r border-[#E7EEF3] px-2 py-2.5 text-center last:border-r-0',
+                          isToday && 'bg-[#EDF7F8]',
+                          holiday && 'bg-rose-50/80',
                         )}
                       >
-                        <div className="flex items-center justify-center gap-1">
+                        <p
+                          className={cn(
+                            'text-[10.5px] font-bold uppercase tracking-wider',
+                            isToday ? 'text-[#138092]' : 'text-[#7A8D9C]',
+                          )}
+                        >
+                          {day.short}
+                        </p>
+                        <div className="mt-0.5 flex items-center justify-center">
                           <span
                             className={cn(
-                              'text-xs font-semibold',
-                              isToday ? 'text-[#239E9C]' : 'text-foreground',
+                              'inline-flex h-7 w-7 items-center justify-center rounded-full text-sm font-bold tabular-nums',
+                              isToday
+                                ? 'bg-[#138092] text-white shadow-xs'
+                                : 'text-[#142638]',
                             )}
                           >
-                            {day.label}
-                          </span>
-                          <span className="text-[11px] text-muted-foreground">
-                            {formatShortDateEs(day.isoDate)}
+                            {dayNum}
                           </span>
                         </div>
-                        <div className="mt-1 flex flex-wrap items-center justify-center gap-1">
-                          <Badge variant={dayCount > 0 ? 'default' : 'outline'} className="text-[10px]">
+                        <div className="mt-1.5 flex flex-wrap items-center justify-center gap-1">
+                          <span
+                            className={cn(
+                              'rounded-full px-1.5 py-0.5 text-[9.5px] font-semibold',
+                              dayCount > 0
+                                ? 'bg-[#163F73]/10 text-[#163F73]'
+                                : 'bg-slate-100 text-slate-400',
+                            )}
+                          >
                             {dayCount} {dayCount === 1 ? 'turno' : 'turnos'}
-                          </Badge>
+                          </span>
                           {holiday ? (
-                            <Badge variant="warning" className="border-rose-200 bg-rose-50 text-[10px] text-rose-800" title={holiday.name}>
+                            <Badge variant="warning" className="border-rose-200 bg-rose-50 text-[9.5px] text-rose-800" title={holiday.name}>
                               Feriado
                             </Badge>
                           ) : null}
                           {dayExceptions.length > 0 ? (
-                            <Badge variant="warning" className="text-[10px]">
+                            <Badge variant="warning" className="text-[9.5px]">
                               {dayExceptions.length} exc.
                             </Badge>
                           ) : null}
@@ -918,18 +992,16 @@ export default function SchedulesPage(): React.JSX.Element {
                 </div>
 
                 {/* Timeline Body */}
-                <div className="grid grid-cols-[64px_repeat(7,minmax(0,1fr))]">
+                <div className="grid grid-cols-[68px_repeat(7,minmax(0,1fr))] bg-white">
                   {/* Time Axis */}
-                  <div className="border-r bg-muted/10">
+                  <div className="border-r border-[#E7EEF3] bg-[#F7FAFC]/70">
                     {HOURS.map((hour) => (
                       <div
                         key={hour}
                         style={{ height: `${HOUR_HEIGHT_PX}px` }}
-                        className="relative border-b border-border/60 pr-2 text-right text-[11px] font-medium text-muted-foreground"
+                        className="flex items-start justify-end border-b border-[#E7EEF3] pr-2.5 pt-1 text-[11px] font-semibold tabular-nums text-[#536778]"
                       >
-                        <span className="relative -top-2 bg-transparent">
-                          {formatHourLabel(hour)}
-                        </span>
+                        {formatHourLabel(hour)}
                       </div>
                     ))}
                   </div>
@@ -950,12 +1022,12 @@ export default function SchedulesPage(): React.JSX.Element {
                       <div
                         key={day.value}
                         className={cn(
-                          'relative border-r last:border-r-0',
-                          day.isoDate === todayIso && 'bg-[#239E9C]/[0.03]',
+                          'relative border-r border-[#E7EEF3] last:border-r-0',
+                          day.isoDate === todayIso && 'bg-[#EDF7F8]/35',
                           holiday && 'bg-rose-50/40',
                         )}
                       >
-                        {/* Clickable Empty Hour Cells */}
+                        {/* Clickable Empty Hour Cells (with subtle 30-min guide line) */}
                         {HOURS.map((hour) => (
                           <button
                             key={hour}
@@ -967,10 +1039,11 @@ export default function SchedulesPage(): React.JSX.Element {
                               })
                             }
                             style={{ height: `${HOUR_HEIGHT_PX}px` }}
-                            className="group block w-full border-b border-border/50 text-left transition-colors hover:bg-[#239E9C]/10"
+                            className="group relative block w-full border-b border-[#E7EEF3] text-left transition-colors hover:bg-[#138092]/8"
                             title={`Asignar horario el ${day.label} desde ${formatHourLabel(hour)}`}
                           >
-                            <span className="hidden pl-1.5 pt-1 text-[10px] font-medium text-[#239E9C] group-hover:inline-block">
+                            <span className="pointer-events-none absolute inset-x-0 top-1/2 border-t border-dashed border-slate-200/70" />
+                            <span className="relative z-10 hidden pl-1.5 pt-1 text-[10px] font-semibold text-[#138092] group-hover:inline-block">
                               + {formatHourLabel(hour)}
                             </span>
                           </button>
@@ -1064,9 +1137,15 @@ export default function SchedulesPage(): React.JSX.Element {
                                   style={{
                                     top: `${breakTopPct}%`,
                                     height: `${breakHeightPct}%`,
+                                    backgroundImage:
+                                      'repeating-linear-gradient(-45deg, rgba(100,116,139,0.16), rgba(100,116,139,0.16) 4px, rgba(255,255,255,0.65) 4px, rgba(255,255,255,0.65) 8px)',
                                   }}
-                                  className="pointer-events-none absolute inset-x-0 border-y border-dashed border-slate-400/60 bg-slate-200/65"
-                                />
+                                  className="pointer-events-none absolute inset-x-0 flex items-center justify-center border-y border-dashed border-slate-400/70"
+                                >
+                                  <span className="rounded bg-white/85 px-1 text-[8.5px] font-semibold uppercase tracking-wider text-slate-600">
+                                    Descanso
+                                  </span>
+                                </div>
                               ) : null}
 
                               <div className="relative z-10 flex h-full flex-col justify-between overflow-hidden">

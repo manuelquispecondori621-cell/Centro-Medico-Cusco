@@ -4,9 +4,11 @@ import * as React from 'react';
 import {
   CheckCircle2,
   Download,
+  Eye,
   FileUp,
   History,
   Paperclip,
+  Plus,
   Printer,
   ShieldCheck,
   Trash2,
@@ -17,6 +19,14 @@ import { Alert } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
@@ -58,6 +68,24 @@ export function OrderDetailWorkspace({
   const [notice, setNotice] = React.useState<string | null>(null);
 
   const [statusNotes, setStatusNotes] = React.useState('');
+  const [deleteTarget, setDeleteTarget] = React.useState<LinkedDocumentSummary | null>(null);
+  const [deleteReason, setDeleteReason] = React.useState('');
+  const [previewDoc, setPreviewDoc] = React.useState<{
+    title: string;
+    mimeType: string;
+    url: string;
+  } | null>(null);
+  const [structuredRows, setStructuredRows] = React.useState<
+    Array<{ parameter: string; value: string; unit: string; reference: string; abnormal: boolean }>
+  >(() =>
+    (order.studyLines ?? []).slice(0, 6).map((ln) => ({
+      parameter: ln.name,
+      value: '',
+      unit: '',
+      reference: '',
+      abnormal: false,
+    })),
+  );
   const [reportForm, setReportForm] = React.useState({
     reportTitle: `Informe de ${order.requestedStudyName}`,
     reportContent: '',
@@ -66,6 +94,27 @@ export function OrderDetailWorkspace({
     isCriticalAbnormal: false,
     authorizeNow: false,
   });
+
+  async function handlePreviewDocument(doc: LinkedDocumentSummary): Promise<void> {
+    setBusy(true);
+    const res = await clinicalApi.downloadDocument(doc.id);
+    setBusy(false);
+    if (!res.ok || !res.data) {
+      setError(res.error ?? 'No se pudo cargar la vista previa del documento');
+      return;
+    }
+    const url = URL.createObjectURL(res.data);
+    setPreviewDoc({
+      title: doc.originalFilename,
+      mimeType: doc.mimeType,
+      url,
+    });
+  }
+
+  function closePreview(): void {
+    if (previewDoc?.url) URL.revokeObjectURL(previewDoc.url);
+    setPreviewDoc(null);
+  }
 
   async function refreshOrder(): Promise<void> {
     const res = await clinicalApi.getAncillaryOrder(order.id);
@@ -154,19 +203,24 @@ export function OrderDetailWorkspace({
     await refreshOrder();
   }
 
-  async function handleLogicalDeleteDoc(doc: LinkedDocumentSummary): Promise<void> {
-    const reason = window.prompt(
-      `Indique el motivo para eliminar lógicamente "${doc.originalFilename}":`,
-    );
-    if (!reason || reason.trim().length < 3) return;
+  function handleLogicalDeleteDoc(doc: LinkedDocumentSummary): void {
+    setDeleteTarget(doc);
+    setDeleteReason('');
+  }
+
+  async function confirmLogicalDeleteDoc(e: React.FormEvent): Promise<void> {
+    e.preventDefault();
+    if (!deleteTarget || deleteReason.trim().length < 3) return;
     setBusy(true);
     setError(null);
-    const res = await clinicalApi.deleteDocument(doc.id, reason.trim());
+    const res = await clinicalApi.deleteDocument(deleteTarget.id, deleteReason.trim());
     setBusy(false);
     if (!res.ok) {
       setError(res.error ?? 'No se pudo eliminar lógicamente el documento');
       return;
     }
+    setDeleteTarget(null);
+    setDeleteReason('');
     setNotice('Documento marcado como eliminado lógicamente (auditado).');
     await refreshOrder();
   }
@@ -176,11 +230,21 @@ export function OrderDetailWorkspace({
     setBusy(true);
     setError(null);
     setNotice(null);
+    const filledRows = structuredRows.filter((r) => r.parameter.trim() && r.value.trim());
+    const autoReport =
+      reportForm.reportContent.trim() ||
+      filledRows
+        .map(
+          (r) =>
+            `${r.parameter}: ${r.value}${r.unit ? ` ${r.unit}` : ''}${r.reference ? ` (Ref: ${r.reference})` : ''}${r.abnormal ? ' [ANORMAL]' : ''}`,
+        )
+        .join('\n');
     const res = await clinicalApi.createAncillaryResult(order.id, {
       reportTitle: reportForm.reportTitle.trim(),
-      reportContent: reportForm.reportContent.trim(),
+      reportContent: autoReport,
       ...(reportForm.summaryText.trim() ? { summaryText: reportForm.summaryText.trim() } : {}),
       ...(reportForm.observations.trim() ? { observations: reportForm.observations.trim() } : {}),
+      ...(filledRows.length > 0 ? { structuredValues: { parameters: filledRows } } : {}),
       isCriticalAbnormal: reportForm.isCriticalAbnormal,
       authorizeNow: canValidate && reportForm.authorizeNow,
       documentIds: order.attachments.map((a) => a.id),
@@ -421,6 +485,15 @@ export function OrderDetailWorkspace({
                       size="sm"
                       variant="outline"
                       className="h-7 text-xs"
+                      onClick={() => void handlePreviewDocument(doc)}
+                    >
+                      <Eye className="h-3 w-3" />
+                      Ver
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="h-7 text-xs"
                       onClick={() => void onOpenDocument(doc.id)}
                     >
                       <Download className="h-3 w-3" />
@@ -559,11 +632,110 @@ export function OrderDetailWorkspace({
                 />
               </div>
               <div>
+                <div className="mb-1 flex items-center justify-between">
+                  <Label className="text-xs">Valores estructurados (parámetros de laboratorio)</Label>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="h-6 px-2 text-[11px]"
+                    onClick={() =>
+                      setStructuredRows((prev) => [
+                        ...prev,
+                        { parameter: '', value: '', unit: '', reference: '', abnormal: false },
+                      ])
+                    }
+                  >
+                    <Plus className="h-3 w-3" />
+                    Agregar parámetro
+                  </Button>
+                </div>
+                {structuredRows.length > 0 ? (
+                  <div className="space-y-1.5 rounded-md border border-border/70 bg-muted/20 p-2">
+                    {structuredRows.map((row, idx) => (
+                      <div key={idx} className="grid grid-cols-12 items-center gap-1.5">
+                        <Input
+                          className="col-span-4 h-7 text-xs"
+                          placeholder="Parámetro (ej. Hemoglobina)"
+                          value={row.parameter}
+                          onChange={(e) =>
+                            setStructuredRows((prev) =>
+                              prev.map((r, i) =>
+                                i === idx ? { ...r, parameter: e.target.value } : r,
+                              ),
+                            )
+                          }
+                        />
+                        <Input
+                          className="col-span-2 h-7 text-xs"
+                          placeholder="Valor"
+                          value={row.value}
+                          onChange={(e) =>
+                            setStructuredRows((prev) =>
+                              prev.map((r, i) => (i === idx ? { ...r, value: e.target.value } : r)),
+                            )
+                          }
+                        />
+                        <Input
+                          className="col-span-2 h-7 text-xs"
+                          placeholder="Unidad"
+                          value={row.unit}
+                          onChange={(e) =>
+                            setStructuredRows((prev) =>
+                              prev.map((r, i) => (i === idx ? { ...r, unit: e.target.value } : r)),
+                            )
+                          }
+                        />
+                        <Input
+                          className="col-span-2 h-7 text-xs"
+                          placeholder="Rango ref."
+                          value={row.reference}
+                          onChange={(e) =>
+                            setStructuredRows((prev) =>
+                              prev.map((r, i) =>
+                                i === idx ? { ...r, reference: e.target.value } : r,
+                              ),
+                            )
+                          }
+                        />
+                        <label className="col-span-1 flex items-center justify-center gap-1 text-[10px]">
+                          <input
+                            type="checkbox"
+                            title="Fuera de rango"
+                            checked={row.abnormal}
+                            onChange={(e) =>
+                              setStructuredRows((prev) =>
+                                prev.map((r, i) =>
+                                  i === idx ? { ...r, abnormal: e.target.checked } : r,
+                                ),
+                              )
+                            }
+                          />
+                          Alt
+                        </label>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          className="col-span-1 h-7 px-1 text-destructive"
+                          onClick={() =>
+                            setStructuredRows((prev) => prev.filter((_, i) => i !== idx))
+                          }
+                        >
+                          <Trash2 className="h-3 w-3" />
+                        </Button>
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
+              </div>
+
+              <div>
                 <Label className="text-xs">Informe / Hallazgos *</Label>
                 <Textarea
                   rows={3}
-                  required
-                  placeholder="Describa los hallazgos o resultados obtenidos..."
+                  required={structuredRows.every((r) => !r.value.trim())}
+                  placeholder="Describa los hallazgos o resultados obtenidos (o complete la tabla superior)..."
                   value={reportForm.reportContent}
                   onChange={(e) => setReportForm((s) => ({ ...s, reportContent: e.target.value }))}
                 />
@@ -667,49 +839,175 @@ export function OrderDetailWorkspace({
             : null
         }
       >
-        <div className="rounded-lg border border-border bg-[#F5F7F8] p-3 text-xs">
-          <p className="font-semibold text-[#123D67]">
-            Paciente: {order.patient.fullName} (HC: {order.patient.medicalRecordNumber})
-          </p>
-          <p className="mt-1 text-muted-foreground">
-            Estudio solicitado: <strong>{order.requestedStudyName}</strong> · Prioridad:{' '}
-            {order.priority} · Estado: {order.trayStatus}
-          </p>
-          {order.clinicalIndication ? (
-            <p className="mt-1 text-muted-foreground">
-              Indicación clínica: {order.clinicalIndication}
+        <div className="print-avoid-break grid gap-3 rounded-lg border border-[#D6E1E8] bg-[#F7FAFC] p-3.5 text-xs sm:grid-cols-3">
+          <div className="sm:col-span-2">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-[#7A8D9C]">
+              Paciente
             </p>
-          ) : null}
+            <p className="mt-0.5 text-sm font-bold text-[#142638]">{order.patient.fullName}</p>
+            <p className="mt-0.5 text-[#536778]">
+              Historia Clínica:{' '}
+              <strong className="font-semibold text-[#163F73]">
+                {order.patient.medicalRecordNumber}
+              </strong>
+            </p>
+            <p className="mt-2 text-[#142638]">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-[#7A8D9C]">
+                Estudio solicitado:{' '}
+              </span>
+              <strong className="font-bold text-[#163F73]">{order.requestedStudyName}</strong>
+            </p>
+            {order.clinicalIndication ? (
+              <p className="mt-1 text-[#536778]">
+                <strong className="font-semibold text-[#142638]">Indicación clínica:</strong>{' '}
+                {order.clinicalIndication}
+              </p>
+            ) : null}
+          </div>
+          <div className="space-y-1.5 border-t border-[#D6E1E8] pt-2 sm:border-l sm:border-t-0 sm:pl-3 sm:pt-0">
+            <div>
+              <p className="text-[10px] font-bold uppercase tracking-wider text-[#7A8D9C]">
+                Área / Tipo
+              </p>
+              <p className="font-semibold text-[#138092]">{order.ancillaryTypeLabel}</p>
+            </div>
+            <div>
+              <p className="text-[10px] font-bold uppercase tracking-wider text-[#7A8D9C]">
+                Prioridad
+              </p>
+              <p className="font-semibold text-[#142638]">{order.priority}</p>
+            </div>
+            <div>
+              <p className="text-[10px] font-bold uppercase tracking-wider text-[#7A8D9C]">
+                Estado
+              </p>
+              <p className="font-semibold text-[#142638]">{order.trayStatus}</p>
+            </div>
+          </div>
         </div>
+
         {order.results.length > 0 ? (
-          <div className="space-y-2">
-            <p className="text-xs font-bold uppercase tracking-wider text-[#123D67]">
-              Informes y Resultados Registrados
-            </p>
+          <div className="space-y-2.5">
+            <div className="flex items-center gap-2 border-b border-[#D6E1E8] pb-1.5">
+              <span className="h-3.5 w-1 rounded-full bg-[#138092]" />
+              <p className="text-xs font-bold uppercase tracking-wider text-[#163F73]">
+                Informes y Resultados Clínicos
+              </p>
+            </div>
             {order.results.map((r) => (
               <div
                 key={r.id}
-                className="rounded-lg border border-border border-l-4 border-l-[#239E9C] p-3 text-xs"
+                className="print-avoid-break rounded-lg border border-[#D6E1E8] border-l-[3.5px] border-l-[#138092] bg-white p-3.5 text-xs"
               >
-                <p className="font-semibold text-[#172B3A]">
-                  {r.reportTitle} ({r.status})
-                </p>
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E7EEF3] pb-2">
+                  <p className="text-[13px] font-bold text-[#142638]">{r.reportTitle}</p>
+                  <span className="rounded border border-[#B8DFE4] bg-[#EDF7F8] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#163F73]">
+                    {r.status}
+                  </span>
+                </div>
                 {r.summaryText ? (
-                  <p className="mt-1 text-muted-foreground">Resumen: {r.summaryText}</p>
+                  <p className="mt-2 rounded bg-[#F7FAFC] px-2.5 py-1.5 text-[#142638]">
+                    <strong className="text-[#163F73]">Resumen:</strong> {r.summaryText}
+                  </p>
                 ) : null}
-                <p className="mt-1 whitespace-pre-wrap">{r.reportContent}</p>
+                <p className="mt-2 whitespace-pre-wrap leading-relaxed text-[#142638]">
+                  {r.reportContent}
+                </p>
                 {r.observations ? (
-                  <p className="mt-1 italic text-[#245B85]">Observaciones: {r.observations}</p>
+                  <p className="mt-2 border-t border-[#E7EEF3] pt-2 italic text-[#245B85]">
+                    <strong className="not-italic font-semibold">Observaciones:</strong>{' '}
+                    {r.observations}
+                  </p>
                 ) : null}
               </div>
             ))}
           </div>
         ) : (
-          <p className="text-xs italic text-muted-foreground">
-            Orden pendiente de informe de resultados.
-          </p>
+          <div className="rounded-lg border border-dashed border-[#D6E1E8] bg-[#F7FAFC] p-4 text-center text-xs text-[#536778]">
+            Orden emitida para realización de estudio auxiliar. Pendiente de informe de resultados.
+          </div>
         )}
       </PrintableDocumentModal>
+
+      {/* Visor inline de PDF / Imagen */}
+      <Dialog open={Boolean(previewDoc)} onOpenChange={(open) => (!open ? closePreview() : null)}>
+        <DialogContent className="max-w-4xl">
+          <DialogHeader>
+            <DialogTitle>{previewDoc?.title ?? 'Vista previa de documento'}</DialogTitle>
+            <DialogDescription>
+              Archivo privado almacenado en MinIO con verificación de integridad SHA-256.
+            </DialogDescription>
+          </DialogHeader>
+          {previewDoc ? (
+            previewDoc.mimeType.startsWith('image/') ? (
+              <div className="flex max-h-[70vh] justify-center overflow-auto rounded-md border bg-muted/30 p-2">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={previewDoc.url}
+                  alt={previewDoc.title}
+                  className="max-h-[65vh] object-contain"
+                />
+              </div>
+            ) : (
+              <iframe
+                src={previewDoc.url}
+                title={previewDoc.title}
+                className="h-[70vh] w-full rounded-md border"
+              />
+            )
+          ) : null}
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={closePreview}>
+              Cerrar
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Diálogo de borrado lógico auditado (reemplaza window.prompt) */}
+      <Dialog
+        open={Boolean(deleteTarget)}
+        onOpenChange={(open) => (!open ? setDeleteTarget(null) : null)}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Eliminar documento lógicamente</DialogTitle>
+            <DialogDescription>
+              El archivo &quot;{deleteTarget?.originalFilename}&quot; quedará marcado como revocado
+              conservando el registro de auditoría.
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={(e) => void confirmLogicalDeleteDoc(e)} className="space-y-3">
+            <div className="space-y-1">
+              <Label className="text-xs">Motivo de eliminación (mín. 3 caracteres) *</Label>
+              <Input
+                required
+                minLength={3}
+                placeholder="Ej. Archivo subido por error / reemplazado por informe corregido"
+                value={deleteReason}
+                onChange={(e) => setDeleteReason(e.target.value)}
+              />
+            </div>
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setDeleteTarget(null)}
+                disabled={busy}
+              >
+                Cancelar
+              </Button>
+              <Button
+                type="submit"
+                variant="destructive"
+                disabled={busy || deleteReason.trim().length < 3}
+              >
+                Confirmar eliminación
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

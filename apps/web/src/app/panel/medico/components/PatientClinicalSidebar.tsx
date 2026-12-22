@@ -386,20 +386,32 @@ export function PatientClinicalSidebar({
             history.authorizedAncillaryResults.map((res) => (
               <div
                 key={res.id}
-                className="space-y-1.5 rounded-md border border-border bg-muted/20 p-2.5"
+                className={`space-y-1.5 rounded-md border p-2.5 ${
+                  res.isCriticalAbnormal
+                    ? 'border-destructive/60 bg-destructive/5'
+                    : 'border-border bg-muted/20'
+                }`}
               >
                 <div className="flex flex-wrap items-center justify-between gap-1">
                   <strong className="text-foreground">
                     {res.reportTitle ?? res.ancillaryOrder.requestedStudyName ?? res.resultCode}
                   </strong>
-                  <Badge variant="outline" className="text-[10px]">
-                    {res.ancillaryOrder.ancillaryTypeLabel}
-                  </Badge>
+                  <div className="flex items-center gap-1">
+                    {res.isCriticalAbnormal ? (
+                      <Badge
+                        variant="outline"
+                        className="border-rose-300 bg-rose-100 text-[10px] text-rose-800"
+                      >
+                        CRÍTICO
+                      </Badge>
+                    ) : null}
+                    <Badge variant="outline" className="text-[10px]">
+                      {res.ancillaryOrder.ancillaryTypeLabel}
+                    </Badge>
+                  </div>
                 </div>
                 {res.reportContent ? (
-                  <p className="line-clamp-3 whitespace-pre-wrap text-foreground">
-                    {res.reportContent}
-                  </p>
+                  <p className="whitespace-pre-wrap text-foreground">{res.reportContent}</p>
                 ) : null}
                 {res.observations ? (
                   <p className="text-[11px] text-muted-foreground">Obs: {res.observations}</p>

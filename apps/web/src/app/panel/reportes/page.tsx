@@ -246,49 +246,70 @@ export default function FinancialReportsPage(): React.JSX.Element {
         documentCode={`${dateFrom} / ${dateTo}`}
         issuedAtLabel={`Generado: ${today}`}
       >
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-          <div className="rounded-lg border border-border p-3">
-            <p className="text-[11px] text-muted-foreground">Ingresos Netos</p>
-            <p className="font-mono text-base font-bold text-[#123D67]">
+        <div className="print-avoid-break grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <div className="rounded-lg border border-[#D6E1E8] border-t-[3px] border-t-[#163F73] bg-[#F7FAFC] p-3">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-[#7A8D9C]">
+              Ingresos Netos
+            </p>
+            <p className="mt-1 font-mono text-base font-bold text-[#163F73] tabular-nums">
               S/ {dailyQuery.data?.summary.netIncomePen ?? '0.00'}
             </p>
           </div>
-          <div className="rounded-lg border border-border p-3">
-            <p className="text-[11px] text-muted-foreground">Devoluciones</p>
-            <p className="font-mono text-base font-bold">
+          <div className="rounded-lg border border-[#D6E1E8] border-t-[3px] border-t-[#536778] bg-[#F7FAFC] p-3">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-[#7A8D9C]">
+              Devoluciones
+            </p>
+            <p className="mt-1 font-mono text-base font-bold text-[#142638] tabular-nums">
               S/ {dailyQuery.data?.summary.refundedPen ?? '0.00'}
             </p>
           </div>
-          <div className="rounded-lg border border-border p-3">
-            <p className="text-[11px] text-muted-foreground">Pagos Pendientes</p>
-            <p className="font-mono text-base font-bold">
+          <div className="rounded-lg border border-[#D6E1E8] border-t-[3px] border-t-[#E7AE39] bg-[#F7FAFC] p-3">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-[#7A8D9C]">
+              Pagos Pendientes
+            </p>
+            <p className="mt-1 font-mono text-base font-bold text-[#142638] tabular-nums">
               S/ {pendingQuery.data?.summary.totalPendingPen ?? '0.00'}
             </p>
           </div>
-          <div className="rounded-lg border border-border p-3">
-            <p className="text-[11px] text-muted-foreground">Honorarios por Liquidar</p>
-            <p className="font-mono text-base font-bold text-[#239E9C]">
+          <div className="rounded-lg border border-[#D6E1E8] border-t-[3px] border-t-[#138092] bg-[#F7FAFC] p-3">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-[#7A8D9C]">
+              Honorarios por Liquidar
+            </p>
+            <p className="mt-1 font-mono text-base font-bold text-[#138092] tabular-nums">
               S/ {unsettledQuery.data?.summary.totalUnsettledFeesPen ?? '0.00'}
             </p>
           </div>
         </div>
-        <div className="overflow-x-auto rounded-lg border border-border">
-          <table className="w-full text-left text-xs">
-            <thead className="bg-[#F5F7F8] text-[#123D67]">
-              <tr>
-                <th className="p-2.5 font-semibold">Método de pago</th>
-                <th className="p-2.5 text-right font-semibold">Recaudación Neta (PEN)</th>
-              </tr>
-            </thead>
-            <tbody>
-              {(methodQuery.data?.items ?? []).map((m) => (
-                <tr key={m.paymentMethodCode} className="border-t border-border">
-                  <td className="p-2.5">{m.paymentMethodName}</td>
-                  <td className="p-2.5 text-right font-mono font-semibold">S/ {m.netIncomePen}</td>
+
+        <div className="print-avoid-break space-y-2">
+          <div className="flex items-center gap-2 border-b border-[#D6E1E8] pb-1.5">
+            <span className="h-3.5 w-1 rounded-full bg-[#138092]" />
+            <p className="text-xs font-bold uppercase tracking-wider text-[#163F73]">
+              Detalle de Recaudación por Método de Pago
+            </p>
+          </div>
+          <div className="overflow-hidden rounded-lg border border-[#D6E1E8]">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-[#163F73] text-[10.5px] uppercase tracking-wider text-white">
+                <tr>
+                  <th className="px-3.5 py-2.5 font-bold">Método de pago</th>
+                  <th className="px-3.5 py-2.5 text-right font-bold">Recaudación Neta (PEN)</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {(methodQuery.data?.items ?? []).map((m) => (
+                  <tr key={m.paymentMethodCode} className="border-t border-[#E7EEF3]">
+                    <td className="px-3.5 py-2.5 font-medium text-[#142638]">
+                      {m.paymentMethodName}
+                    </td>
+                    <td className="px-3.5 py-2.5 text-right font-mono font-semibold text-[#163F73] tabular-nums">
+                      S/ {m.netIncomePen}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       </PrintableDocumentModal>
     </div>

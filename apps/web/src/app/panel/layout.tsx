@@ -191,6 +191,15 @@ export default function PanelLayout({
                     >
                       Ir a Recepción
                     </Button>
+                  ) : user.permissions.includes('ancillary_results.write') ||
+                    user.permissions.includes('ancillary_orders.read') ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => router.push('/panel/laboratorio')}
+                    >
+                      Ir a Laboratorio / Auxiliares
+                    </Button>
                   ) : null}
                 </div>
               </CardContent>

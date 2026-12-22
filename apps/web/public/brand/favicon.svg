@@ -1,11 +1,66 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Favicon Centro Médico Cusco">
-  <rect width="64" height="64" rx="14" fill="#0C2947" />
-  <path d="M 12 16 C 7 24, 7 37, 12 46 C 16 54, 24 58, 32 60 C 40 58, 48 54, 52 46 C 57 37, 57 24, 52 16" fill="none" stroke="#66C6C2" stroke-width="4.2" stroke-linecap="round" />
-  <path d="M 25 11 H 39 V 23 H 50 V 37 H 39 V 49 H 25 V 37 H 14 V 23 H 25 Z" fill="#123D67" stroke="#239E9C" stroke-width="1.5" />
-  <circle cx="32" cy="23" r="6.5" fill="#D9B96C" />
-  <path d="M 15 40 L 24 27 L 28 32 L 32 23 L 36 32 L 40 27 L 49 40 Z" fill="#239E9C" />
-  <rect x="18" y="41" width="28" height="2.2" fill="#D9B96C" />
-  <path d="M 19 45 H 45 L 41 52 H 23 Z" fill="#245B85" />
-  <line x1="32" y1="19" x2="32" y2="50" stroke="#FFFFFF" stroke-width="2.4" stroke-linecap="round" />
-  <path d="M 29 45 C 26 42, 37 40, 36 36 C 35 32, 27 31, 28 27 C 29 24, 36 23, 35 20" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" />
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="76 54 442 396" role="img" aria-label="Logotipo Centro Médico Cusco">
+  <defs>
+    <clipPath id="cmc-inca-clip">
+      <circle cx="300" cy="240" r="176" />
+    </clipPath>
+  </defs>
+  <g id="cruz-medica" fill="#163F73">
+    <rect x="176" y="72" width="96" height="200" rx="22" />
+    <rect x="92" y="148" width="208" height="96" rx="22" />
+  </g>
+  <g id="sol-andino" fill="#E7AE39">
+    <circle cx="362" cy="138" r="38" />
+    <ellipse cx="362" cy="81" rx="4" ry="13" transform="rotate(-75 362 138)" />
+    <ellipse cx="362" cy="81" rx="4" ry="13" transform="rotate(-55 362 138)" />
+    <ellipse cx="362" cy="81" rx="4" ry="13" transform="rotate(-35 362 138)" />
+    <ellipse cx="362" cy="81" rx="4" ry="13" transform="rotate(-15 362 138)" />
+    <ellipse cx="362" cy="81" rx="4" ry="13" transform="rotate(5 362 138)" />
+    <ellipse cx="362" cy="81" rx="4" ry="13" transform="rotate(25 362 138)" />
+    <ellipse cx="362" cy="81" rx="4" ry="13" transform="rotate(45 362 138)" />
+    <ellipse cx="362" cy="81" rx="4" ry="13" transform="rotate(65 362 138)" />
+    <ellipse cx="362" cy="81" rx="4" ry="13" transform="rotate(85 362 138)" />
+    <ellipse cx="362" cy="81" rx="4" ry="13" transform="rotate(105 362 138)" />
+    <ellipse cx="362" cy="81" rx="4" ry="13" transform="rotate(125 362 138)" />
+  </g>
+  <g id="montanas-andinas">
+    <path d="M 176 312 L 176 254 L 246 168 L 274 192 L 334 114 L 392 192 L 424 162 L 486 244 L 486 312 Z" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="18" stroke-linejoin="round" />
+    <path d="M 180 314 L 180 256 L 248 172 L 274 196 L 334 118 L 392 196 L 424 166 L 482 244 L 482 314 Z" fill="#138092" stroke="#138092" stroke-width="6" stroke-linejoin="round" />
+    <path d="M 205 246 L 248 192 L 272 214 L 334 142 L 352 178 L 330 164 L 284 218 L 254 206 L 222 242 Z" fill="#FFFFFF" />
+    <path d="M 402 204 L 424 182 L 456 220 L 424 202 L 414 222 Z" fill="#FFFFFF" />
+  </g>
+  <g id="muro-inca" clip-path="url(#cmc-inca-clip)">
+    <rect x="120" y="310" width="360" height="120" fill="#FFFFFF" />
+    <g fill="#C59B6D">
+      <rect x="135" y="315" width="76" height="30" rx="5" />
+      <rect x="217" y="313" width="60" height="32" rx="5" />
+      <rect x="283" y="315" width="54" height="30" rx="5" />
+      <rect x="343" y="313" width="68" height="32" rx="5" />
+      <rect x="417" y="315" width="60" height="30" rx="5" />
+      <rect x="155" y="351" width="52" height="32" rx="5" />
+      <rect x="213" y="351" width="74" height="32" rx="5" />
+      <rect x="293" y="351" width="64" height="32" rx="5" />
+      <rect x="363" y="351" width="76" height="32" rx="5" />
+      <rect x="445" y="351" width="40" height="32" rx="5" />
+      <rect x="195" y="389" width="70" height="32" rx="5" />
+      <rect x="271" y="389" width="62" height="32" rx="5" />
+      <rect x="339" y="389" width="72" height="32" rx="5" />
+    </g>
+  </g>
+  <path id="arco-envolvente" d="M 116 258 A 186 186 0 0 0 468 158" fill="none" stroke="#138092" stroke-width="20" stroke-linecap="round" />
+  <g id="vara-asclepio">
+    <g stroke="#138092" stroke-width="11" stroke-linecap="round" stroke-linejoin="round" fill="#138092">
+      <circle cx="305" cy="212" r="11" />
+      <line x1="305" y1="222" x2="305" y2="412" />
+      <path d="M 305 402 C 326 392, 328 370, 305 360 C 280 350, 278 326, 305 316 C 334 304, 336 276, 305 264 C 272 252, 274 228, 305 232 C 322 234, 334 234, 344 242" fill="none" />
+      <ellipse cx="342" cy="242" rx="11" ry="6.5" transform="rotate(14 342 242)" />
+    </g>
+    <g stroke="#FFFFFF" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" fill="#FFFFFF">
+      <circle cx="305" cy="212" r="9.5" stroke="none" />
+      <polygon points="301,220 309,220 307,406 305,418 303,406" stroke="none" />
+      <path d="M 305 402 C 326 392, 328 370, 305 360 C 280 350, 278 326, 305 316 C 334 304, 336 276, 305 264 C 272 252, 274 228, 305 232 C 322 234, 334 234, 344 242" fill="none" />
+      <ellipse cx="342" cy="242" rx="10" ry="5.5" transform="rotate(14 342 242)" stroke="none" />
+    </g>
+    <circle cx="344" cy="240.5" r="1.7" fill="#138092" />
+    <path d="M 351 245 L 360 248 M 360 248 L 365 245 M 360 248 L 364 252" stroke="#FFFFFF" stroke-width="1.6" stroke-linecap="round" fill="none" />
+  </g>
 </svg>

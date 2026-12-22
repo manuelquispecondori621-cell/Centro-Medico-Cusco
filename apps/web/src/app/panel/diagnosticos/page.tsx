@@ -43,7 +43,7 @@ export default function DiagnosesCatalogPage(): React.JSX.Element {
     },
   });
   const perms = meQuery.data?.permissions ?? [];
-  const canImportCie10 = perms.includes('consultations.write') || perms.includes('doctors.manage');
+  const canImportCie10 = perms.includes('users.manage');
 
   const cie10Query = useQuery({
     queryKey: ['catalog', 'cie10', debouncedSearch],
@@ -131,17 +131,17 @@ export default function DiagnosesCatalogPage(): React.JSX.Element {
       <PageHeader
         eyebrow="Catálogo Clínico Oficial"
         title="Diagnósticos (CIE-10)"
-        description="Búsqueda por código o descripción e importación masiva desde Excel (.xlsx) o CSV. Nunca se inventan diagnósticos automáticos."
+        description="Catálogo CIE-10 completo en español precargado y listo para consulta médica. Busque por código (ej. I10, J02.9) o descripción clínica."
         actions={
           canImportCie10 ? (
             <>
-              <Button variant="outline" size="sm" onClick={() => void handleDownloadTemplate()}>
+              <Button variant="ghost" size="sm" onClick={() => void handleDownloadTemplate()}>
                 <Download className="h-4 w-4" />
-                Plantilla Excel
+                Plantilla
               </Button>
-              <Button size="sm" onClick={() => setImportOpen(true)}>
+              <Button variant="outline" size="sm" onClick={() => setImportOpen(true)}>
                 <Upload className="h-4 w-4" />
-                Importar CIE-10
+                Agregar / Actualizar Excel
               </Button>
             </>
           ) : undefined
@@ -168,8 +168,8 @@ export default function DiagnosesCatalogPage(): React.JSX.Element {
         data={cie10Query.data ?? []}
         loading={cie10Query.isLoading}
         hideSearch
-        emptyTitle="Catálogo CIE-10 vacío o sin coincidencias"
-        emptyDescription="Descargue la plantilla Excel e importe el catálogo oficial CIE-10."
+        emptyTitle="Sin coincidencias en el catálogo CIE-10"
+        emptyDescription="Intente con otro código (ej. I10, E11, J06) o palabra clave clínica."
       />
 
       <Dialog open={importOpen} onOpenChange={setImportOpen}>

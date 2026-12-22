@@ -300,8 +300,23 @@ export class AncillaryService {
       ...(query.trayStatus ? { status: { in: dbStatusesForTrayFilter(query.trayStatus) } } : {}),
       ...(query.ancillaryType
         ? query.ancillaryType.trim().toUpperCase() === 'IMAGENES'
-          ? { ancillaryType: { in: ['ECOGRAFIA', 'RADIOGRAFIA', 'OTROS'] } }
-          : { ancillaryType: parseAncillaryStudyType(query.ancillaryType) }
+          ? {
+              ancillaryType: {
+                in: [
+                  'ECOGRAFIA',
+                  'RADIOGRAFIA',
+                  'TOMOGRAFIA',
+                  'RESONANCIA',
+                  'CARDIOLOGIA',
+                  'ENDOSCOPIA',
+                  'PROCEDIMIENTOS',
+                  'OTROS',
+                ],
+              },
+            }
+          : query.ancillaryType.trim().toUpperCase() === 'LABORATORIO_ALL'
+            ? { ancillaryType: { in: ['LABORATORIO', 'ANATOMIA_PATOLOGICA'] } }
+            : { ancillaryType: parseAncillaryStudyType(query.ancillaryType) }
         : {}),
       ...(query.priority ? { priority: query.priority } : {}),
       ...(query.patientId ? { patientId: query.patientId } : {}),
@@ -603,10 +618,13 @@ export class AncillaryService {
 
     const order = await this.prisma.ancillaryOrder.findFirst({
       where: { id: orderId, deletedAt: null },
-      select: { id: true, orderNumber: true, patientId: true, consultationId: true },
+      select: { id: true, orderNumber: true, patientId: true, consultationId: true, status: true },
     });
     if (!order) {
       throw new NotFoundException('Orden auxiliar no encontrada');
+    }
+    if (order.status === AncillaryOrderStatus.CANCELLED) {
+      throw new ConflictException('No se pueden adjuntar archivos a una orden cancelada');
     }
 
     const uploadedDocs = [];
@@ -851,6 +869,7 @@ export class AncillaryService {
       select: {
         id: true,
         resultCode: true,
+        status: true,
         patientId: true,
         ancillaryOrderId: true,
         consultationId: true,
@@ -858,6 +877,14 @@ export class AncillaryService {
     });
     if (!result) {
       throw new NotFoundException('Resultado auxiliar no encontrado');
+    }
+    if (
+      result.status === AncillaryResultStatus.FINAL_VALIDATED ||
+      result.status === AncillaryResultStatus.CANCELLED
+    ) {
+      throw new ConflictException(
+        'No se pueden adjuntar archivos a un resultado ya autorizado o cancelado',
+      );
     }
 
     const uploadedDocs = [];
@@ -1021,6 +1048,7 @@ export class AncillaryService {
       reportContent: r.reportContent,
       summaryText: r.summaryText,
       observations: r.observations,
+      structuredValues: r.structuredValues,
       isCriticalAbnormal: r.isCriticalAbnormal,
       performedAt: r.performedAt?.toISOString() ?? null,
       authorizedAt: (r.authorizedAt ?? r.validatedAt ?? r.createdAt).toISOString(),

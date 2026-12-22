@@ -4,6 +4,8 @@
  * sus productos se importan/actualizan sin romper los existentes.
  */
 
+import { PERU_PNUME_MEDICATIONS } from './medications-peru-pnume';
+
 export interface MedicationSeed {
   code: string;
   genericName: string;
@@ -79,4 +81,5 @@ export const BASE_MEDICATIONS: MedicationSeed[] = [
   { code: 'MED-ACE-250-TAB', genericName: 'Acetazolamida', commercialName: 'Diamox', presentation: 'Caja x 10 tabletas', concentration: '250 mg', pharmaceuticalForm: 'Tableta', administrationRoute: 'Oral', therapeuticClass: 'Inhibidor anhidrasa carbónica (Mal de altura)' },
   { code: 'MED-FER-300-TAB', genericName: 'Sulfato ferroso', presentation: 'Caja x 100 tabletas', concentration: '300 mg (60 mg hierro elemental)', pharmaceuticalForm: 'Tableta', administrationRoute: 'Oral', therapeuticClass: 'Antianémico / Suplemento hierro', requiresPrescription: false },
   { code: 'MED-ACF-5-TAB', genericName: 'Ácido fólico', presentation: 'Caja x 30 tabletas', concentration: '5 mg', pharmaceuticalForm: 'Tableta', administrationRoute: 'Oral', therapeuticClass: 'Vitamina / Antianémico', requiresPrescription: false },
+  ...PERU_PNUME_MEDICATIONS,
 ];

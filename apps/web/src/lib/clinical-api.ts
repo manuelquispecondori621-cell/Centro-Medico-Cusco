@@ -665,7 +665,47 @@ export interface ConsultationDetailRecord {
     priority: string;
     status: string;
     trayStatus: 'PENDIENTE' | 'EN_PROCESO' | 'COMPLETADA' | 'CANCELADA';
+    clinicalIndication?: string | null;
+    observations?: string | null;
     orderedAt: string;
+    studyLines?: Array<{
+      id: string;
+      code: string | null;
+      name: string;
+      section: string | null;
+      specimen: string | null;
+    }>;
+    attachments?: Array<{
+      id: string;
+      documentCode: string;
+      title: string;
+      originalFilename: string;
+      mimeType: string;
+      sizeBytes: number;
+      downloadPath: string;
+    }>;
+    results?: Array<{
+      id: string;
+      resultCode: string;
+      status: string;
+      reportTitle: string | null;
+      reportContent: string | null;
+      summaryText: string | null;
+      observations: string | null;
+      structuredValues?: unknown;
+      isCriticalAbnormal: boolean;
+      performedAt: string | null;
+      authorizedAt: string | null;
+      attachments: Array<{
+        id: string;
+        documentCode: string;
+        title: string;
+        originalFilename: string;
+        mimeType: string;
+        sizeBytes: number;
+        downloadPath: string;
+      }>;
+    }>;
   }>;
 }
 

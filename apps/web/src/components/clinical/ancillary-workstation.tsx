@@ -35,8 +35,9 @@ export function AncillaryWorkstation({ domain }: Props): React.JSX.Element {
   const isLab = domain === 'LABORATORIO';
 
   const [trayStatus, setTrayStatus] = React.useState<string>('');
-  const [subType, setSubType] = React.useState<string>(isLab ? 'LABORATORIO' : 'IMAGENES');
+  const [subType, setSubType] = React.useState<string>(isLab ? 'LABORATORIO_ALL' : 'IMAGENES');
   const [selectedOrder, setSelectedOrder] = React.useState<AncillaryOrderRecord | null>(null);
+  const detailRef = React.useRef<HTMLDivElement | null>(null);
   const [newOrderOpen, setNewOrderOpen] = React.useState(false);
 
   const [patient, setPatient] = React.useState<PatientRecord | null>(null);
@@ -84,6 +85,9 @@ export function AncillaryWorkstation({ domain }: Props): React.JSX.Element {
     const res = await clinicalApi.getAncillaryOrder(id);
     if (res.ok && res.data) {
       setSelectedOrder(res.data);
+      requestAnimationFrame(() => {
+        detailRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
     }
   }
 
@@ -271,18 +275,33 @@ export function AncillaryWorkstation({ domain }: Props): React.JSX.Element {
               <option value="EN_PROCESO">En proceso</option>
               <option value="COMPLETADA">Completadas</option>
             </Select>
-            {!isLab ? (
+            {isLab ? (
               <Select
                 value={subType}
                 onChange={(e) => setSubType(e.target.value)}
-                className="h-9 w-40"
+                className="h-9 w-48"
               >
-                <option value="IMAGENES">Todas las imágenes</option>
+                <option value="LABORATORIO_ALL">Todo Laboratorio y Patología</option>
+                <option value="LABORATORIO">Laboratorio Clínico</option>
+                <option value="ANATOMIA_PATOLOGICA">Anatomía Patológica</option>
+              </Select>
+            ) : (
+              <Select
+                value={subType}
+                onChange={(e) => setSubType(e.target.value)}
+                className="h-9 w-48"
+              >
+                <option value="IMAGENES">Todas las imágenes / apoyo</option>
                 <option value="ECOGRAFIA">Ecografía</option>
-                <option value="RADIOGRAFIA">Radiografía</option>
+                <option value="RADIOGRAFIA">Radiografía (Rayos X)</option>
+                <option value="TOMOGRAFIA">Tomografía (TAC)</option>
+                <option value="RESONANCIA">Resonancia (RMN)</option>
+                <option value="CARDIOLOGIA">Cardiología / EKG</option>
+                <option value="ENDOSCOPIA">Endoscopía</option>
+                <option value="PROCEDIMIENTOS">Procedimientos</option>
                 <option value="OTROS">Otros</option>
               </Select>
-            ) : null}
+            )}
           </>
         }
         emptyTitle={isLab ? 'Sin órdenes de laboratorio' : 'Sin órdenes de imágenes'}
@@ -290,31 +309,33 @@ export function AncillaryWorkstation({ domain }: Props): React.JSX.Element {
       />
 
       {selectedOrder ? (
-        <OrderDetailWorkspace
-          key={selectedOrder.id}
-          order={selectedOrder}
-          canChangeStatus={canChangeStatus}
-          canWriteResults={canWriteResults}
-          canValidate={canValidate}
-          canManageDocuments={canManageDocs}
-          onUpdated={(updated) => {
-            setSelectedOrder(updated);
-            void queryClient.invalidateQueries({ queryKey: ['ancillary'] });
-          }}
-          onOpenDocument={async (docId) => {
-            const res = await clinicalApi.downloadDocument(docId);
-            if (!res.ok || !res.data) {
-              setFeedback({
-                variant: 'error',
-                text: res.error ?? 'No se pudo descargar el documento.',
-              });
-              return;
-            }
-            const url = URL.createObjectURL(res.data);
-            window.open(url, '_blank', 'noopener,noreferrer');
-            setTimeout(() => URL.revokeObjectURL(url), 60_000);
-          }}
-        />
+        <div ref={detailRef}>
+          <OrderDetailWorkspace
+            key={selectedOrder.id}
+            order={selectedOrder}
+            canChangeStatus={canChangeStatus}
+            canWriteResults={canWriteResults}
+            canValidate={canValidate}
+            canManageDocuments={canManageDocs}
+            onUpdated={(updated) => {
+              setSelectedOrder(updated);
+              void queryClient.invalidateQueries({ queryKey: ['ancillary'] });
+            }}
+            onOpenDocument={async (docId) => {
+              const res = await clinicalApi.downloadDocument(docId);
+              if (!res.ok || !res.data) {
+                setFeedback({
+                  variant: 'error',
+                  text: res.error ?? 'No se pudo descargar el documento.',
+                });
+                return;
+              }
+              const url = URL.createObjectURL(res.data);
+              window.open(url, '_blank', 'noopener,noreferrer');
+              setTimeout(() => URL.revokeObjectURL(url), 60_000);
+            }}
+          />
+        </div>
       ) : null}
 
       <Dialog open={newOrderOpen} onOpenChange={setNewOrderOpen}>

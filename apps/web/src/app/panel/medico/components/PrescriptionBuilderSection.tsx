@@ -54,6 +54,7 @@ interface PrescriptionBuilderSectionProps {
   busy: boolean;
   patientFullName: string;
   patientDocument?: string;
+  patientAllergies?: string[];
   suggestedGroupCodes?: string[];
   rxItems: DraftRxItem[];
   setRxItems: React.Dispatch<React.SetStateAction<DraftRxItem[]>>;
@@ -73,6 +74,7 @@ export function PrescriptionBuilderSection({
   busy,
   patientFullName,
   patientDocument = '',
+  patientAllergies = [],
   suggestedGroupCodes = [],
   rxItems,
   setRxItems,
@@ -96,7 +98,25 @@ export function PrescriptionBuilderSection({
   const [groupPop, setGroupPop] = React.useState<'ALL' | 'ADULT' | 'PEDIATRIC'>('ALL');
   const [groups, setGroups] = React.useState<MedicationGroupRecord[]>([]);
   const [groupLoading, setGroupLoading] = React.useState(false);
-  const [showGroups, setShowGroups] = React.useState(true);
+  const [showGroups, setShowGroups] = React.useState(false);
+  const [showConsentDetails, setShowConsentDetails] = React.useState(false);
+
+  // Real-time Allergy <-> Medication DCI cross-check (patient safety!)
+  const allergyConflicts = React.useMemo(() => {
+    if (patientAllergies.length === 0 || rxItems.length === 0) return [];
+    const normAllergies = patientAllergies.map((a) => a.trim().toLowerCase()).filter(Boolean);
+    const hits: string[] = [];
+    for (const item of rxItems) {
+      const med = item.medicationName.trim().toLowerCase();
+      if (!med) continue;
+      for (const al of normAllergies) {
+        if (med.includes(al) || al.includes(med)) {
+          hits.push(`${item.medicationName} ↔ Alergia: ${al}`);
+        }
+      }
+    }
+    return hits;
+  }, [patientAllergies, rxItems]);
 
   // Búsqueda en vivo de medicamentos (se dispara al empezar a escribir)
   React.useEffect(() => {
@@ -136,27 +156,81 @@ export function PrescriptionBuilderSection({
     };
   }, [debouncedGroupQuery, groupPop]);
 
+  const [allergyOverrideConfirmed, setAllergyOverrideConfirmed] = React.useState(false);
+
+  React.useEffect(() => {
+    setAllergyOverrideConfirmed(false);
+  }, [allergyConflicts.length]);
+
+  function estimateTotalQuantity(
+    dose: string,
+    frequency: string,
+    duration: string,
+    quantityUnit: string,
+    fallback: string,
+  ): string {
+    const unitNorm = quantityUnit.toLowerCase();
+    if (/frasco|tubo|inhalador|spray|crema|gel|jarabe|susp|gotero|colirio/.test(unitNorm)) {
+      return fallback;
+    }
+    const freqMatch = frequency.match(/cada\s+(\d+)\s*h/i);
+    let dosesPerDay = 0;
+    if (freqMatch) {
+      const hours = Number(freqMatch[1]);
+      if (hours > 0 && hours <= 24) dosesPerDay = 24 / hours;
+    } else if (/una\s+vez|1\s+vez|diario|cada\s+24/i.test(frequency)) {
+      dosesPerDay = 1;
+    } else if (/dos\s+veces|2\s+veces/i.test(frequency)) {
+      dosesPerDay = 2;
+    } else if (/tres\s+veces|3\s+veces/i.test(frequency)) {
+      dosesPerDay = 3;
+    }
+    const durMatch = duration.match(/(\d+)\s*d[ií]a/i);
+    const days = durMatch ? Number(durMatch[1]) : /dosis\s+[uú]nica/i.test(duration) ? 0.0001 : 0;
+    if (days === 0.0001) return '1';
+    if (!dosesPerDay || !days) return fallback;
+    const doseMatch = dose.match(/^(\d+(?:\.\d+)?)/);
+    const perDose = doseMatch ? Number(doseMatch[1]) : 1;
+    const total = Math.ceil(perDose * dosesPerDay * days);
+    return total > 0 ? String(total) : fallback;
+  }
+
   function addMedicationToRx(med: MedicationCatalogItem): void {
-    setRxItems((prev) => [
-      ...prev,
-      {
-        medicationId: med.id,
-        medicationName: med.genericName,
-        commercialName: med.commercialName ?? '',
-        presentation: med.presentation ?? '',
-        concentration: med.concentration,
-        pharmaceuticalForm: med.pharmaceuticalForm,
-        dose: `1 ${med.pharmaceuticalForm.toLowerCase()}`,
-        frequency: 'Cada 8 horas',
-        duration: '5 días',
-        administrationRoute: med.administrationRoute,
-        totalQuantity: '15',
-        quantityUnit: med.pharmaceuticalForm.endsWith('a')
-          ? `${med.pharmaceuticalForm}s`
-          : med.pharmaceuticalForm,
-        instructions: '',
-      },
-    ]);
+    setRxItems((prev) => {
+      const exists = prev.some(
+        (it) =>
+          (med.id && it.medicationId === med.id) ||
+          (it.medicationName.toLowerCase() === med.genericName.toLowerCase() &&
+            it.concentration.toLowerCase() === med.concentration.toLowerCase()),
+      );
+      if (exists) return prev;
+      const qtyUnit = med.pharmaceuticalForm.endsWith('a')
+        ? `${med.pharmaceuticalForm}s`
+        : med.pharmaceuticalForm;
+      const defaultQty = /frasco|tubo|inhalador|spray|crema|gel|jarabe|susp|gotero|colirio/i.test(
+        med.pharmaceuticalForm,
+      )
+        ? '1'
+        : '15';
+      return [
+        ...prev,
+        {
+          medicationId: med.id,
+          medicationName: med.genericName,
+          commercialName: med.commercialName ?? '',
+          presentation: med.presentation ?? '',
+          concentration: med.concentration,
+          pharmaceuticalForm: med.pharmaceuticalForm,
+          dose: `1 ${med.pharmaceuticalForm.toLowerCase()}`,
+          frequency: 'Cada 8 horas',
+          duration: '5 días',
+          administrationRoute: med.administrationRoute,
+          totalQuantity: defaultQty,
+          quantityUnit: qtyUnit,
+          instructions: '',
+        },
+      ];
+    });
     setMedQuery('');
     setMedResults([]);
   }
@@ -178,7 +252,18 @@ export function PrescriptionBuilderSection({
       quantityUnit: it.quantityUnit,
       instructions: it.instructions ?? '',
     }));
-    setRxItems((prev) => [...prev, ...toAdd]);
+    setRxItems((prev) => {
+      const filtered = toAdd.filter(
+        (cand) =>
+          !prev.some(
+            (ex) =>
+              (cand.medicationId && ex.medicationId === cand.medicationId) ||
+              (ex.medicationName.toLowerCase() === cand.medicationName.toLowerCase() &&
+                ex.concentration.toLowerCase() === cand.concentration.toLowerCase()),
+          ),
+      );
+      return [...prev, ...filtered];
+    });
   }
 
   const suggestedCodeSet = new Set(suggestedGroupCodes);
@@ -490,7 +575,21 @@ export function PrescriptionBuilderSection({
                     type="button"
                     onClick={() =>
                       setRxItems((prev) =>
-                        prev.map((r, i) => (i === idx ? { ...r, frequency: fp } : r)),
+                        prev.map((r, i) =>
+                          i === idx
+                            ? {
+                                ...r,
+                                frequency: fp,
+                                totalQuantity: estimateTotalQuantity(
+                                  r.dose,
+                                  fp,
+                                  r.duration,
+                                  r.quantityUnit,
+                                  r.totalQuantity,
+                                ),
+                              }
+                            : r,
+                        ),
                       )
                     }
                     className="rounded border border-border bg-background px-1.5 py-0.5 text-[10px] hover:bg-muted"
@@ -518,7 +617,21 @@ export function PrescriptionBuilderSection({
                     type="button"
                     onClick={() =>
                       setRxItems((prev) =>
-                        prev.map((r, i) => (i === idx ? { ...r, duration: dp } : r)),
+                        prev.map((r, i) =>
+                          i === idx
+                            ? {
+                                ...r,
+                                duration: dp,
+                                totalQuantity: estimateTotalQuantity(
+                                  r.dose,
+                                  r.frequency,
+                                  dp,
+                                  r.quantityUnit,
+                                  r.totalQuantity,
+                                ),
+                              }
+                            : r,
+                        ),
                       )
                     }
                     className="rounded border border-border bg-background px-1.5 py-0.5 text-[10px] hover:bg-muted"
@@ -564,33 +677,54 @@ export function PrescriptionBuilderSection({
         </div>
       ))}
 
-      {/* D. VIGENCIA E INDICACIONES GENERALES */}
+      {/* D. VIGENCIA (DIGEMID D.S. 014-2011-SA) E INDICACIONES GENERALES */}
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
         <div>
-          <Label className="text-xs">Vigencia de receta (opcional)</Label>
+          <Label className="text-xs">Vigencia DIGEMID</Label>
           <Input
             type="date"
+            className="h-8 text-xs"
             value={rxValidUntil}
             onChange={(e) => setRxValidUntil(e.target.value)}
           />
         </div>
         <div className="sm:col-span-2">
-          <Label className="text-xs">Indicaciones generales y signos de alarma en la receta</Label>
+          <Label className="text-xs">Indicaciones generales y signos de alarma</Label>
           <Input
-            placeholder="Ej. Hidratación abundante, no automedicarse, acudir a emergencia si hay fiebre alta..."
+            className="h-8 text-xs"
+            placeholder="Hidratación, no automedicarse, acudir a emergencia ante signos de alarma..."
             value={rxGeneralIndications}
             onChange={(e) => setRxGeneralIndications(e.target.value)}
           />
         </div>
       </div>
 
-      {/* E. MINI CONSENTIMIENTO INFORMADO / CONFORMIDAD DEL PACIENTE */}
-      <div className="space-y-2.5 rounded-lg border border-emerald-300 bg-emerald-50/40 p-3">
+      {/* ALERTA CRÍTICA: CRUCE ALERGIA <-> MEDICAMENTO */}
+      {allergyConflicts.length > 0 ? (
+        <div className="space-y-2 rounded-lg border-2 border-rose-500 bg-rose-50 p-2.5 text-xs text-rose-950">
+          <p className="font-bold">⚠️ ALERTA DE ALERGIA DETECTADA EN RECETA:</p>
+          <ul className="mt-1 list-disc pl-4">
+            {allergyConflicts.map((c, idx) => (
+              <li key={idx} className="font-semibold">
+                {c}
+              </li>
+            ))}
+          </ul>
+          <label className="flex cursor-pointer items-center gap-2 border-t border-rose-300 pt-2 font-semibold text-rose-900">
+            <input
+              type="checkbox"
+              className="h-4 w-4 accent-rose-600"
+              checked={allergyOverrideConfirmed}
+              onChange={(e) => setAllergyOverrideConfirmed(e.target.checked)}
+            />
+            Confirmo bajo criterio médico mantener este medicamento pese a la alerta de alergia
+          </label>
+        </div>
+      ) : null}
+
+      {/* E. CONFORMIDAD NTS 139 COMPACTA (divulgación progresiva) */}
+      <div className="rounded-lg border border-emerald-300 bg-emerald-50/40 p-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5 text-xs font-bold text-emerald-900">
-            <ShieldCheck className="h-4 w-4 text-emerald-700" />
-            Constancia de Información y Conformidad del Paciente (Mini Consentimiento)
-          </div>
           <label className="flex cursor-pointer items-center gap-1.5 text-xs font-semibold text-emerald-900">
             <input
               type="checkbox"
@@ -612,125 +746,133 @@ export function PrescriptionBuilderSection({
                 }));
               }}
             />
-            Paciente informado y conforme
+            <ShieldCheck className="h-3.5 w-3.5 text-emerald-700" />
+            Paciente informado (Conformidad NTS 139)
           </label>
+          <button
+            type="button"
+            onClick={() => setShowConsentDetails((v) => !v)}
+            className="text-[11px] font-medium text-emerald-800 underline"
+          >
+            {showConsentDetails ? 'Ocultar detalle' : 'Firmante / Detalle'}
+          </button>
         </div>
 
-        <div className="grid grid-cols-1 gap-1.5 text-xs sm:grid-cols-2">
-          <label className="flex cursor-pointer items-center gap-1.5">
-            <input
-              type="checkbox"
-              className="h-3.5 w-3.5 accent-emerald-700"
-              checked={consent.checklist.explainedDiagnosis}
-              onChange={(e) => updateChecklist('explainedDiagnosis', e.target.checked)}
-            />
-            Se explicó el diagnóstico claramente
-          </label>
-          <label className="flex cursor-pointer items-center gap-1.5">
-            <input
-              type="checkbox"
-              className="h-3.5 w-3.5 accent-emerald-700"
-              checked={consent.checklist.explainedMedications}
-              onChange={(e) => updateChecklist('explainedMedications', e.target.checked)}
-            />
-            Se explicó dosis, horarios, vía y duración
-          </label>
-          <label className="flex cursor-pointer items-center gap-1.5">
-            <input
-              type="checkbox"
-              className="h-3.5 w-3.5 accent-emerald-700"
-              checked={consent.checklist.explainedWarningSigns}
-              onChange={(e) => updateChecklist('explainedWarningSigns', e.target.checked)}
-            />
-            Se explicaron efectos adversos y signos de alarma
-          </label>
-          <label className="flex cursor-pointer items-center gap-1.5">
-            <input
-              type="checkbox"
-              className="h-3.5 w-3.5 accent-emerald-700"
-              checked={consent.checklist.answeredQuestions}
-              onChange={(e) => updateChecklist('answeredQuestions', e.target.checked)}
-            />
-            El paciente absolvió todas sus dudas
-          </label>
-        </div>
-
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-          <div>
-            <Label className="text-[11px]">Firma la conformidad</Label>
-            <Select
-              className="h-8 bg-background text-xs"
-              value={consent.givenBy}
-              onChange={(e) =>
-                setConsent((prev) => ({
-                  ...prev,
-                  givenBy: e.target.value as 'PATIENT' | 'REPRESENTATIVE',
-                  signerName:
-                    e.target.value === 'PATIENT' ? patientFullName : prev.signerName,
-                  signerDocument:
-                    e.target.value === 'PATIENT' ? patientDocument : prev.signerDocument,
-                }))
-              }
-            >
-              <option value="PATIENT">El propio paciente</option>
-              <option value="REPRESENTATIVE">Familiar / Apoderado / Padre</option>
-            </Select>
-          </div>
-          {consent.givenBy === 'REPRESENTATIVE' ? (
-            <>
+        {showConsentDetails ? (
+          <div className="mt-2.5 space-y-2 border-t border-emerald-200 pt-2">
+            <div className="grid grid-cols-1 gap-1 text-[11px] sm:grid-cols-2">
+              <label className="flex cursor-pointer items-center gap-1.5">
+                <input
+                  type="checkbox"
+                  className="h-3.5 w-3.5 accent-emerald-700"
+                  checked={consent.checklist.explainedDiagnosis}
+                  onChange={(e) => updateChecklist('explainedDiagnosis', e.target.checked)}
+                />
+                Explicó diagnóstico
+              </label>
+              <label className="flex cursor-pointer items-center gap-1.5">
+                <input
+                  type="checkbox"
+                  className="h-3.5 w-3.5 accent-emerald-700"
+                  checked={consent.checklist.explainedMedications}
+                  onChange={(e) => updateChecklist('explainedMedications', e.target.checked)}
+                />
+                Explicó dosis, vía y duración
+              </label>
+              <label className="flex cursor-pointer items-center gap-1.5">
+                <input
+                  type="checkbox"
+                  className="h-3.5 w-3.5 accent-emerald-700"
+                  checked={consent.checklist.explainedWarningSigns}
+                  onChange={(e) => updateChecklist('explainedWarningSigns', e.target.checked)}
+                />
+                Explicó signos de alarma
+              </label>
+              <label className="flex cursor-pointer items-center gap-1.5">
+                <input
+                  type="checkbox"
+                  className="h-3.5 w-3.5 accent-emerald-700"
+                  checked={consent.checklist.answeredQuestions}
+                  onChange={(e) => updateChecklist('answeredQuestions', e.target.checked)}
+                />
+                Absolvió dudas
+              </label>
+            </div>
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               <div>
-                <Label className="text-[11px]">Nombre del responsable</Label>
+                <Label className="text-[11px]">Firma la conformidad</Label>
+                <Select
+                  className="h-8 bg-background text-xs"
+                  value={consent.givenBy}
+                  onChange={(e) =>
+                    setConsent((prev) => ({
+                      ...prev,
+                      givenBy: e.target.value as 'PATIENT' | 'REPRESENTATIVE',
+                      signerName:
+                        e.target.value === 'PATIENT' ? patientFullName : prev.signerName,
+                      signerDocument:
+                        e.target.value === 'PATIENT' ? patientDocument : prev.signerDocument,
+                    }))
+                  }
+                >
+                  <option value="PATIENT">El propio paciente</option>
+                  <option value="REPRESENTATIVE">Familiar / Apoderado / Padre</option>
+                </Select>
+              </div>
+              {consent.givenBy === 'REPRESENTATIVE' ? (
+                <div>
+                  <Label className="text-[11px]">Nombre del responsable</Label>
+                  <Input
+                    className="h-8 bg-background text-xs"
+                    placeholder="Nombre completo"
+                    value={consent.signerName}
+                    onChange={(e) =>
+                      setConsent((prev) => ({ ...prev, signerName: e.target.value }))
+                    }
+                  />
+                </div>
+              ) : null}
+            </div>
+            {consent.givenBy === 'REPRESENTATIVE' ? (
+              <div className="grid grid-cols-2 gap-1.5">
                 <Input
                   className="h-8 bg-background text-xs"
-                  placeholder="Nombre completo"
-                  value={consent.signerName}
+                  placeholder="DNI / Doc"
+                  value={consent.signerDocument}
                   onChange={(e) =>
-                    setConsent((prev) => ({ ...prev, signerName: e.target.value }))
+                    setConsent((prev) => ({ ...prev, signerDocument: e.target.value }))
+                  }
+                />
+                <Input
+                  className="h-8 bg-background text-xs"
+                  placeholder="Parentesco (Madre, Hijo...)"
+                  value={consent.signerRelation}
+                  onChange={(e) =>
+                    setConsent((prev) => ({ ...prev, signerRelation: e.target.value }))
                   }
                 />
               </div>
-              <div className="grid grid-cols-2 gap-1.5">
-                <div>
-                  <Label className="text-[11px]">DNI / Doc</Label>
-                  <Input
-                    className="h-8 bg-background text-xs"
-                    placeholder="DNI"
-                    value={consent.signerDocument}
-                    onChange={(e) =>
-                      setConsent((prev) => ({ ...prev, signerDocument: e.target.value }))
-                    }
-                  />
-                </div>
-                <div>
-                  <Label className="text-[11px]">Parentesco</Label>
-                  <Input
-                    className="h-8 bg-background text-xs"
-                    placeholder="Madre, Hijo..."
-                    value={consent.signerRelation}
-                    onChange={(e) =>
-                      setConsent((prev) => ({ ...prev, signerRelation: e.target.value }))
-                    }
-                  />
-                </div>
-              </div>
-            </>
-          ) : null}
-        </div>
-
-        <div>
-          <Label className="text-[11px]">Texto impreso en el pie de la receta (con firma y huella)</Label>
-          <Textarea
-            rows={2}
-            className="bg-background text-xs"
-            value={consent.text}
-            onChange={(e) => setConsent((prev) => ({ ...prev, text: e.target.value }))}
-          />
-        </div>
+            ) : null}
+            <Textarea
+              rows={2}
+              className="bg-background text-xs"
+              value={consent.text}
+              onChange={(e) => setConsent((prev) => ({ ...prev, text: e.target.value }))}
+            />
+          </div>
+        ) : null}
       </div>
 
-      <Button type="submit" size="sm" disabled={busy || rxItems.length === 0}>
+      <Button
+        type="submit"
+        size="sm"
+        className="w-full bg-[#0C2947] hover:bg-[#123D67]"
+        disabled={
+          busy || rxItems.length === 0 || (allergyConflicts.length > 0 && !allergyOverrideConfirmed)
+        }
+      >
         <Pill className="h-4 w-4" />
-        Emitir Receta con Conformidad y Generar PDF
+        Emitir Receta DCI y Generar PDF ({rxItems.length})
       </Button>
     </form>
   );

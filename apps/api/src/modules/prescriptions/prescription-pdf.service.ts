@@ -65,15 +65,29 @@ export interface PrescriptionPdfInput {
   };
 }
 
-const BRAND_NAVY = '#123D67';
+// Paleta oficial Centro Médico Cusco
+const BRAND_NAVY = '#163F73';
+const BRAND_NAVY_DEEP = '#0E2C52';
 const BRAND_NAVY_SEC = '#245B85';
-const BRAND_TEAL = '#239E9C';
-const BRAND_TEAL_LIGHT = '#66C6C2';
-const BRAND_GOLD = '#D9B96C';
-const TEXT_PRIMARY = '#172B3A';
-const TEXT_SECONDARY = '#647583';
-const BORDER_COLOR = '#E2E9ED';
-const SURFACE_TINT = '#F5F7F8';
+const BRAND_TEAL = '#138092';
+const BRAND_TEAL_SOFT = '#EDF7F8';
+const BRAND_GOLD = '#E7AE39';
+const BRAND_GOLD_SOFT = '#FDF8EB';
+const BRAND_STONE = '#C59B6D';
+
+const TEXT_PRIMARY = '#142638';
+const TEXT_SECONDARY = '#536778';
+const TEXT_MUTED = '#7A8D9C';
+const BORDER_COLOR = '#D6E1E8';
+const BORDER_SUBTLE = '#E7EEF3';
+const SURFACE_TINT = '#F7FAFC';
+const ALERT_BG = '#FEF2F2';
+const ALERT_BORDER = '#FECACA';
+const ALERT_TEXT = '#991B1B';
+const SAFE_BG = '#F0FDF4';
+const SAFE_TEXT = '#166534';
+
+const SUN_ANGLES = [-75, -55, -35, -15, 5, 25, 45, 65, 85, 105, 125] as const;
 
 function formatLimaDateTime(date: Date): string {
   const parts = toLimaParts(date);
@@ -86,77 +100,244 @@ function formatIsoDatePe(dateStr: string): string {
   return `${dd}/${mm}/${yyyy}`;
 }
 
+function formatBiologicalSexPe(sex: string): string {
+  const normalized = sex.trim().toUpperCase();
+  if (normalized === 'FEMALE' || normalized === 'F' || normalized === 'FEMENINO') {
+    return 'Femenino';
+  }
+  if (normalized === 'MALE' || normalized === 'M' || normalized === 'MASCULINO') {
+    return 'Masculino';
+  }
+  if (normalized === 'OTHER' || normalized === 'OTRO') {
+    return 'Otro';
+  }
+  return sex;
+}
+
+function splitClinicName(rawName: string): { prefix: string; main: string } {
+  const cleaned = rawName.trim();
+  if (cleaned.toLowerCase() === 'centro médico cusco') {
+    return { prefix: 'CENTRO MÉDICO', main: 'CUSCO' };
+  }
+  const tokens = cleaned.split(/\s+/);
+  if (tokens.length >= 2) {
+    return {
+      prefix: tokens.slice(0, -1).join(' ').toUpperCase(),
+      main: tokens[tokens.length - 1]!.toUpperCase(),
+    };
+  }
+  return { prefix: 'CLÍNICA MÉDICA', main: cleaned.toUpperCase() };
+}
+
 /**
- * Draws the vector Centro Médico Cusco shield emblem using native PDFKit vector primitives
- * (shield arc, blue medical cross, golden Andean sun, turquoise peaks, Inca stone base, Asclepius rod).
+ * Emblema vectorial oficial de Centro Médico Cusco en PDFKit.
+ * Geometría fiel al BrandSymbol oficial: cruz médica azul marino (#163F73),
+ * sol andino dorado (#E7AE39) con 11 rayos, montañas andinas con nieve (#138092),
+ * muro de piedra inca (#C59B6D) recortado en arco, arco envolvente y vara de Asclepio.
  */
 function drawCentroMedicoCuscoEmblem(
   doc: PDFKit.PDFDocument,
   originX: number,
   originY: number,
   size: number,
+  options?: { opacity?: number },
 ): void {
-  const scale = size / 240;
+  const viewMinX = 76;
+  const viewMinY = 54;
+  const viewWidth = 442;
+  const scale = size / viewWidth;
+
   doc.save();
-  doc.translate(originX, originY);
+  if (options?.opacity !== undefined) {
+    doc.opacity(options.opacity);
+  }
+  doc.translate(originX - viewMinX * scale, originY - viewMinY * scale);
   doc.scale(scale);
 
-  // 1. Turquoise outer shield arc
+  // 1. Cruz médica azul marino (esquinas redondeadas)
+  doc.roundedRect(176, 72, 96, 200, 22).fillColor(BRAND_NAVY).fill();
+  doc.roundedRect(92, 148, 208, 96, 22).fillColor(BRAND_NAVY).fill();
+
+  // 2. Sol dorado con 11 rayos radiales
+  doc.circle(362, 138, 38).fillColor(BRAND_GOLD).fill();
+  for (const deg of SUN_ANGLES) {
+    doc.save();
+    doc.rotate(deg, { origin: [362, 138] });
+    doc.ellipse(362, 81, 4, 13).fillColor(BRAND_GOLD).fill();
+    doc.restore();
+  }
+
+  // 3. Montañas andinas con espacio negativo y nieve
   doc
     .path(
-      'M 44 58 C 28 84, 24 128, 38 164 C 52 198, 84 218, 120 226 C 156 218, 188 198, 202 164 C 216 128, 212 84, 196 58',
+      'M 176 312 L 176 254 L 246 168 L 274 192 L 334 114 L 392 192 L 424 162 L 486 244 L 486 312 Z',
     )
-    .lineWidth(14)
+    .lineWidth(18)
+    .lineJoin('round')
+    .fillAndStroke('#FFFFFF', '#FFFFFF');
+
+  doc
+    .path(
+      'M 180 314 L 180 256 L 248 172 L 274 196 L 334 118 L 392 196 L 424 166 L 482 244 L 482 314 Z',
+    )
+    .lineWidth(6)
+    .lineJoin('round')
+    .fillAndStroke(BRAND_TEAL, BRAND_TEAL);
+
+  doc
+    .path(
+      'M 205 246 L 248 192 L 272 214 L 334 142 L 352 178 L 330 164 L 284 218 L 254 206 L 222 242 Z',
+    )
+    .fillColor('#FFFFFF')
+    .fill();
+
+  doc
+    .path('M 402 204 L 424 182 L 456 220 L 424 202 L 414 222 Z')
+    .fillColor('#FFFFFF')
+    .fill();
+
+  // 4. Muro de piedra inca recortado dentro del círculo inferior
+  doc.save();
+  doc.circle(300, 240, 176).clip();
+  doc.rect(120, 310, 360, 120).fillColor('#FFFFFF').fill();
+  const stones: Array<[number, number, number, number]> = [
+    // Fila 1
+    [135, 315, 76, 30],
+    [217, 313, 60, 32],
+    [283, 315, 54, 30],
+    [343, 313, 68, 32],
+    [417, 315, 60, 30],
+    // Fila 2
+    [155, 351, 52, 32],
+    [213, 351, 74, 32],
+    [293, 351, 64, 32],
+    [363, 351, 76, 32],
+    [445, 351, 40, 32],
+    // Fila 3
+    [195, 389, 70, 32],
+    [271, 389, 62, 32],
+    [339, 389, 72, 32],
+  ];
+  for (const [x, y, w, h] of stones) {
+    doc.roundedRect(x, y, w, h, 5).fillColor(BRAND_STONE).fill();
+  }
+  doc.restore();
+
+  // 5. Arco envolvente verde azulado
+  doc
+    .path('M 116 258 A 186 186 0 0 0 468 158')
+    .lineWidth(20)
     .lineCap('round')
     .strokeColor(BRAND_TEAL)
     .stroke();
 
-  // 2. Blue medical cross
+  // 6. Vara de Asclepio (contorno teal + interior blanco)
+  doc.circle(305, 212, 14).fillColor(BRAND_TEAL).fill();
+  doc
+    .moveTo(305, 222)
+    .lineTo(305, 412)
+    .lineWidth(13)
+    .lineCap('round')
+    .strokeColor(BRAND_TEAL)
+    .stroke();
   doc
     .path(
-      'M 96 44 L 144 44 L 152 52 L 152 88 L 184 88 L 192 96 L 192 136 L 184 144 L 152 144 L 152 178 L 144 186 L 96 186 L 88 178 L 88 144 L 56 144 L 48 136 L 48 96 L 56 88 L 88 88 L 88 52 Z',
+      'M 305 402 C 326 392, 328 370, 305 360 C 280 350, 278 326, 305 316 C 334 304, 336 276, 305 264 C 272 252, 274 228, 305 232 C 322 234, 334 234, 344 242',
     )
-    .fillColor(BRAND_NAVY)
-    .fill();
-
-  // 3. Golden sun behind peaks
-  doc.circle(120, 87, 22).fillColor(BRAND_GOLD).fill();
-
-  // 4. Andean turquoise mountains
-  doc
-    .path('M 54 146 L 83 105 L 100 124 L 120 88 L 140 122 L 157 104 L 186 146 Z')
-    .fillColor(BRAND_TEAL)
-    .fill();
-  doc.path('M 120 88 L 132 118 L 120 113 L 109 121 Z').fillColor(BRAND_TEAL_LIGHT).fill();
-
-  // 5. Inca stone masonry base
-  doc.rect(64, 147, 112, 4).fillColor(BRAND_GOLD).fill();
-  doc.rect(66, 154, 33, 15).fillAndStroke(BRAND_NAVY, '#FFFFFF');
-  doc.rect(101, 154, 38, 15).fillAndStroke(BRAND_NAVY_SEC, '#FFFFFF');
-  doc.rect(141, 154, 33, 15).fillAndStroke(BRAND_NAVY, '#FFFFFF');
-  doc.rect(74, 171, 34, 15).fillAndStroke(BRAND_NAVY_SEC, '#FFFFFF');
-  doc.rect(110, 171, 20, 15).fillAndStroke(BRAND_NAVY, '#FFFFFF');
-  doc.rect(132, 171, 34, 15).fillAndStroke(BRAND_NAVY_SEC, '#FFFFFF');
-
-  // 6. Central Asclepius staff & serpent
-  doc
-    .moveTo(120, 74)
-    .lineTo(120, 182)
-    .lineWidth(6)
+    .lineWidth(11)
     .lineCap('round')
-    .strokeColor('#FFFFFF')
+    .lineJoin('round')
+    .strokeColor(BRAND_TEAL)
     .stroke();
-  doc.circle(120, 72, 5).fillColor(BRAND_GOLD).fill();
+  doc.save();
+  doc.rotate(14, { origin: [342, 242] });
+  doc.ellipse(342, 242, 13, 8.5).fillColor(BRAND_TEAL).fill();
+  doc.restore();
+
+  // Interior blanco de la vara y serpiente
+  doc.circle(305, 212, 9.5).fillColor('#FFFFFF').fill();
+  doc.polygon([301, 220], [309, 220], [307, 406], [305, 418], [303, 406]).fillColor('#FFFFFF').fill();
   doc
     .path(
-      'M 111 166 C 102 158, 134 150, 131 138 C 128 126, 105 123, 107 110 C 109 98, 133 96, 131 85',
+      'M 305 402 C 326 392, 328 370, 305 360 C 280 350, 278 326, 305 316 C 334 304, 336 276, 305 264 C 272 252, 274 228, 305 232 C 322 234, 334 234, 344 242',
     )
-    .lineWidth(4.5)
+    .lineWidth(5.5)
     .lineCap('round')
+    .lineJoin('round')
     .strokeColor('#FFFFFF')
     .stroke();
+  doc.save();
+  doc.rotate(14, { origin: [342, 242] });
+  doc.ellipse(342, 242, 10, 5.5).fillColor('#FFFFFF').fill();
+  doc.restore();
+  doc.circle(344, 240.5, 1.8).fillColor(BRAND_TEAL).fill();
 
   doc.restore();
+}
+
+function drawCheckbox(
+  doc: PDFKit.PDFDocument,
+  x: number,
+  y: number,
+  checked: boolean,
+): void {
+  const boxSize = 8;
+  doc.save();
+  if (checked) {
+    doc.roundedRect(x, y, boxSize, boxSize, 1.5).fillColor(BRAND_TEAL).fill();
+    doc
+      .moveTo(x + 1.8, y + 4.1)
+      .lineTo(x + 3.4, y + 5.9)
+      .lineTo(x + 6.4, y + 2.2)
+      .lineWidth(1.2)
+      .lineCap('round')
+      .lineJoin('round')
+      .strokeColor('#FFFFFF')
+      .stroke();
+  } else {
+    doc
+      .roundedRect(x, y, boxSize, boxSize, 1.5)
+      .lineWidth(0.8)
+      .fillAndStroke('#FFFFFF', BORDER_COLOR);
+  }
+  doc.restore();
+}
+
+function drawSectionHeader(
+  doc: PDFKit.PDFDocument,
+  x: number,
+  y: number,
+  width: number,
+  title: string,
+  badge?: string,
+): number {
+  doc.rect(x, y + 1, 3, 12).fillColor(BRAND_TEAL).fill();
+  let cursorX = x + 9;
+  if (badge) {
+    doc.font('Helvetica-Bold').fontSize(9.5);
+    const badgeW = doc.widthOfString(badge) + 10;
+    doc.roundedRect(cursorX, y, badgeW, 14, 3).fillColor(BRAND_NAVY).fill();
+    doc
+      .fillColor('#FFFFFF')
+      .font('Helvetica-Bold')
+      .fontSize(8.5)
+      .text(badge, cursorX + 5, y + 2.5, { lineBreak: false });
+    cursorX += badgeW + 7;
+  }
+  doc
+    .fillColor(BRAND_NAVY)
+    .font('Helvetica-Bold')
+    .fontSize(9)
+    .text(title, cursorX, y + 2.2, { lineBreak: false });
+
+  doc
+    .moveTo(x, y + 17)
+    .lineTo(x + width, y + 17)
+    .lineWidth(0.6)
+    .strokeColor(BORDER_COLOR)
+    .stroke();
+
+  return y + 20;
 }
 
 @Injectable()
@@ -165,7 +346,8 @@ export class PrescriptionPdfService {
     return new Promise<Buffer>((resolve, reject) => {
       const doc = new PDFDocument({
         size: 'A4',
-        margin: 42,
+        margins: { top: 36, bottom: 48, left: 40, right: 40 },
+        bufferPages: true,
         info: {
           Title: `Receta Médica ${input.prescriptionNumber}`,
           Author: `Dr(a). ${input.doctor.fullName}`,
@@ -179,226 +361,442 @@ export class PrescriptionPdfService {
       doc.on('error', reject);
       doc.on('end', () => resolve(Buffer.concat(chunks)));
 
-      const pageWidth = doc.page.width - doc.page.margins.left - doc.page.margins.right;
       const startX = doc.page.margins.left;
+      const pageWidth = doc.page.width - doc.page.margins.left - doc.page.margins.right;
+      const footerReserveY = doc.page.height - 46;
 
-      // ===== 1. ENCABEZADO CORPORATIVO — CENTRO MÉDICO CUSCO =====
-      doc.rect(startX, 32, pageWidth, 4).fillColor(BRAND_NAVY).fill();
-      doc
-        .rect(startX, 36, pageWidth * 0.72, 2)
-        .fillColor(BRAND_TEAL)
-        .fill();
-      doc
-        .rect(startX + pageWidth * 0.72, 36, pageWidth * 0.28, 2)
-        .fillColor(BRAND_GOLD)
-        .fill();
+      const drawWatermark = () => {
+        const wmSize = 230;
+        const wmX = (doc.page.width - wmSize) / 2;
+        const wmY = (doc.page.height - wmSize * 0.9) / 2 + 15;
+        drawCentroMedicoCuscoEmblem(doc, wmX, wmY, wmSize, { opacity: 0.045 });
+      };
 
-      doc.rect(startX, 38, pageWidth, 74).fillAndStroke('#FFFFFF', BORDER_COLOR);
+      const drawContinuationHeader = () => {
+        // Banda superior tricolor
+        doc.rect(0, 0, doc.page.width * 0.62, 5).fillColor(BRAND_NAVY).fill();
+        doc.rect(doc.page.width * 0.62, 0, doc.page.width * 0.26, 5).fillColor(BRAND_TEAL).fill();
+        doc.rect(doc.page.width * 0.88, 0, doc.page.width * 0.12, 5).fillColor(BRAND_GOLD).fill();
 
-      // Logotipo vectorial en encabezado
-      drawCentroMedicoCuscoEmblem(doc, startX + 10, 48, 52);
+        drawWatermark();
 
-      const textX = startX + 72;
-      const textWidth = pageWidth - 246;
-      const isDefaultCusco = input.clinic.name.trim().toLowerCase() === 'centro médico cusco';
-
-      if (isDefaultCusco) {
-        doc
-          .fillColor(BRAND_NAVY_SEC)
-          .font('Helvetica-Bold')
-          .fontSize(8)
-          .text('C E N T R O   M É D I C O', textX, 45, { width: textWidth });
+        drawCentroMedicoCuscoEmblem(doc, startX, 18, 28);
         doc
           .fillColor(BRAND_NAVY)
           .font('Helvetica-Bold')
-          .fontSize(17)
-          .text('CUSCO', textX, 55, { width: textWidth });
-      } else {
+          .fontSize(9.5)
+          .text(input.clinic.name.toUpperCase(), startX + 36, 20, { lineBreak: false });
         doc
-          .fillColor(BRAND_NAVY)
+          .fillColor(TEXT_SECONDARY)
+          .font('Helvetica')
+          .fontSize(7.5)
+          .text(
+            `Paciente: ${input.patient.fullName} · HC: ${input.patient.medicalRecordNumber}`,
+            startX + 36,
+            32,
+            { width: pageWidth - 190, ellipsis: true },
+          );
+        doc
+          .fillColor(BRAND_TEAL)
           .font('Helvetica-Bold')
-          .fontSize(13.5)
-          .text(input.clinic.name.toUpperCase(), textX, 48, { width: textWidth });
-      }
+          .fontSize(8.5)
+          .text(`RECETA N° ${input.prescriptionNumber}`, startX + pageWidth - 155, 24, {
+            width: 155,
+            align: 'right',
+          });
+        doc
+          .moveTo(startX, 49)
+          .lineTo(startX + pageWidth, 49)
+          .lineWidth(0.75)
+          .strokeColor(BORDER_COLOR)
+          .stroke();
+
+        doc.y = 60;
+      };
+
+      const ensureSpace = (neededHeight: number) => {
+        if (doc.y + neededHeight > footerReserveY) {
+          doc.addPage();
+          drawContinuationHeader();
+        }
+      };
+
+      // ===== 0. BANDA SUPERIOR INSTITUCIONAL Y MARCA DE AGUA =====
+      doc.rect(0, 0, doc.page.width * 0.62, 6).fillColor(BRAND_NAVY).fill();
+      doc.rect(doc.page.width * 0.62, 0, doc.page.width * 0.26, 6).fillColor(BRAND_TEAL).fill();
+      doc.rect(doc.page.width * 0.88, 0, doc.page.width * 0.12, 6).fillColor(BRAND_GOLD).fill();
+
+      drawWatermark();
+
+      // ===== 1. MEMBRETE CLÍNICO INSTITUCIONAL =====
+      const headerTop = 22;
+      const rightCardWidth = 172;
+      const rightCardX = startX + pageWidth - rightCardWidth;
+
+      // Emblema oficial
+      drawCentroMedicoCuscoEmblem(doc, startX, headerTop + 2, 58);
+
+      const brandTextX = startX + 68;
+      const brandTextWidth = rightCardX - brandTextX - 14;
+      const { prefix, main } = splitClinicName(input.clinic.name);
+
+      doc
+        .fillColor(BRAND_NAVY_SEC)
+        .font('Helvetica-Bold')
+        .fontSize(7.5)
+        .text(prefix, brandTextX, headerTop + 2, {
+          width: brandTextWidth,
+          characterSpacing: 1.8,
+        });
+      doc
+        .fillColor(BRAND_NAVY)
+        .font('Helvetica-Bold')
+        .fontSize(19)
+        .text(main, brandTextX, headerTop + 12, {
+          width: brandTextWidth,
+          characterSpacing: 1.2,
+        });
+
+      // Barra acento teal + gold debajo del nombre
+      const barY = headerTop + 34;
+      doc.rect(brandTextX, barY, 92, 2.2).fillColor(BRAND_TEAL).fill();
+      doc.rect(brandTextX + 95, barY, 26, 2.2).fillColor(BRAND_GOLD).fill();
 
       const secondaryLine =
         input.clinic.taglineVariant === 'health'
           ? 'HEALTH'
           : [input.clinic.subtitle, input.clinic.establishedLabel].filter(Boolean).join('  ·  ');
 
+      let contactStartY = barY + 6;
       if (secondaryLine) {
         doc
           .fillColor(BRAND_TEAL)
           .font('Helvetica-Bold')
-          .fontSize(7.2)
-          .text(secondaryLine, textX, 75, { width: textWidth });
+          .fontSize(6.8)
+          .text(secondaryLine.toUpperCase(), brandTextX, contactStartY, {
+            width: brandTextWidth,
+          });
+        contactStartY = doc.y + 3;
       }
 
-      const contactParts = [
-        input.clinic.ruc ? `RUC: ${input.clinic.ruc}` : null,
-        input.clinic.address ? `Dir.: ${input.clinic.address}` : null,
+      const contactLine1 = [
+        input.clinic.ruc ? `RUC ${input.clinic.ruc}` : null,
+        input.clinic.address ? input.clinic.address : null,
+      ]
+        .filter(Boolean)
+        .join('  ·  ');
+      const contactLine2 = [
         input.clinic.phone ? `Tel.: ${input.clinic.phone}` : null,
         input.clinic.whatsapp ? `WhatsApp: ${input.clinic.whatsapp}` : null,
-        input.clinic.email ? `Correo: ${input.clinic.email}` : null,
-      ].filter(Boolean);
+        input.clinic.email ? input.clinic.email : null,
+      ]
+        .filter(Boolean)
+        .join('  ·  ');
 
-      doc
-        .fillColor(TEXT_SECONDARY)
-        .font('Helvetica')
-        .fontSize(7.2)
-        .text(
-          contactParts.length > 0
-            ? contactParts.join('  ·  ')
-            : 'Dirección / Teléfono / WhatsApp / Correo: Configurable en Ajustes Institucionales',
-          textX,
-          88,
-          { width: textWidth },
-        );
+      doc.fillColor(TEXT_SECONDARY).font('Helvetica').fontSize(7.2);
+      if (contactLine1) {
+        doc.text(contactLine1, brandTextX, contactStartY, { width: brandTextWidth });
+        contactStartY = doc.y + 1.5;
+      }
+      if (contactLine2) {
+        doc.text(contactLine2, brandTextX, contactStartY, { width: brandTextWidth });
+        contactStartY = doc.y + 1.5;
+      }
+      if (!contactLine1 && !contactLine2) {
+        doc.text('Establecimiento de Salud Privado · Atención Ambulatoria Especializada', brandTextX, contactStartY, {
+          width: brandTextWidth,
+        });
+        contactStartY = doc.y + 1.5;
+      }
 
-      // Caja derecha: RECETA MÉDICA y código
-      doc.rect(startX + pageWidth - 166, 44, 158, 60).fillAndStroke(SURFACE_TINT, BORDER_COLOR);
+      // Cartela derecha: RECETA MÉDICA
+      const cardHeight = 68;
       doc
+        .roundedRect(rightCardX, headerTop, rightCardWidth, cardHeight, 5)
+        .fillColor(SURFACE_TINT)
+        .fill();
+      doc
+        .roundedRect(rightCardX, headerTop, rightCardWidth, cardHeight, 5)
+        .lineWidth(0.75)
+        .strokeColor(BORDER_COLOR)
+        .stroke();
+
+      // Franja superior de la cartela
+      doc
+        .roundedRect(rightCardX, headerTop, rightCardWidth, 20, 5)
         .fillColor(BRAND_NAVY)
+        .fill();
+      doc.rect(rightCardX, headerTop + 13, rightCardWidth, 7).fillColor(BRAND_NAVY).fill();
+      doc
+        .fillColor('#FFFFFF')
         .font('Helvetica-Bold')
-        .fontSize(10.5)
-        .text('RECETA MÉDICA', startX + pageWidth - 160, 50, { width: 146, align: 'right' });
+        .fontSize(8.8)
+        .text('RECETA MÉDICA', rightCardX, headerTop + 5.5, {
+          width: rightCardWidth,
+          align: 'center',
+          characterSpacing: 1,
+        });
+
       doc
         .fillColor(BRAND_TEAL)
         .font('Helvetica-Bold')
-        .fontSize(9)
-        .text(`N° ${input.prescriptionNumber}`, startX + pageWidth - 160, 65, {
-          width: 146,
-          align: 'right',
+        .fontSize(9.5)
+        .text(`N° ${input.prescriptionNumber}`, rightCardX + 8, headerTop + 26, {
+          width: rightCardWidth - 16,
+          align: 'center',
         });
+
       doc
         .fillColor(TEXT_SECONDARY)
         .font('Helvetica')
-        .fontSize(7.6)
-        .text(`Fecha: ${formatLimaDateTime(input.issuedAt)}`, startX + pageWidth - 160, 79, {
-          width: 146,
-          align: 'right',
+        .fontSize(7.3)
+        .text(`Emisión: ${formatLimaDateTime(input.issuedAt)}`, rightCardX + 8, headerTop + 41, {
+          width: rightCardWidth - 16,
+          align: 'center',
         });
+
       if (input.validUntil) {
-        doc.text(`Vigencia: ${formatIsoDatePe(input.validUntil)}`, startX + pageWidth - 160, 90, {
-          width: 146,
-          align: 'right',
-        });
-      }
-
-      doc.y = 124;
-
-      // ===== 2. DATOS DEL PACIENTE Y MÉDICO =====
-      const boxTop = doc.y;
-      const halfWidth = (pageWidth - 10) / 2;
-
-      doc.rect(startX, boxTop, halfWidth, 78).fillAndStroke('#FFFFFF', BORDER_COLOR);
-      doc
-        .rect(startX + halfWidth + 10, boxTop, halfWidth, 78)
-        .fillAndStroke('#FFFFFF', BORDER_COLOR);
-
-      // Paciente
-      doc
-        .fillColor(BRAND_NAVY)
-        .font('Helvetica-Bold')
-        .fontSize(8)
-        .text('DATOS DEL PACIENTE', startX + 8, boxTop + 7);
-      doc
-        .fillColor(TEXT_PRIMARY)
-        .font('Helvetica-Bold')
-        .fontSize(9.5)
-        .text(input.patient.fullName, startX + 8, boxTop + 20, { width: halfWidth - 16 });
-      doc
-        .font('Helvetica')
-        .fontSize(8.2)
-        .fillColor(TEXT_SECONDARY)
-        .text(
-          `HC: ${input.patient.medicalRecordNumber}   ·   ${input.patient.documentLabel}`,
-          startX + 8,
-          boxTop + 34,
-          { width: halfWidth - 16 },
-        )
-        .text(
-          `Edad: ${input.patient.ageLabel}   ·   Sexo: ${input.patient.biologicalSex}`,
-          startX + 8,
-          boxTop + 47,
-          { width: halfWidth - 16 },
-        );
-      const allergyLine =
-        input.patient.activeAllergies.length > 0
-          ? `Alergias: ${input.patient.activeAllergies.join(', ')}`
-          : 'Alergias: Sin alergias registradas';
-      doc
-        .fillColor(input.patient.activeAllergies.length > 0 ? '#B91C1C' : TEXT_SECONDARY)
-        .font(input.patient.activeAllergies.length > 0 ? 'Helvetica-Bold' : 'Helvetica')
-        .fontSize(8)
-        .text(allergyLine, startX + 8, boxTop + 61, { width: halfWidth - 16, ellipsis: true });
-
-      // Médico
-      const rightX = startX + halfWidth + 18;
-      doc
-        .fillColor(BRAND_NAVY)
-        .font('Helvetica-Bold')
-        .fontSize(8)
-        .text('MÉDICO PRESCRIPTOR', rightX, boxTop + 7);
-      doc
-        .fillColor(TEXT_PRIMARY)
-        .font('Helvetica-Bold')
-        .fontSize(9.5)
-        .text(`Dr(a). ${input.doctor.fullName}`, rightX, boxTop + 20, { width: halfWidth - 16 });
-      doc
-        .font('Helvetica')
-        .fontSize(8.2)
-        .fillColor(TEXT_SECONDARY)
-        .text(`Especialidad: ${input.doctor.specialtyName}`, rightX, boxTop + 34, {
-          width: halfWidth - 16,
-        })
-        .text(`${input.doctor.licenseType}: ${input.doctor.cmpNumber}`, rightX, boxTop + 47, {
-          width: halfWidth - 16,
-        });
-      if (input.doctor.rneNumber) {
-        doc.text(`RNE: ${input.doctor.rneNumber}`, rightX, boxTop + 61, {
-          width: halfWidth - 16,
-        });
-      }
-
-      doc.y = boxTop + 90;
-
-      // ===== 3. DIAGNÓSTICOS CIE-10 =====
-      if (input.diagnoses.length > 0) {
         doc
-          .fillColor(BRAND_NAVY)
+          .fillColor(TEXT_PRIMARY)
           .font('Helvetica-Bold')
-          .fontSize(8.5)
-          .text('DIAGNÓSTICOS (CIE-10)', startX, doc.y);
-        doc.moveDown(0.25);
+          .fontSize(7.3)
+          .text(`Válida hasta: ${formatIsoDatePe(input.validUntil)}`, rightCardX + 8, headerTop + 53, {
+            width: rightCardWidth - 16,
+            align: 'center',
+          });
+      }
+
+      const headerBottom = Math.max(contactStartY + 5, headerTop + cardHeight + 6);
+      doc
+        .moveTo(startX, headerBottom)
+        .lineTo(startX + pageWidth, headerBottom)
+        .lineWidth(1.2)
+        .strokeColor(BRAND_NAVY)
+        .stroke();
+      doc
+        .moveTo(startX, headerBottom + 2.2)
+        .lineTo(startX + pageWidth, headerBottom + 2.2)
+        .lineWidth(0.5)
+        .strokeColor(BRAND_TEAL)
+        .stroke();
+
+      doc.y = headerBottom + 9;
+
+      // ===== 2. FICHA DEL PACIENTE Y MÉDICO PRESCRIPTOR =====
+      const infoTop = doc.y;
+      const gap = 10;
+      const leftW = Math.round(pageWidth * 0.56);
+      const rightW = pageWidth - leftW - gap;
+      const rightX = startX + leftW + gap;
+
+      // Medir altura necesaria para ambos paneles
+      const patientNameH = doc
+        .font('Helvetica-Bold')
+        .fontSize(10.5)
+        .heightOfString(input.patient.fullName, { width: leftW - 20 });
+      const doctorNameText = `Dr(a). ${input.doctor.fullName}`;
+      const doctorNameH = doc
+        .font('Helvetica-Bold')
+        .fontSize(10)
+        .heightOfString(doctorNameText, { width: rightW - 20 });
+
+      const hasAllergies = input.patient.activeAllergies.length > 0;
+      const allergyText = hasAllergies
+        ? `ALERGIAS: ${input.patient.activeAllergies.join(', ')}`
+        : 'Alergias: Sin alergias medicamentosas registradas';
+      const allergyH = doc
+        .font(hasAllergies ? 'Helvetica-Bold' : 'Helvetica')
+        .fontSize(7.5)
+        .heightOfString(allergyText, { width: leftW - 30 });
+
+      const leftContentH = 16 + patientNameH + 25 + allergyH + 12;
+      const rightContentH = 16 + doctorNameH + 38 + (input.doctor.rneNumber ? 11 : 0);
+      const panelH = Math.max(leftContentH, rightContentH, 78);
+
+      // Panel Izquierdo: Paciente
+      doc.roundedRect(startX, infoTop, leftW, panelH, 5).fillColor('#FFFFFF').fill();
+      doc
+        .roundedRect(startX, infoTop, leftW, panelH, 5)
+        .lineWidth(0.75)
+        .strokeColor(BORDER_COLOR)
+        .stroke();
+      doc.rect(startX, infoTop + 6, 3, panelH - 12).fillColor(BRAND_NAVY).fill();
+
+      doc
+        .fillColor(TEXT_MUTED)
+        .font('Helvetica-Bold')
+        .fontSize(6.8)
+        .text('DATOS DEL PACIENTE', startX + 11, infoTop + 7, { characterSpacing: 0.8 });
+
+      doc
+        .fillColor(TEXT_PRIMARY)
+        .font('Helvetica-Bold')
+        .fontSize(10.5)
+        .text(input.patient.fullName, startX + 11, infoTop + 17, { width: leftW - 20 });
+
+      const metaY = infoTop + 17 + patientNameH + 4;
+      doc
+        .fillColor(TEXT_SECONDARY)
+        .font('Helvetica')
+        .fontSize(7.8)
+        .text(`HC: `, startX + 11, metaY, { continued: true })
+        .font('Helvetica-Bold')
+        .fillColor(BRAND_NAVY)
+        .text(input.patient.medicalRecordNumber, { continued: true })
+        .font('Helvetica')
+        .fillColor(TEXT_SECONDARY)
+        .text(`   ·   ${input.patient.documentLabel}`, { width: leftW - 20 });
+
+      doc
+        .fillColor(TEXT_SECONDARY)
+        .font('Helvetica')
+        .fontSize(7.8)
+        .text(
+          `Edad: ${input.patient.ageLabel}   ·   Sexo: ${formatBiologicalSexPe(input.patient.biologicalSex)}`,
+          startX + 11,
+          metaY + 12,
+          { width: leftW - 20 },
+        );
+
+      // Banda de alergias
+      const allergyBoxY = infoTop + panelH - allergyH - 12;
+      doc
+        .roundedRect(startX + 10, allergyBoxY, leftW - 18, allergyH + 7, 3)
+        .fillColor(hasAllergies ? ALERT_BG : SAFE_BG)
+        .fill();
+      if (hasAllergies) {
+        doc
+          .roundedRect(startX + 10, allergyBoxY, leftW - 18, allergyH + 7, 3)
+          .lineWidth(0.6)
+          .strokeColor(ALERT_BORDER)
+          .stroke();
+      }
+      doc
+        .fillColor(hasAllergies ? ALERT_TEXT : SAFE_TEXT)
+        .font(hasAllergies ? 'Helvetica-Bold' : 'Helvetica')
+        .fontSize(7.4)
+        .text(allergyText, startX + 15, allergyBoxY + 3.5, { width: leftW - 28 });
+
+      // Panel Derecho: Médico Prescriptor
+      doc.roundedRect(rightX, infoTop, rightW, panelH, 5).fillColor(SURFACE_TINT).fill();
+      doc
+        .roundedRect(rightX, infoTop, rightW, panelH, 5)
+        .lineWidth(0.75)
+        .strokeColor(BORDER_COLOR)
+        .stroke();
+      doc.rect(rightX, infoTop + 6, 3, panelH - 12).fillColor(BRAND_TEAL).fill();
+
+      doc
+        .fillColor(TEXT_MUTED)
+        .font('Helvetica-Bold')
+        .fontSize(6.8)
+        .text('MÉDICO TRATANTE', rightX + 11, infoTop + 7, { characterSpacing: 0.8 });
+
+      doc
+        .fillColor(TEXT_PRIMARY)
+        .font('Helvetica-Bold')
+        .fontSize(10)
+        .text(doctorNameText, rightX + 11, infoTop + 17, { width: rightW - 20 });
+
+      const docMetaY = infoTop + 17 + doctorNameH + 4;
+      doc
+        .fillColor(BRAND_TEAL)
+        .font('Helvetica-Bold')
+        .fontSize(8)
+        .text(input.doctor.specialtyName, rightX + 11, docMetaY, { width: rightW - 20 });
+
+      doc
+        .fillColor(TEXT_SECONDARY)
+        .font('Helvetica')
+        .fontSize(7.8)
+        .text(`${input.doctor.licenseType}: `, rightX + 11, docMetaY + 13, { continued: true })
+        .font('Helvetica-Bold')
+        .fillColor(TEXT_PRIMARY)
+        .text(input.doctor.cmpNumber);
+
+      if (input.doctor.rneNumber) {
+        doc
+          .fillColor(TEXT_SECONDARY)
+          .font('Helvetica')
+          .fontSize(7.8)
+          .text(`RNE: `, rightX + 11, docMetaY + 24, { continued: true })
+          .font('Helvetica-Bold')
+          .fillColor(TEXT_PRIMARY)
+          .text(input.doctor.rneNumber);
+      }
+
+      doc.y = infoTop + panelH + 10;
+
+      // ===== 3. DIAGNÓSTICOS (CIE-10) =====
+      if (input.diagnoses.length > 0) {
+        ensureSpace(40);
+        doc.y = drawSectionHeader(doc, startX, doc.y, pageWidth, 'DIAGNÓSTICOS CLÍNICOS (CIE-10)');
+
         for (const diag of input.diagnoses) {
+          const descWidth = pageWidth - 132;
+          const descH = doc
+            .font('Helvetica')
+            .fontSize(8.2)
+            .heightOfString(diag.description, { width: descWidth });
+          const rowH = Math.max(descH + 4, 16);
+          ensureSpace(rowH + 3);
+
+          const rowY = doc.y;
+          // Badge de código CIE-10
+          doc.roundedRect(startX, rowY, 46, 14, 3).fillColor(BRAND_TEAL_SOFT).fill();
+          doc
+            .roundedRect(startX, rowY, 46, 14, 3)
+            .lineWidth(0.5)
+            .strokeColor('#B8DFE4')
+            .stroke();
+          doc
+            .fillColor(BRAND_NAVY)
+            .font('Helvetica-Bold')
+            .fontSize(7.6)
+            .text(diag.code, startX, rowY + 3, { width: 46, align: 'center' });
+
+          // Descripción
           doc
             .fillColor(TEXT_PRIMARY)
             .font('Helvetica')
-            .fontSize(8.5)
-            .text(`• [${diag.code}] ${diag.description} (${diag.typeLabel})`, startX + 6, doc.y, {
-              width: pageWidth - 12,
+            .fontSize(8.2)
+            .text(diag.description, startX + 54, rowY + 2.5, { width: descWidth });
+
+          // Tipo de diagnóstico a la derecha
+          const typeBadgeW = 72;
+          const typeX = startX + pageWidth - typeBadgeW;
+          doc
+            .roundedRect(typeX, rowY + 0.5, typeBadgeW, 13, 3)
+            .fillColor(SURFACE_TINT)
+            .fill();
+          doc
+            .fillColor(TEXT_SECONDARY)
+            .font('Helvetica-Bold')
+            .fontSize(6.6)
+            .text(diag.typeLabel.toUpperCase(), typeX, rowY + 3.5, {
+              width: typeBadgeW,
+              align: 'center',
             });
+
+          doc.y = rowY + rowH + 2;
         }
-        doc.moveDown(0.6);
+        doc.y += 6;
       }
 
-      // ===== 4. MEDICAMENTOS PRESCRITOS (Rp.) =====
-      doc
-        .fillColor(BRAND_NAVY)
-        .font('Helvetica-Bold')
-        .fontSize(10)
-        .text('Rp. — MEDICAMENTOS E INDICACIONES', startX, doc.y);
-      doc.moveDown(0.35);
+      // ===== 4. PRESCRIPCIÓN FARMACOLÓGICA (Rp.) =====
+      ensureSpace(64);
+      doc.y = drawSectionHeader(
+        doc,
+        startX,
+        doc.y,
+        pageWidth,
+        'PRESCRIPCIÓN FARMACOLÓGICA E INDICACIONES',
+        'Rp.',
+      );
 
       for (const item of input.items) {
-        if (doc.y > doc.page.height - 170) {
-          doc.addPage();
-        }
-
-        const itemTop = doc.y;
         const titleParts = [
-          `${item.sortOrder}. ${item.medicationName}`,
+          item.medicationName,
           item.commercialName ? `(${item.commercialName})` : null,
           item.concentration ? `— ${item.concentration}` : null,
         ]
@@ -406,167 +804,307 @@ export class PrescriptionPdfService {
           .join(' ');
 
         const subtitleParts = [
-          item.pharmaceuticalForm ? `Forma: ${item.pharmaceuticalForm}` : null,
-          item.presentation ? `Presentación: ${item.presentation}` : null,
-          `Cantidad: ${item.totalQuantity} ${item.quantityUnit}`,
+          item.pharmaceuticalForm ? item.pharmaceuticalForm : null,
+          item.presentation ? item.presentation : null,
         ]
           .filter(Boolean)
           .join('  ·  ');
 
-        const posologyLine = `Dosis: ${item.dose}  |  Vía: ${item.administrationRoute}  |  Frecuencia: ${item.frequency}  |  Duración: ${item.duration}`;
+        const qtyBadgeText = `Cant.: ${item.totalQuantity} ${item.quantityUnit}`;
+        const qtyBadgeW = Math.max(
+          doc.font('Helvetica-Bold').fontSize(7.8).widthOfString(qtyBadgeText) + 16,
+          82,
+        );
+        const titleMaxW = pageWidth - 36 - qtyBadgeW - 10;
 
+        const titleH = doc
+          .font('Helvetica-Bold')
+          .fontSize(9.6)
+          .heightOfString(titleParts, { width: titleMaxW });
+        const subtitleH = subtitleParts
+          ? doc.font('Helvetica').fontSize(7.6).heightOfString(subtitleParts, { width: titleMaxW })
+          : 0;
+
+        // Medir altura de la fila de posología (4 columnas)
+        const innerW = pageWidth - 22;
+        const colW = innerW / 4;
+        const posoValues = [item.dose, item.administrationRoute, item.frequency, item.duration];
+        const maxValH = Math.max(
+          ...posoValues.map((val) =>
+            doc.font('Helvetica-Bold').fontSize(8).heightOfString(val || '—', { width: colW - 8 }),
+          ),
+        );
+        const posoBoxH = 12 + maxValH + 5;
+
+        const instrH = item.instructions
+          ? doc
+              .font('Helvetica-Oblique')
+              .fontSize(7.8)
+              .heightOfString(`Indicaciones: ${item.instructions}`, { width: innerW - 8 }) + 4
+          : 0;
+
+        const cardH = 6 + titleH + (subtitleH ? subtitleH + 1.5 : 0) + 4 + posoBoxH + instrH + 5;
+        ensureSpace(cardH + 6);
+
+        const cardTop = doc.y;
+
+        // Contenedor tarjeta farmacológica
+        doc.roundedRect(startX, cardTop, pageWidth, cardH, 5).fillColor('#FFFFFF').fill();
+        doc
+          .roundedRect(startX, cardTop, pageWidth, cardH, 5)
+          .lineWidth(0.75)
+          .strokeColor(BORDER_COLOR)
+          .stroke();
+
+        // Banda izquierda clínica
+        doc.rect(startX, cardTop + 5, 3.5, cardH - 10).fillColor(BRAND_TEAL).fill();
+
+        // Círculo numerador
+        doc.circle(startX + 18, cardTop + 14, 8).fillColor(BRAND_NAVY).fill();
+        doc
+          .fillColor('#FFFFFF')
+          .font('Helvetica-Bold')
+          .fontSize(8)
+          .text(String(item.sortOrder), startX + 10, cardTop + 10.5, {
+            width: 16,
+            align: 'center',
+          });
+
+        // Nombre del medicamento
         doc
           .fillColor(TEXT_PRIMARY)
           .font('Helvetica-Bold')
-          .fontSize(9.5)
-          .text(titleParts, startX + 10, itemTop + 6, { width: pageWidth - 18 });
+          .fontSize(9.6)
+          .text(titleParts, startX + 32, cardTop + 8, { width: titleMaxW });
 
+        // Pill de cantidad a la derecha
+        const qtyX = startX + pageWidth - qtyBadgeW - 8;
+        doc.roundedRect(qtyX, cardTop + 7, qtyBadgeW, 17, 4).fillColor(BRAND_TEAL_SOFT).fill();
         doc
-          .fillColor(TEXT_SECONDARY)
-          .font('Helvetica')
-          .fontSize(8)
-          .text(subtitleParts, startX + 10, doc.y + 1, { width: pageWidth - 18 });
+          .roundedRect(qtyX, cardTop + 7, qtyBadgeW, 17, 4)
+          .lineWidth(0.6)
+          .strokeColor('#B8DFE4')
+          .stroke();
+        doc
+          .fillColor(BRAND_NAVY)
+          .font('Helvetica-Bold')
+          .fontSize(7.8)
+          .text(qtyBadgeText, qtyX, cardTop + 11.2, { width: qtyBadgeW, align: 'center' });
 
+        let cursorY = cardTop + 6 + titleH + 1;
+        if (subtitleParts) {
+          doc
+            .fillColor(TEXT_SECONDARY)
+            .font('Helvetica')
+            .fontSize(7.5)
+            .text(subtitleParts, startX + 32, cursorY, { width: titleMaxW });
+          cursorY += subtitleH + 3;
+        } else {
+          cursorY += 3;
+        }
+
+        // Grilla de 4 columnas de Posología
+        const posoX = startX + 11;
+        doc.roundedRect(posoX, cursorY, innerW, posoBoxH, 3.5).fillColor(SURFACE_TINT).fill();
         doc
-          .fillColor(TEXT_PRIMARY)
-          .font('Helvetica')
-          .fontSize(8.5)
-          .text(posologyLine, startX + 10, doc.y + 3, { width: pageWidth - 18 });
+          .roundedRect(posoX, cursorY, innerW, posoBoxH, 3.5)
+          .lineWidth(0.5)
+          .strokeColor(BORDER_SUBTLE)
+          .stroke();
+
+        const labels = ['DOSIS', 'VÍA', 'FRECUENCIA', 'DURACIÓN'];
+        for (let i = 0; i < 4; i++) {
+          const cx = posoX + i * colW;
+          if (i > 0) {
+            doc
+              .moveTo(cx, cursorY + 3)
+              .lineTo(cx, cursorY + posoBoxH - 3)
+              .lineWidth(0.5)
+              .strokeColor(BORDER_COLOR)
+              .stroke();
+          }
+          doc
+            .fillColor(TEXT_MUTED)
+            .font('Helvetica-Bold')
+            .fontSize(6.2)
+            .text(labels[i]!, cx + 6, cursorY + 3, {
+              width: colW - 10,
+              characterSpacing: 0.6,
+            });
+          doc
+            .fillColor(TEXT_PRIMARY)
+            .font('Helvetica-Bold')
+            .fontSize(7.9)
+            .text(posoValues[i] || '—', cx + 6, cursorY + 11.5, { width: colW - 10 });
+        }
+
+        cursorY += posoBoxH + 3;
 
         if (item.instructions) {
           doc
             .fillColor(BRAND_NAVY_SEC)
             .font('Helvetica-Oblique')
-            .fontSize(8.5)
-            .text(`Indicaciones: ${item.instructions}`, startX + 10, doc.y + 2, {
-              width: pageWidth - 18,
+            .fontSize(7.8)
+            .text(`Indicaciones: ${item.instructions}`, posoX + 4, cursorY, {
+              width: innerW - 8,
             });
         }
 
-        const itemBottom = doc.y + 6;
-        doc.rect(startX, itemTop, pageWidth, itemBottom - itemTop).stroke(BORDER_COLOR);
-        doc
-          .rect(startX, itemTop, 3, itemBottom - itemTop)
-          .fillColor(BRAND_TEAL)
-          .fill();
-        doc.y = itemBottom + 6;
+        doc.y = cardTop + cardH + 5;
       }
 
-      // ===== 5. INDICACIONES GENERALES =====
+      // ===== 5. INDICACIONES GENERALES Y PRÓXIMO CONTROL =====
       if (input.generalIndications || input.nextControlDate) {
-        if (doc.y > doc.page.height - 150) {
-          doc.addPage();
-        }
-        doc.moveDown(0.3);
+        const indText = input.generalIndications?.trim() || '';
+        const indH = indText
+          ? doc.font('Helvetica').fontSize(8).heightOfString(indText, { width: pageWidth - 24, lineGap: 1.2 })
+          : 0;
+        const controlH = input.nextControlDate ? 13 : 0;
+        const boxH = 19 + indH + (indH && controlH ? 5 : 0) + controlH + 6;
+
+        ensureSpace(boxH + 6);
+
+        const boxTop = doc.y + 1;
+        doc.roundedRect(startX, boxTop, pageWidth, boxH, 5).fillColor(BRAND_GOLD_SOFT).fill();
+        doc
+          .roundedRect(startX, boxTop, pageWidth, boxH, 5)
+          .lineWidth(0.75)
+          .strokeColor('#EED9A4')
+          .stroke();
+        doc.rect(startX, boxTop + 5, 3.5, boxH - 10).fillColor(BRAND_GOLD).fill();
+
         doc
           .fillColor(BRAND_NAVY)
           .font('Helvetica-Bold')
-          .fontSize(9)
-          .text('INDICACIONES GENERALES', startX, doc.y);
-        doc.moveDown(0.2);
+          .fontSize(7.6)
+          .text('INDICACIONES GENERALES Y RECOMENDACIONES', startX + 12, boxTop + 6, {
+            characterSpacing: 0.6,
+          });
 
-        if (input.generalIndications) {
+        let indY = boxTop + 17;
+        if (indText) {
           doc
             .fillColor(TEXT_PRIMARY)
             .font('Helvetica')
-            .fontSize(8.5)
-            .text(input.generalIndications, startX + 4, doc.y, { width: pageWidth - 8 });
+            .fontSize(8)
+            .text(indText, startX + 12, indY, { width: pageWidth - 24, lineGap: 1.2 });
+          indY = doc.y + 4;
         }
         if (input.nextControlDate) {
           doc
-            .moveDown(0.25)
             .fillColor(BRAND_NAVY)
             .font('Helvetica-Bold')
-            .fontSize(8.5)
+            .fontSize(8)
             .text(
-              `Próximo control sugerido: ${formatIsoDatePe(input.nextControlDate)}`,
-              startX + 4,
-              doc.y,
+              `Próximo control médico sugerido: ${formatIsoDatePe(input.nextControlDate)}`,
+              startX + 12,
+              indY,
             );
         }
+
+        doc.y = boxTop + boxH + 6;
       }
 
-      // ===== 6. MINI CONSENTIMIENTO / CONFORMIDAD DEL PACIENTE Y FIRMAS =====
+      // ===== 6. CONSTANCIA DE INFORMACIÓN Y CONFORMIDAD + FIRMAS =====
       const consentDefaultText =
         'Declaro que el médico tratante me explicó de manera clara y comprensible mi diagnóstico, el esquema terapéutico (dosis, horarios, vía y duración), posibles efectos adversos y signos de alarma, habiendo absuelto todas mis dudas. Me comprometo a seguir las indicaciones y acudir a control o emergencia ante signos de alarma.';
       const consentText = input.consent?.text?.trim() || consentDefaultText;
       const cl = input.consent?.checklist ?? {};
-      const mark = (v: boolean | undefined) => (v ? '[X]' : '[ ]');
-      const checklistSummary =
-        `${mark(cl.explainedDiagnosis ?? input.consent?.acknowledged)} Diagnóstico   ` +
-        `${mark(cl.explainedMedications ?? input.consent?.acknowledged)} Dosis y horarios   ` +
-        `${mark(cl.explainedWarningSigns ?? input.consent?.acknowledged)} Signos de alarma   ` +
-        `${mark(cl.answeredQuestions ?? input.consent?.acknowledged)} Dudas absueltas`;
 
-      // Asegurar espacio suficiente para caja de conformidad + bloque de firmas (paciente + médico)
-      if (doc.y > doc.page.height - 235) {
-        doc.addPage();
-      }
+      const consentTextH = doc
+        .font('Helvetica')
+        .fontSize(7)
+        .heightOfString(consentText, { width: pageWidth - 20, lineGap: 1.2 });
+      const consentBoxH = 18 + consentTextH + 18;
+      const signaturesH = 84;
+      const totalBottomBlockH = consentBoxH + 10 + signaturesH;
 
-      const consentTop = Math.max(doc.y + 12, doc.page.height - 228);
+      ensureSpace(totalBottomBlockH + 4);
+
+      // Empujar bloque de conformidad y firmas hacia la zona inferior si queda espacio cómodo
+      const idealBottomStart = footerReserveY - totalBottomBlockH - 4;
+      const consentTop = Math.max(doc.y + 4, idealBottomStart);
+
+      // Caja de conformidad (altura dinámica, nunca se solapa)
+      doc.roundedRect(startX, consentTop, pageWidth, consentBoxH, 5).fillColor(SURFACE_TINT).fill();
       doc
-        .roundedRect(startX, consentTop, pageWidth, 68, 4)
-        .fillColor(SURFACE_TINT)
-        .fill()
-        .strokeColor(BORDER_COLOR)
+        .roundedRect(startX, consentTop, pageWidth, consentBoxH, 5)
         .lineWidth(0.75)
+        .strokeColor(BORDER_COLOR)
         .stroke();
 
       doc
         .fillColor(BRAND_NAVY)
         .font('Helvetica-Bold')
-        .fontSize(7.5)
+        .fontSize(7.2)
         .text(
           'CONSTANCIA DE INFORMACIÓN Y CONFORMIDAD DEL PACIENTE',
-          startX + 8,
+          startX + 10,
           consentTop + 6,
-          { width: pageWidth - 16 },
+          { width: pageWidth - 20, characterSpacing: 0.5 },
         );
 
       doc
         .fillColor(TEXT_PRIMARY)
         .font('Helvetica')
-        .fontSize(7.2)
-        .text(consentText, startX + 8, consentTop + 17, {
-          width: pageWidth - 16,
+        .fontSize(7)
+        .text(consentText, startX + 10, consentTop + 16, {
+          width: pageWidth - 20,
           lineGap: 1.2,
         });
 
+      // Checklist con checkboxes vectoriales
+      const checkRowY = consentTop + 16 + consentTextH + 5;
+      const checkItems = [
+        { label: 'Diagnóstico', checked: Boolean(cl.explainedDiagnosis ?? input.consent?.acknowledged) },
+        { label: 'Dosis y horarios', checked: Boolean(cl.explainedMedications ?? input.consent?.acknowledged) },
+        { label: 'Signos de alarma', checked: Boolean(cl.explainedWarningSigns ?? input.consent?.acknowledged) },
+        { label: 'Dudas absueltas', checked: Boolean(cl.answeredQuestions ?? input.consent?.acknowledged) },
+      ];
+      const checkStep = (pageWidth - 20) / checkItems.length;
+      checkItems.forEach((ci, idx) => {
+        const cx = startX + 10 + idx * checkStep;
+        drawCheckbox(doc, cx, checkRowY, ci.checked);
+        doc
+          .fillColor(BRAND_NAVY_SEC)
+          .font('Helvetica-Bold')
+          .fontSize(7)
+          .text(ci.label, cx + 12, checkRowY + 0.8, { width: checkStep - 14, lineBreak: false });
+      });
+
+      // Bloque de firmas (Paciente + Huella | Médico Prescriptor)
+      const sigY = consentTop + consentBoxH + 10;
+
+      // Columna izquierda: Firma del paciente / responsable + recuadro de huella
+      const patBoxW = 242;
+      const thumbSize = 44;
+      const patLineEndX = startX + patBoxW - thumbSize - 12;
+
       doc
-        .fillColor(BRAND_NAVY_SEC)
-        .font('Helvetica-Bold')
-        .fontSize(7)
-        .text(checklistSummary, startX + 8, consentTop + 55, {
-          width: pageWidth - 16,
-        });
-
-      const sigY = consentTop + 82;
-
-      // Columna izquierda: Firma del paciente o responsable + recuadro de huella
-      const patBoxWidth = 230;
-      const patX = startX;
-      const thumbSize = 42;
-      const patLineEndX = patX + patBoxWidth - thumbSize - 10;
-
-      doc
-        .moveTo(patX + 6, sigY + 34)
-        .lineTo(patLineEndX, sigY + 34)
-        .stroke(TEXT_SECONDARY);
+        .moveTo(startX + 4, sigY + 42)
+        .lineTo(patLineEndX, sigY + 42)
+        .lineWidth(0.75)
+        .strokeColor(TEXT_SECONDARY)
+        .stroke();
 
       // Recuadro para huella dactilar
       doc
-        .rect(patLineEndX + 8, sigY + 4, thumbSize, thumbSize)
-        .strokeColor(BORDER_COLOR)
+        .roundedRect(patLineEndX + 10, sigY + 6, thumbSize, thumbSize + 4, 3)
         .lineWidth(0.75)
-        .stroke();
+        .dash(2, { space: 2 })
+        .strokeColor(BORDER_COLOR)
+        .stroke()
+        .undash();
       doc
-        .fillColor(TEXT_SECONDARY)
+        .fillColor(TEXT_MUTED)
         .font('Helvetica')
         .fontSize(6)
-        .text('Huella', patLineEndX + 8, sigY + 48, { width: thumbSize, align: 'center' });
+        .text('Huella dactilar', patLineEndX + 8, sigY + 54, {
+          width: thumbSize + 4,
+          align: 'center',
+        });
 
-      const signerDisplayName =
-        input.consent?.signerName?.trim() || input.patient.fullName;
+      const signerDisplayName = input.consent?.signerName?.trim() || input.patient.fullName;
       const signerDisplayDoc = input.consent?.signerDocument?.trim()
         ? `Doc: ${input.consent.signerDocument.trim()}`
         : input.patient.documentLabel;
@@ -579,30 +1117,30 @@ export class PrescriptionPdfService {
         .fillColor(TEXT_PRIMARY)
         .font('Helvetica-Bold')
         .fontSize(8)
-        .text(signerDisplayName, patX + 6, sigY + 38, {
-          width: patLineEndX - (patX + 6),
+        .text(signerDisplayName, startX + 4, sigY + 46, {
+          width: patLineEndX - (startX + 4),
           align: 'center',
         });
       doc
         .fillColor(TEXT_SECONDARY)
         .font('Helvetica')
         .fontSize(7)
-        .text(signerDisplayDoc, patX + 6, sigY + 49, {
-          width: patLineEndX - (patX + 6),
+        .text(signerDisplayDoc, startX + 4, sigY + 57, {
+          width: patLineEndX - (startX + 4),
           align: 'center',
         })
-        .text(signerRoleLabel, patX + 6, sigY + 59, {
-          width: patLineEndX - (patX + 6),
+        .text(signerRoleLabel, startX + 4, sigY + 67, {
+          width: patLineEndX - (startX + 4),
           align: 'center',
         });
 
-      // Columna derecha: Firma y sello del médico
-      const sigBoxWidth = 240;
-      const sigX = startX + pageWidth - sigBoxWidth;
+      // Columna derecha: Firma y sello médico
+      const sigBoxW = 240;
+      const sigX = startX + pageWidth - sigBoxW;
 
       if (input.doctor.signatureImageBuffer) {
         try {
-          doc.image(input.doctor.signatureImageBuffer, sigX + 45, sigY - 12, {
+          doc.image(input.doctor.signatureImageBuffer, sigX + 45, sigY - 4, {
             fit: [150, 42],
             align: 'center',
           });
@@ -613,24 +1151,26 @@ export class PrescriptionPdfService {
         doc
           .fillColor(BRAND_NAVY)
           .font('Helvetica-Oblique')
-          .fontSize(9.5)
-          .text(input.doctor.signatureText, sigX, sigY + 10, {
-            width: sigBoxWidth,
+          .fontSize(9)
+          .text(input.doctor.signatureText, sigX + 8, sigY + 18, {
+            width: sigBoxW - 16,
             align: 'center',
           });
       }
 
       doc
-        .moveTo(sigX + 15, sigY + 34)
-        .lineTo(sigX + sigBoxWidth - 15, sigY + 34)
-        .stroke(BRAND_NAVY);
+        .moveTo(sigX + 12, sigY + 42)
+        .lineTo(sigX + sigBoxW - 12, sigY + 42)
+        .lineWidth(0.9)
+        .strokeColor(BRAND_NAVY)
+        .stroke();
 
       doc
         .fillColor(TEXT_PRIMARY)
         .font('Helvetica-Bold')
-        .fontSize(9)
-        .text(`Dr(a). ${input.doctor.fullName}`, sigX, sigY + 38, {
-          width: sigBoxWidth,
+        .fontSize(8.8)
+        .text(`Dr(a). ${input.doctor.fullName}`, sigX, sigY + 46, {
+          width: sigBoxW,
           align: 'center',
         });
 
@@ -642,33 +1182,68 @@ export class PrescriptionPdfService {
         .join('  ·  ');
 
       doc
-        .fillColor(TEXT_SECONDARY)
-        .font('Helvetica')
-        .fontSize(8)
-        .text(input.doctor.specialtyName, sigX, sigY + 50, {
-          width: sigBoxWidth,
-          align: 'center',
-        })
-        .text(licenseLine, sigX, sigY + 61, {
-          width: sigBoxWidth,
-          align: 'center',
-        })
-        .fontSize(7)
-        .text('Firma y Sello Médico', sigX, sigY + 72, {
-          width: sigBoxWidth,
+        .fillColor(BRAND_TEAL)
+        .font('Helvetica-Bold')
+        .fontSize(7.6)
+        .text(input.doctor.specialtyName, sigX, sigY + 57, {
+          width: sigBoxW,
           align: 'center',
         });
-
       doc
         .fillColor(TEXT_SECONDARY)
         .font('Helvetica')
-        .fontSize(7)
-        .text(
-          `Documento emitido desde ${input.clinic.name} · ${input.prescriptionNumber}`,
-          startX,
-          doc.page.height - 32,
-          { width: pageWidth, align: 'center' },
-        );
+        .fontSize(7.5)
+        .text(licenseLine, sigX, sigY + 67, {
+          width: sigBoxW,
+          align: 'center',
+        })
+        .fillColor(TEXT_MUTED)
+        .fontSize(6.6)
+        .text('FIRMA Y SELLO MÉDICO', sigX, sigY + 78, {
+          width: sigBoxW,
+          align: 'center',
+          characterSpacing: 0.8,
+        });
+
+      // ===== 7. PIE DE PÁGINA INSTITUCIONAL EN TODAS LAS PÁGINAS =====
+      const range = doc.bufferedPageRange();
+      const totalPages = range.count;
+      for (let i = range.start; i < range.start + totalPages; i++) {
+        doc.switchToPage(i);
+        const prevBottomMargin = doc.page.margins.bottom;
+        doc.page.margins.bottom = 0;
+        const fY = doc.page.height - 30;
+
+        doc
+          .moveTo(startX, fY - 5)
+          .lineTo(startX + pageWidth, fY - 5)
+          .lineWidth(0.6)
+          .strokeColor(BORDER_COLOR)
+          .stroke();
+
+        doc
+          .fillColor(TEXT_MUTED)
+          .font('Helvetica')
+          .fontSize(6.8)
+          .text(
+            `${input.clinic.name} · Documento clínico confidencial (Ley N° 26842) · Receta ${input.prescriptionNumber}`,
+            startX,
+            fY,
+            { width: pageWidth - 75, align: 'left', lineBreak: false },
+          );
+
+        doc
+          .fillColor(BRAND_NAVY_DEEP)
+          .font('Helvetica-Bold')
+          .fontSize(6.8)
+          .text(`Página ${i - range.start + 1} de ${totalPages}`, startX + pageWidth - 70, fY, {
+            width: 70,
+            align: 'right',
+            lineBreak: false,
+          });
+
+        doc.page.margins.bottom = prevBottomMargin;
+      }
 
       doc.end();
     });

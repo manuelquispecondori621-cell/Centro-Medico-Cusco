@@ -639,24 +639,12 @@ export class PrescriptionsService {
       throw new NotFoundException('Receta médica no encontrada');
     }
 
-    let buffer: Buffer | null = null;
+    // Renderizar siempre con la plantilla clínica vigente a partir de los snapshots
+    // inmutables de la receta, asegurando mejoras de formato incluso en recetas previas.
+    const buffer = await this.renderPdfFromRow(row);
     const archivedFile = row.documents[0]?.document.file;
-    if (archivedFile) {
-      try {
-        buffer = await this.minioStorage.getDocumentBuffer({
-          bucket: archivedFile.storageBucket,
-          objectKey: archivedFile.currentObjectKey,
-        });
-      } catch {
-        buffer = null;
-      }
-    }
-
-    if (!buffer) {
-      buffer = await this.renderPdfFromRow(row);
-      if (!archivedFile) {
-        await this.archivePdfDocument(row, buffer, actor);
-      }
+    if (!archivedFile) {
+      await this.archivePdfDocument(row, buffer, actor);
     }
 
     await this.auditService.record({

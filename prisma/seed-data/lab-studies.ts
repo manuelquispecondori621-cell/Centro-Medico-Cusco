@@ -3,7 +3,17 @@
  * organizado por secciones para marcar con casillas (check), más perfiles/paneles rápidos.
  */
 
-export type StudyType = 'LABORATORIO' | 'ECOGRAFIA' | 'RADIOGRAFIA' | 'OTROS';
+export type StudyType =
+  | 'LABORATORIO'
+  | 'ECOGRAFIA'
+  | 'RADIOGRAFIA'
+  | 'TOMOGRAFIA'
+  | 'RESONANCIA'
+  | 'CARDIOLOGIA'
+  | 'ENDOSCOPIA'
+  | 'ANATOMIA_PATOLOGICA'
+  | 'PROCEDIMIENTOS'
+  | 'OTROS';
 
 export interface StudySeed {
   code: string;
@@ -192,6 +202,69 @@ export const STUDY_SEEDS: StudySeed[] = [
   // ==================== OTROS AUXILIARES ====================
   { code: 'ECG_REPOSO', name: 'Electrocardiograma de reposo (12 derivaciones)', ancillaryType: 'OTROS', section: 'CARDIOLOGIA', sectionLabel: 'Cardiología y Otros', isCommon: true, keywords: ['ecg', 'ekg', 'electrocardiograma', 'corazon', 'preoperatorio'], sortOrder: 1 },
   { code: 'ESPIROMETRIA', name: 'Espirometría simple y con broncodilatador', ancillaryType: 'OTROS', section: 'NEUMOLOGIA', sectionLabel: 'Neumología', keywords: ['espirometria', 'asma', 'epoc'], sortOrder: 1 },
+  // ==================== ECOGRAFÍAS ADICIONALES ====================
+  { code: 'ECO_TIROIDES', name: 'Ecografía de tiroides y cuello', ancillaryType: 'ECOGRAFIA', section: 'ECO_PARTES_BLANDAS', sectionLabel: 'Ecografía partes blandas y cuello', isCommon: true, keywords: ['tiroides', 'cuello', 'nodulo', 'bocio'], sortOrder: 20 },
+  { code: 'ECO_MAMARIA', name: 'Ecografía mamaria bilateral', ancillaryType: 'ECOGRAFIA', section: 'ECO_GINECO', sectionLabel: 'Ecografía ginecológica y mamaria', isCommon: true, keywords: ['mama', 'senos', 'nodulo mamario'], sortOrder: 21 },
+  { code: 'ECO_DOPPLER_VENOSO_MMII', name: 'Ecografía Doppler venoso de miembros inferiores', ancillaryType: 'ECOGRAFIA', section: 'ECO_DOPPLER', sectionLabel: 'Ecografía Doppler vascular', isCommon: true, keywords: ['doppler', 'varices', 'tvp', 'piernas'], sortOrder: 22 },
+  { code: 'ECO_DOPPLER_ARTERIAL_MMII', name: 'Ecografía Doppler arterial de miembros inferiores', ancillaryType: 'ECOGRAFIA', section: 'ECO_DOPPLER', sectionLabel: 'Ecografía Doppler vascular', keywords: ['doppler', 'arterial', 'pie diabetico'], sortOrder: 23 },
+  { code: 'ECO_DOPPLER_CAROTIDEO', name: 'Ecografía Doppler de vasos carotídeos', ancillaryType: 'ECOGRAFIA', section: 'ECO_DOPPLER', sectionLabel: 'Ecografía Doppler vascular', keywords: ['carotida', 'doppler', 'acv'], sortOrder: 24 },
+  { code: 'ECO_TESTICULAR', name: 'Ecografía testicular / escrotal Doppler', ancillaryType: 'ECOGRAFIA', section: 'ECO_UROLOGIA', sectionLabel: 'Ecografía urológica', keywords: ['testicular', 'escrotal', 'varicocele'], sortOrder: 25 },
+  { code: 'ECO_PARTES_BLANDAS', name: 'Ecografía de partes blandas (pared abdominal / región específica)', ancillaryType: 'ECOGRAFIA', section: 'ECO_PARTES_BLANDAS', sectionLabel: 'Ecografía partes blandas y cuello', isCommon: true, keywords: ['partes blandas', 'hernia', 'lipoma', 'quiste'], sortOrder: 26 },
+  { code: 'ECO_MUSCULOESQUELETICA', name: 'Ecografía musculoesquelética (hombro / rodilla / tobillo)', ancillaryType: 'ECOGRAFIA', section: 'ECO_MSK', sectionLabel: 'Ecografía musculoesquelética', isCommon: true, keywords: ['hombro', 'manguito rotador', 'tendon', 'rodilla'], sortOrder: 27 },
+
+  // ==================== RADIOGRAFÍAS ADICIONALES ====================
+  { code: 'RX_SENOS_PARANASALES', name: 'Radiografía de senos paranasales (Waters / Caldwell)', ancillaryType: 'RADIOGRAFIA', section: 'RX_CABEZA_CUELLO', sectionLabel: 'Radiografía cabeza y cuello', isCommon: true, keywords: ['sinusitis', 'senos paranasales', 'waters'], sortOrder: 20 },
+  { code: 'RX_COLUMNA_CERVICAL', name: 'Radiografía de columna cervical (AP y lateral)', ancillaryType: 'RADIOGRAFIA', section: 'RX_COLUMNA', sectionLabel: 'Radiografía de columna', isCommon: true, keywords: ['cervical', 'cervicalgia', 'cuello'], sortOrder: 21 },
+  { code: 'RX_COLUMNA_DORSAL', name: 'Radiografía de columna dorsal (AP y lateral)', ancillaryType: 'RADIOGRAFIA', section: 'RX_COLUMNA', sectionLabel: 'Radiografía de columna', keywords: ['dorsal', 'espalda', 'escoliosis'], sortOrder: 22 },
+  { code: 'RX_PELVIS_CADERA', name: 'Radiografía de pelvis / caderas (AP)', ancillaryType: 'RADIOGRAFIA', section: 'RX_EXTREMIDADES', sectionLabel: 'Radiografía osteoarticular', isCommon: true, keywords: ['pelvis', 'cadera', 'artrosis'], sortOrder: 23 },
+  { code: 'RX_HOMBRO', name: 'Radiografía de hombro (AP y axial)', ancillaryType: 'RADIOGRAFIA', section: 'RX_EXTREMIDADES', sectionLabel: 'Radiografía osteoarticular', keywords: ['hombro', 'clavicula', 'luxacion'], sortOrder: 24 },
+  { code: 'RX_MANO_MUNECA', name: 'Radiografía de mano / muñeca (AP y oblicua)', ancillaryType: 'RADIOGRAFIA', section: 'RX_EXTREMIDADES', sectionLabel: 'Radiografía osteoarticular', isCommon: true, keywords: ['mano', 'muneca', 'fractura', 'edad osea'], sortOrder: 25 },
+  { code: 'RX_TOBILLO_PIE', name: 'Radiografía de tobillo / pie (AP y oblicua)', ancillaryType: 'RADIOGRAFIA', section: 'RX_EXTREMIDADES', sectionLabel: 'Radiografía osteoarticular', isCommon: true, keywords: ['tobillo', 'pie', 'esguince', 'fractura'], sortOrder: 26 },
+  { code: 'RX_ABDOMEN_SIMPLE', name: 'Radiografía simple de abdomen (de pie y decúbito)', ancillaryType: 'RADIOGRAFIA', section: 'RX_ABDOMEN', sectionLabel: 'Radiografía abdomen', keywords: ['abdomen', 'obstruccion', 'calculo'], sortOrder: 27 },
+
+  // ==================== TOMOGRAFÍA (TAC / TEM) ====================
+  { code: 'TAC_CEREBRO_SC', name: 'Tomografía (TEM) cerebral sin contraste', ancillaryType: 'TOMOGRAFIA', section: 'TAC_NEURO', sectionLabel: 'Neurología / Cabeza', isCommon: true, keywords: ['tac', 'tem', 'cerebro', 'cefalea', 'tec', 'acv'], sortOrder: 1 },
+  { code: 'TAC_CEREBRO_CC', name: 'Tomografía (TEM) cerebral con contraste', ancillaryType: 'TOMOGRAFIA', section: 'TAC_NEURO', sectionLabel: 'Neurología / Cabeza', preparation: 'Ayuno de 6 h + Creatinina reciente', requiresFasting: true, keywords: ['tac', 'cerebro', 'contraste'], sortOrder: 2 },
+  { code: 'TAC_SENOS_PARANASALES', name: 'Tomografía (TEM) de senos paranasales', ancillaryType: 'TOMOGRAFIA', section: 'TAC_NEURO', sectionLabel: 'Neurología / Cabeza', isCommon: true, keywords: ['sinusitis cronica', 'senos paranasales', 'tac'], sortOrder: 3 },
+  { code: 'TAC_TORAX_SC', name: 'Tomografía (TEM) de tórax de alta resolución (sin contraste)', ancillaryType: 'TOMOGRAFIA', section: 'TAC_TORAX_ABD', sectionLabel: 'Tórax y Abdomen', isCommon: true, keywords: ['tac', 'torax', 'pulmon', 'nodulo'], sortOrder: 4 },
+  { code: 'TAC_ABDOMEN_PELVIS_CC', name: 'Tomografía (TEM) abdomino-pélvica con contraste', ancillaryType: 'TOMOGRAFIA', section: 'TAC_TORAX_ABD', sectionLabel: 'Tórax y Abdomen', preparation: 'Ayuno de 6 h + Creatinina sérica reciente', requiresFasting: true, isCommon: true, keywords: ['tac', 'abdomen', 'pelvis', 'contraste'], sortOrder: 5 },
+  { code: 'UROTEM_SC', name: 'UroTEM (Tomografía urológica sin contraste)', ancillaryType: 'TOMOGRAFIA', section: 'TAC_TORAX_ABD', sectionLabel: 'Tórax y Abdomen', isCommon: true, keywords: ['urotem', 'calculo renal', 'litiasis', 'colico renal'], sortOrder: 6 },
+  { code: 'TAC_COLUMNA_LUMBAR', name: 'Tomografía (TEM) de columna lumbosacra', ancillaryType: 'TOMOGRAFIA', section: 'TAC_COLUMNA', sectionLabel: 'Columna y Osteoarticular', keywords: ['columna', 'lumbar', 'hernia', 'tac'], sortOrder: 7 },
+
+  // ==================== RESONANCIA MAGNÉTICA (RMN) ====================
+  { code: 'RMN_CEREBRO', name: 'Resonancia magnética (RMN) cerebral', ancillaryType: 'RESONANCIA', section: 'RMN_NEURO', sectionLabel: 'Neurología', isCommon: true, keywords: ['rmn', 'resonancia', 'cerebro', 'migraña', 'convulsion'], sortOrder: 1 },
+  { code: 'RMN_COLUMNA_LUMBAR', name: 'Resonancia magnética (RMN) de columna lumbosacra', ancillaryType: 'RESONANCIA', section: 'RMN_COLUMNA', sectionLabel: 'Columna vertebral', isCommon: true, keywords: ['rmn', 'hernia discal', 'ciatica', 'lumbalgia'], sortOrder: 2 },
+  { code: 'RMN_COLUMNA_CERVICAL', name: 'Resonancia magnética (RMN) de columna cervical', ancillaryType: 'RESONANCIA', section: 'RMN_COLUMNA', sectionLabel: 'Columna vertebral', keywords: ['rmn', 'cervical', 'radiculopatia'], sortOrder: 3 },
+  { code: 'RMN_RODILLA', name: 'Resonancia magnética (RMN) de rodilla', ancillaryType: 'RESONANCIA', section: 'RMN_MSK', sectionLabel: 'Musculoesquelético', isCommon: true, keywords: ['rmn', 'rodilla', 'menisco', 'ligamento'], sortOrder: 4 },
+  { code: 'RMN_HOMBRO', name: 'Resonancia magnética (RMN) de hombro', ancillaryType: 'RESONANCIA', section: 'RMN_MSK', sectionLabel: 'Musculoesquelético', keywords: ['rmn', 'hombro', 'manguito rotador'], sortOrder: 5 },
+  { code: 'RMN_ABDOMEN_COLANGIO', name: 'Colangiorresonancia magnética', ancillaryType: 'RESONANCIA', section: 'RMN_ABDOMEN', sectionLabel: 'Abdomen y Pelvis', preparation: 'Ayuno de 6 horas', requiresFasting: true, keywords: ['colangioresonancia', 'via biliar', 'vesicula'], sortOrder: 6 },
+
+  // ==================== CARDIOLOGÍA ====================
+  { code: 'CARD_EKG_12', name: 'Electrocardiograma (EKG de 12 derivaciones) + informe', ancillaryType: 'CARDIOLOGIA', section: 'CARD_BASICO', sectionLabel: 'Cardiología diagnóstica', isCommon: true, keywords: ['ekg', 'ecg', 'electrocardiograma', 'arritmia', 'dolor toracico'], sortOrder: 1 },
+  { code: 'CARD_RIESGO_QUIRURGICO', name: 'Evaluación cardiológica y Riesgo Quirúrgico (incluye EKG)', ancillaryType: 'CARDIOLOGIA', section: 'CARD_BASICO', sectionLabel: 'Cardiología diagnóstica', isCommon: true, keywords: ['riesgo quirurgico', 'preoperatorio', 'rq'], sortOrder: 2 },
+  { code: 'CARD_ECOCARDIOGRAMA', name: 'Ecocardiograma transtorácico Doppler color', ancillaryType: 'CARDIOLOGIA', section: 'CARD_IMAGEN', sectionLabel: 'Cardiología avanzada', isCommon: true, keywords: ['ecocardiograma', 'soplo', 'insuficiencia cardiaca'], sortOrder: 3 },
+  { code: 'CARD_MAPA_24H', name: 'Monitoreo ambulatorio de presión arterial (MAPA 24 h)', ancillaryType: 'CARDIOLOGIA', section: 'CARD_MONITOREO', sectionLabel: 'Monitoreo ambulatorio', isCommon: true, keywords: ['mapa', 'presion arterial', 'hipertension'], sortOrder: 4 },
+  { code: 'CARD_HOLTER_24H', name: 'Holter electrocardiográfico de 24 horas', ancillaryType: 'CARDIOLOGIA', section: 'CARD_MONITOREO', sectionLabel: 'Monitoreo ambulatorio', isCommon: true, keywords: ['holter', 'palpitaciones', 'arritmia'], sortOrder: 5 },
+  { code: 'CARD_PRUEBA_ESFUERZO', name: 'Prueba de esfuerzo (Ergometría)', ancillaryType: 'CARDIOLOGIA', section: 'CARD_AVANZADO', sectionLabel: 'Cardiología avanzada', preparation: 'Ropa cómoda y zapatillas; no café 12 h antes', keywords: ['ergometria', 'prueba de esfuerzo', 'isquemia'], sortOrder: 6 },
+
+  // ==================== ENDOSCOPÍA ====================
+  { code: 'ENDO_ALTA', name: 'Endoscopía digestiva alta (videoendoscopía + biopsia si aplica)', ancillaryType: 'ENDOSCOPIA', section: 'ENDO_DIGESTIVA', sectionLabel: 'Endoscopía digestiva', preparation: 'Ayuno estricto de 8 horas', requiresFasting: true, isCommon: true, keywords: ['endoscopia', 'gastritis', 'ulcera', 'helicobacter', 'reflujo'], sortOrder: 1 },
+  { code: 'ENDO_TEST_UREASA', name: 'Test rápido de ureasa (Helicobacter pylori) en endoscopía', ancillaryType: 'ENDOSCOPIA', section: 'ENDO_DIGESTIVA', sectionLabel: 'Endoscopía digestiva', keywords: ['ureasa', 'helicobacter'], sortOrder: 2 },
+  { code: 'ENDO_COLONOSCOPIA', name: 'Colonoscopía total (con preparación colónica)', ancillaryType: 'ENDOSCOPIA', section: 'ENDO_DIGESTIVA', sectionLabel: 'Endoscopía digestiva', preparation: 'Dieta líquida + preparación evacuante 24 h antes', requiresFasting: true, isCommon: true, keywords: ['colonoscopia', 'polipo', 'sangrado rectal', 'tamizaje colon'], sortOrder: 3 },
+
+  // ==================== ANATOMÍA PATOLÓGICA ====================
+  { code: 'PAT_PAP', name: 'Papanicolaou cervical (citología exfoliativa)', ancillaryType: 'ANATOMIA_PATOLOGICA', section: 'PAT_CITOLOGIA', sectionLabel: 'Citología y Tamizaje', specimen: 'Extendidos cervicales', preparation: 'No relaciones sexuales ni óvulos 48 h antes; sin menstruación', isCommon: true, keywords: ['pap', 'papanicolaou', 'cuello uterino', 'ginecologia'], sortOrder: 1 },
+  { code: 'PAT_PAP_BASE_LIQUIDA', name: 'Citología en base líquida + Tipificación VPH', ancillaryType: 'ANATOMIA_PATOLOGICA', section: 'PAT_CITOLOGIA', sectionLabel: 'Citología y Tamizaje', specimen: 'Muestra cervical en medio líquido', isCommon: true, keywords: ['vph', 'pap', 'base liquida'], sortOrder: 2 },
+  { code: 'PAT_BIOPSIA_PEQUENA', name: 'Estudio anatomopatológico de biopsia pequeña (piel / mucosa / pólipo)', ancillaryType: 'ANATOMIA_PATOLOGICA', section: 'PAT_BIOPSIA', sectionLabel: 'Biopsias', specimen: 'Tejido fijado en formol 10%', isCommon: true, keywords: ['biopsia', 'patologia', 'lunar', 'polipo'], sortOrder: 3 },
+  { code: 'PAT_BAAF_TIROIDES', name: 'Citología por punción aspiración con aguja fina (BAAF)', ancillaryType: 'ANATOMIA_PATOLOGICA', section: 'PAT_CITOLOGIA', sectionLabel: 'Citología y Tamizaje', specimen: 'Extendidos de punción', keywords: ['baaf', 'tiroides', 'ganglio', 'mama'], sortOrder: 4 },
+
+  // ==================== PROCEDIMIENTOS ====================
+  { code: 'PROC_ESPIROMETRIA_BD', name: 'Espirometría basal y post-broncodilatador', ancillaryType: 'PROCEDIMIENTOS', section: 'PROC_RESP', sectionLabel: 'Procedimientos diagnósticos', preparation: 'Suspender broncodilatadores 6-12 h antes según indicación', isCommon: true, keywords: ['espirometria', 'asma', 'epoc', 'neumologia'], sortOrder: 1 },
+  { code: 'PROC_AUDIOMETRIA', name: 'Audiometría tonal liminar', ancillaryType: 'PROCEDIMIENTOS', section: 'PROC_ORL', sectionLabel: 'Otorrinolaringología', isCommon: true, keywords: ['audiometria', 'sordera', 'hipoacusia', 'oido'], sortOrder: 2 },
+  { code: 'PROC_NEBULIZACION', name: 'Nebulización terapéutica en tópico (sesión)', ancillaryType: 'PROCEDIMIENTOS', section: 'PROC_TOPICO', sectionLabel: 'Tópico y Enfermería', isCommon: true, keywords: ['nebulizacion', 'asma', 'broncoespasmo'], sortOrder: 3 },
+  { code: 'PROC_CURACION_HERIDA', name: 'Curación de herida / retiro de puntos', ancillaryType: 'PROCEDIMIENTOS', section: 'PROC_TOPICO', sectionLabel: 'Tópico y Enfermería', isCommon: true, keywords: ['curacion', 'herida', 'puntos', 'sutura'], sortOrder: 4 },
+  { code: 'PROC_LAVADO_OIDO', name: 'Lavado de oído (extracción de tapón de cerumen)', ancillaryType: 'PROCEDIMIENTOS', section: 'PROC_ORL', sectionLabel: 'Otorrinolaringología', isCommon: true, keywords: ['lavado de oido', 'cerumen', 'tapon'], sortOrder: 5 },
+  { code: 'PROC_APLICACION_IM_EV', name: 'Aplicación de medicamento inyectable (IM / EV)', ancillaryType: 'PROCEDIMIENTOS', section: 'PROC_TOPICO', sectionLabel: 'Tópico y Enfermería', isCommon: true, keywords: ['inyectable', 'ampolla', 'suero', 'hidratacion'], sortOrder: 6 },
 ];
 
 export const PANEL_SEEDS: PanelSeed[] = [
@@ -362,5 +435,45 @@ export const PANEL_SEEDS: PanelSeed[] = [
     ancillaryType: 'RADIOGRAFIA',
     keywords: ['torax', 'rx', 'neumonia'],
     studyCodes: ['RX_TORAX_PA_LAT'],
+  },
+  {
+    code: 'CARDIO_EVAL_COMPLETA',
+    name: 'Evaluación cardiológica básica (EKG + Ecocardiograma)',
+    description: 'Electrocardiograma de 12 derivaciones y ecocardiograma Doppler color.',
+    ancillaryType: 'CARDIOLOGIA',
+    keywords: ['cardio', 'ekg', 'ecocardiograma', 'corazon'],
+    studyCodes: ['CARD_EKG_12', 'CARD_ECOCARDIOGRAMA'],
+  },
+  {
+    code: 'CARDIO_RIESGO_QX',
+    name: 'Riesgo quirúrgico cardiológico',
+    description: 'Evaluación cardiológica preoperatoria con EKG.',
+    ancillaryType: 'CARDIOLOGIA',
+    keywords: ['riesgo quirurgico', 'preoperatorio'],
+    studyCodes: ['CARD_RIESGO_QUIRURGICO'],
+  },
+  {
+    code: 'ENDO_GASTRITIS_HP',
+    name: 'Endoscopía alta + Test de ureasa (H. pylori)',
+    description: 'Videoendoscopía digestiva alta con descarte de Helicobacter pylori.',
+    ancillaryType: 'ENDOSCOPIA',
+    keywords: ['endoscopia', 'gastritis', 'pylori'],
+    studyCodes: ['ENDO_ALTA', 'ENDO_TEST_UREASA'],
+  },
+  {
+    code: 'PAT_TAMIZAJE_CERVICAL',
+    name: 'Tamizaje de cáncer de cuello uterino (PAP)',
+    description: 'Citología cervical Papanicolaou.',
+    ancillaryType: 'ANATOMIA_PATOLOGICA',
+    keywords: ['pap', 'papanicolaou', 'ginecologia'],
+    studyCodes: ['PAT_PAP'],
+  },
+  {
+    code: 'TAC_COLICO_RENAL',
+    name: 'Descarte de litiasis renal (UroTEM)',
+    description: 'Tomografía urológica sin contraste.',
+    ancillaryType: 'TOMOGRAFIA',
+    keywords: ['urotem', 'calculo', 'litiasis'],
+    studyCodes: ['UROTEM_SC'],
   },
 ];

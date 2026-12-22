@@ -15,7 +15,7 @@ export interface BrandHeaderProps {
 }
 
 /**
- * Encabezado institucional reutilizable para documentos médicos, informes,
+ * Encabezado membretado institucional reutilizable para documentos médicos, informes,
  * órdenes auxiliares, reportes administrativos y comprobantes internos de pago.
  * Nunca inventa datos de contacto no configurados.
  */
@@ -34,28 +34,23 @@ export function BrandHeader({
 
   const contactItems = [
     { label: 'RUC', value: config?.clinicRuc },
-    { label: 'Dirección', value: config?.clinicAddress },
-    { label: 'Teléfono', value: config?.clinicPhone },
+    { label: 'Dir.', value: config?.clinicAddress },
+    { label: 'Tel.', value: config?.clinicPhone },
     { label: 'WhatsApp', value: config?.clinicWhatsapp },
     { label: 'Correo', value: config?.clinicEmail },
   ];
   const populatedContacts = contactItems.filter((item) => Boolean(item.value?.trim()));
 
   return (
-    <header
-      className={cn(
-        'overflow-hidden rounded-xl border border-border bg-white text-foreground',
-        className,
-      )}
-    >
-      {/* Top corporate bar */}
-      <div className="flex h-1.5 w-full">
-        <div className="h-full w-3/5 bg-[#123D67]" />
-        <div className="h-full w-[28%] bg-[#239E9C]" />
-        <div className="h-full w-[12%] bg-[#D9B96C]" />
+    <header className={cn('bg-white text-[#142638]', className)}>
+      {/* Banda superior tricolor oficial */}
+      <div className="flex h-1.5 w-full overflow-hidden rounded-t-md">
+        <div className="h-full w-[62%] bg-[#163F73]" />
+        <div className="h-full w-[26%] bg-[#138092]" />
+        <div className="h-full w-[12%] bg-[#E7AE39]" />
       </div>
 
-      <div className="flex flex-col gap-4 p-4 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex flex-col gap-4 pb-3.5 pt-4 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0 space-y-2">
           <BrandLogo
             orientation="horizontal"
@@ -64,42 +59,54 @@ export function BrandHeader({
             clinicName={clinicName}
             customSubtitle={customSubtitle}
             establishedLabel={establishedLabel}
-            symbolSize={54}
+            symbolSize={56}
           />
-          <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-muted-foreground">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 pl-0.5 text-[11px] text-[#536778]">
             {populatedContacts.length > 0 ? (
-              populatedContacts.map((item) => (
-                <span key={item.label}>
-                  <strong className="font-semibold text-foreground">{item.label}:</strong>{' '}
-                  {item.value}
-                </span>
+              populatedContacts.map((item, idx) => (
+                <React.Fragment key={item.label}>
+                  {idx > 0 ? <span className="text-[#CBD5E1]">·</span> : null}
+                  <span>
+                    <strong className="font-semibold text-[#163F73]">{item.label}:</strong>{' '}
+                    {item.value}
+                  </span>
+                </React.Fragment>
               ))
             ) : (
-              <span className="italic">
-                Dirección / Teléfono / WhatsApp / Correo / RUC: Espacios configurables en Ajustes
-                Institucionales
+              <span className="text-[#7A8D9C]">
+                Establecimiento de Salud Privado · Atención Ambulatoria Especializada
               </span>
             )}
           </div>
         </div>
 
         {documentTypeLabel || documentCode || issuedAtLabel ? (
-          <div className="shrink-0 rounded-lg border border-border bg-[#F5F7F8] px-3.5 py-2.5 text-left sm:min-w-[205px] sm:text-right">
+          <div className="shrink-0 overflow-hidden rounded-lg border border-[#D6E1E8] bg-[#F7FAFC] text-left sm:min-w-[215px] sm:text-center">
             {documentTypeLabel ? (
-              <p className="font-brand text-xs font-bold uppercase tracking-wider text-[#123D67]">
-                {documentTypeLabel}
-              </p>
+              <div className="bg-[#163F73] px-3.5 py-1.5">
+                <p className="font-brand text-[11px] font-bold uppercase tracking-[0.14em] text-white">
+                  {documentTypeLabel}
+                </p>
+              </div>
             ) : null}
-            {documentCode ? (
-              <p className="mt-0.5 font-mono text-sm font-bold text-[#239E9C]">{documentCode}</p>
-            ) : null}
-            {issuedAtLabel ? (
-              <p className="mt-0.5 text-[11px] text-muted-foreground tabular-nums">
-                {issuedAtLabel}
-              </p>
-            ) : null}
+            <div className="space-y-0.5 px-3.5 py-2">
+              {documentCode ? (
+                <p className="font-mono text-sm font-bold tracking-tight text-[#138092]">
+                  {documentCode}
+                </p>
+              ) : null}
+              {issuedAtLabel ? (
+                <p className="text-[11px] text-[#536778] tabular-nums">{issuedAtLabel}</p>
+              ) : null}
+            </div>
           </div>
         ) : null}
+      </div>
+
+      {/* Doble línea divisoria clínica */}
+      <div className="space-y-0.5">
+        <div className="h-[1.5px] w-full bg-[#163F73]" />
+        <div className="h-[0.5px] w-full bg-[#138092]/70" />
       </div>
     </header>
   );

@@ -468,56 +468,117 @@ function ClinicalHistoryContent(): React.JSX.Element {
             rneNumber: inspectConsultation.doctor.rneNumber,
           }}
         >
-          <div className="rounded-lg border border-border bg-[#F5F7F8] p-3 text-xs">
-            <p className="font-semibold text-[#123D67]">
-              Paciente: {historyQuery.data?.patient.fullName ?? '—'} (HC:{' '}
-              {historyQuery.data?.patient.medicalRecordNumber ?? '—'})
-            </p>
-            <p className="mt-1 text-muted-foreground">
-              Especialidad: {inspectConsultation.specialty.name} · Estado:{' '}
-              {inspectConsultation.status}
-            </p>
-          </div>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <div className="rounded-lg border border-border p-3">
-              <p className="text-[11px] font-bold uppercase text-[#123D67]">Subjetivo / Motivo</p>
-              <p className="mt-1 whitespace-pre-wrap text-xs">
-                {inspectConsultation.soap.subjective || inspectConsultation.chiefComplaint || '—'}
+          {/* Ficha de filiación del paciente */}
+          <div className="print-avoid-break grid gap-3 rounded-lg border border-[#D6E1E8] bg-[#F7FAFC] p-3.5 text-xs sm:grid-cols-3">
+            <div className="sm:col-span-2">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-[#7A8D9C]">
+                Paciente
+              </p>
+              <p className="mt-0.5 text-sm font-bold text-[#142638]">
+                {historyQuery.data?.patient.fullName ?? '—'}
+              </p>
+              <p className="mt-0.5 text-[#536778]">
+                Historia Clínica:{' '}
+                <strong className="font-semibold text-[#163F73]">
+                  {historyQuery.data?.patient.medicalRecordNumber ?? '—'}
+                </strong>
               </p>
             </div>
-            <div className="rounded-lg border border-border p-3">
-              <p className="text-[11px] font-bold uppercase text-[#123D67]">
-                Objetivo / Examen Físico
-              </p>
-              <p className="mt-1 whitespace-pre-wrap text-xs">
-                {inspectConsultation.soap.objective || inspectConsultation.physicalExam || '—'}
-              </p>
-            </div>
-            <div className="rounded-lg border border-border p-3">
-              <p className="text-[11px] font-bold uppercase text-[#123D67]">Evaluación</p>
-              <p className="mt-1 whitespace-pre-wrap text-xs">
-                {inspectConsultation.soap.assessment || inspectConsultation.assessment || '—'}
-              </p>
-            </div>
-            <div className="rounded-lg border border-border p-3">
-              <p className="text-[11px] font-bold uppercase text-[#123D67]">Plan</p>
-              <p className="mt-1 whitespace-pre-wrap text-xs">
-                {inspectConsultation.soap.plan || inspectConsultation.clinicalPlan || '—'}
-              </p>
+            <div className="space-y-1 border-t border-[#D6E1E8] pt-2 sm:border-l sm:border-t-0 sm:pl-3 sm:pt-0">
+              <div>
+                <p className="text-[10px] font-bold uppercase tracking-wider text-[#7A8D9C]">
+                  Especialidad
+                </p>
+                <p className="font-semibold text-[#138092]">{inspectConsultation.specialty.name}</p>
+              </div>
+              <div>
+                <p className="text-[10px] font-bold uppercase tracking-wider text-[#7A8D9C]">
+                  Estado de atención
+                </p>
+                <p className="font-semibold text-[#142638]">{inspectConsultation.status}</p>
+              </div>
             </div>
           </div>
+
+          {/* Evaluación clínica SOAP */}
+          <div className="space-y-2.5">
+            <div className="flex items-center gap-2 border-b border-[#D6E1E8] pb-1.5">
+              <span className="h-3.5 w-1 rounded-full bg-[#138092]" />
+              <p className="text-xs font-bold uppercase tracking-wider text-[#163F73]">
+                Evaluación Clínica (Formato SOAP)
+              </p>
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="print-avoid-break rounded-lg border border-[#D6E1E8] border-l-[3px] border-l-[#163F73] bg-white p-3">
+                <p className="text-[10.5px] font-bold uppercase tracking-wider text-[#163F73]">
+                  S · Subjetivo / Motivo de Consulta
+                </p>
+                <p className="mt-1.5 whitespace-pre-wrap text-xs text-[#142638]">
+                  {inspectConsultation.soap.subjective || inspectConsultation.chiefComplaint || '—'}
+                </p>
+              </div>
+              <div className="print-avoid-break rounded-lg border border-[#D6E1E8] border-l-[3px] border-l-[#138092] bg-white p-3">
+                <p className="text-[10.5px] font-bold uppercase tracking-wider text-[#163F73]">
+                  O · Objetivo / Examen Físico
+                </p>
+                <p className="mt-1.5 whitespace-pre-wrap text-xs text-[#142638]">
+                  {inspectConsultation.soap.objective || inspectConsultation.physicalExam || '—'}
+                </p>
+              </div>
+              <div className="print-avoid-break rounded-lg border border-[#D6E1E8] border-l-[3px] border-l-[#163F73] bg-white p-3">
+                <p className="text-[10.5px] font-bold uppercase tracking-wider text-[#163F73]">
+                  A · Apreciación / Evaluación Clínica
+                </p>
+                <p className="mt-1.5 whitespace-pre-wrap text-xs text-[#142638]">
+                  {inspectConsultation.soap.assessment || inspectConsultation.assessment || '—'}
+                </p>
+              </div>
+              <div className="print-avoid-break rounded-lg border border-[#D6E1E8] border-l-[3px] border-l-[#E7AE39] bg-[#FDF8EB]/45 p-3">
+                <p className="text-[10.5px] font-bold uppercase tracking-wider text-[#163F73]">
+                  P · Plan Terapéutico y Seguimiento
+                </p>
+                <p className="mt-1.5 whitespace-pre-wrap text-xs text-[#142638]">
+                  {inspectConsultation.soap.plan || inspectConsultation.clinicalPlan || '—'}
+                </p>
+              </div>
+            </div>
+          </div>
+
           {inspectConsultation.diagnoses.length > 0 ? (
-            <div>
-              <p className="mb-1 text-[11px] font-bold uppercase text-[#123D67]">
-                Diagnósticos CIE-10
-              </p>
-              <ul className="list-disc space-y-0.5 pl-5 text-xs">
-                {inspectConsultation.diagnoses.map((d) => (
-                  <li key={d.id}>
-                    [{d.code}] {d.description} ({d.diagnosisTypeLabel})
-                  </li>
-                ))}
-              </ul>
+            <div className="print-avoid-break space-y-2">
+              <div className="flex items-center gap-2 border-b border-[#D6E1E8] pb-1.5">
+                <span className="h-3.5 w-1 rounded-full bg-[#138092]" />
+                <p className="text-xs font-bold uppercase tracking-wider text-[#163F73]">
+                  Diagnósticos Clínicos (CIE-10)
+                </p>
+              </div>
+              <div className="overflow-hidden rounded-lg border border-[#D6E1E8]">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-[#F7FAFC] text-[10.5px] uppercase tracking-wider text-[#536778]">
+                    <tr>
+                      <th className="w-24 px-3 py-2 font-bold">CIE-10</th>
+                      <th className="px-3 py-2 font-bold">Descripción Diagnóstica</th>
+                      <th className="w-28 px-3 py-2 text-right font-bold">Tipo</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {inspectConsultation.diagnoses.map((d) => (
+                      <tr key={d.id} className="border-t border-[#E7EEF3]">
+                        <td className="px-3 py-2">
+                          <span className="inline-block rounded border border-[#B8DFE4] bg-[#EDF7F8] px-1.5 py-0.5 font-mono text-[11px] font-bold text-[#163F73]">
+                            {d.code}
+                          </span>
+                        </td>
+                        <td className="px-3 py-2 font-medium text-[#142638]">{d.description}</td>
+                        <td className="px-3 py-2 text-right text-[11px] font-semibold uppercase text-[#536778]">
+                          {d.diagnosisTypeLabel}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </div>
           ) : null}
         </PrintableDocumentModal>
