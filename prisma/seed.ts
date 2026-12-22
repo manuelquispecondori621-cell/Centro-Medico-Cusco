@@ -518,9 +518,9 @@ export async function runSeed(prisma: PrismaClient): Promise<void> {
       const slice = fullCie10.slice(i, i + batchSize);
       await prisma.cie10Catalog.createMany({
         data: slice.map(([code, description, chapter]) => ({
-          code,
-          description,
-          chapter: chapter ?? null,
+          code: code.slice(0, 10),
+          description: description.slice(0, 400),
+          chapter: chapter ? chapter.slice(0, 10) : null,
           catalogVersion: 'CIE10-ES-OFICIAL',
           isSelectable: true,
           isActive: true,
