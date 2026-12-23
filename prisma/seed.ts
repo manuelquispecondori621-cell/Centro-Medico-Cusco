@@ -3,6 +3,7 @@ import path from 'path';
 import argon2 from 'argon2';
 import { PrismaClient, UserStatus } from '@prisma/client';
 import { CIE10_COMMON } from './seed-data/cie10-common';
+import { PERU_SPECIALTIES } from './seed-data/specialties-peru';
 import { BASE_MEDICATIONS } from './seed-data/medications-base';
 import { MEDICATION_GROUP_SEEDS } from './seed-data/medication-groups';
 import { STUDY_SEEDS, PANEL_SEEDS } from './seed-data/lab-studies';
@@ -489,6 +490,22 @@ export async function runSeed(prisma: PrismaClient): Promise<void> {
       location: 'Admisión / Recepción',
       createdByUserId: adminUser.id,
     },
+  });
+
+  // -------------------------------------------------------------------------
+  // Catálogo completo de especialidades médicas del Perú (CMP / RNE)
+  // -------------------------------------------------------------------------
+  await prisma.specialty.createMany({
+    data: PERU_SPECIALTIES.map((sp) => ({
+      code: sp.code,
+      name: sp.name,
+      description: sp.description,
+      defaultDurationMin: sp.defaultDurationMin,
+      isActive: true,
+      createdByUserId: adminUser.id,
+      updatedByUserId: adminUser.id,
+    })),
+    skipDuplicates: true,
   });
 
   // -------------------------------------------------------------------------

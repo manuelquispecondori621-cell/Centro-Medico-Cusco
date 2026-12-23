@@ -21,6 +21,7 @@ import { clinicalApi, type DoctorRecord, type SpecialtyRecord } from '@/lib/clin
 export default function SpecialtiesPage(): React.JSX.Element {
   const [specialties, setSpecialties] = React.useState<SpecialtyRecord[]>([]);
   const [doctors, setDoctors] = React.useState<DoctorRecord[]>([]);
+  const [search, setSearch] = React.useState('');
   const [selected, setSelected] = React.useState<SpecialtyRecord | null>(null);
   const [assignedDoctorIds, setAssignedDoctorIds] = React.useState<string[]>([]);
   const [error, setError] = React.useState<string | null>(null);
@@ -111,13 +112,39 @@ export default function SpecialtiesPage(): React.JSX.Element {
     await loadData();
   }
 
+  const filteredSpecialties = React.useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return specialties;
+    return specialties.filter(
+      (s) =>
+        s.code.toLowerCase().includes(q) ||
+        s.name.toLowerCase().includes(q) ||
+        (s.description ?? '').toLowerCase().includes(q),
+    );
+  }, [specialties, search]);
+
+  const activeCount = React.useMemo(
+    () => specialties.filter((s) => s.isActive).length,
+    [specialties],
+  );
+
   return (
     <div className="mx-auto max-w-6xl space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold text-foreground">Especialidades Médicas</h1>
-        <p className="text-sm text-muted-foreground">
-          Crear, editar, activar/desactivar especialidades y relacionar médicos habilitados.
-        </p>
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold text-[#163F73]">Especialidades Médicas</h1>
+          <p className="text-sm text-muted-foreground">
+            Catálogo completo de especialidades médicas, quirúrgicas y de apoyo clínico ({activeCount}{' '}
+            activas de {specialties.length}).
+          </p>
+        </div>
+        <div className="w-full sm:w-72">
+          <Input
+            placeholder="Buscar especialidad o código..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+        </div>
       </div>
 
       {error ? <Alert variant="error">{error}</Alert> : null}
@@ -179,7 +206,7 @@ export default function SpecialtiesPage(): React.JSX.Element {
           </TableRow>
         </TableHeader>
         <TableBody>
-          {specialties.map((s) => (
+          {filteredSpecialties.map((s) => (
             <TableRow key={s.id}>
               <TableCell className="font-mono text-xs font-semibold">{s.code}</TableCell>
               <TableCell className="font-medium">{s.name}</TableCell>
