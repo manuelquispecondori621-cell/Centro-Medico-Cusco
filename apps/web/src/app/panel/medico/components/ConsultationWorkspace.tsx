@@ -82,11 +82,47 @@ interface BrowserSpeechRecognition {
   continuous: boolean;
   interimResults: boolean;
   onresult: ((event: { results: ArrayLike<{ 0?: { transcript?: string } }> }) => void) | null;
-  onerror: (() => void) | null;
+  onerror: ((event: { error?: string }) => void) | null;
   onend: (() => void) | null;
   start: () => void;
   stop: () => void;
 }
+
+const PHYSICAL_EXAM_PRESETS: Array<{ label: string; group: string; text: string }> = [
+  {
+    label: 'Estado general normal',
+    group: 'general',
+    text: 'Estado general: paciente despierto, LOTEP, afebril, normohidratado.',
+  },
+  {
+    label: 'Orofaringe normal',
+    group: 'orofaringe',
+    text: 'Orofaringe: mucosa rosada, amígdalas eutróficas sin exudados.',
+  },
+  {
+    label: 'Orofaringe congestiva',
+    group: 'orofaringe',
+    text: 'Orofaringe: congestiva/eritematosa, amígdalas hipertróficas.',
+  },
+  {
+    label: 'Pulmones limpios',
+    group: 'pulmones',
+    text: 'Pulmones: murmullo vesicular pasa bien en ambos campos, sin ruidos agregados.',
+  },
+  {
+    label: 'Sibilantes / roncus',
+    group: 'pulmones',
+    text: 'Pulmones: presencia de sibilantes y/o roncus diseminados.',
+  },
+  {
+    label: 'Abdomen normal',
+    group: 'abdomen',
+    text: 'Abdomen: blando, depresible, no doloroso a la palpación, RHA (+).',
+  },
+];
+
+const STANDARD_WARNING_SIGNS =
+  'Signos de alarma: acudir de inmediato por emergencia ante fiebre persistente >38.5 °C, dificultad para respirar, dolor intenso o empeoramiento general.';
 
 function mapPrismaDiagType(t: string): 'PRESUNTIVO' | 'DEFINITIVO' | 'REPETITIVO' {
   if (t === 'DEFINITIVE') return 'DEFINITIVO';
@@ -402,8 +438,10 @@ export function ConsultationWorkspace({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [busy, handleSaveDraft, isFinalized]);
 
-  function toggleVoiceDictation(): void {
+  function toggleVoiceDictation(targetField: SoapFieldKey = activeSoapField): void {
     if (isFinalized) return;
+    setActiveSoapField(targetField);
+
     if (dictating) {
       try {
         recognitionRef.current?.stop();
@@ -420,33 +458,60 @@ export function ConsultationWorkspace({
     };
     const SpeechRec = win.SpeechRecognition ?? win.webkitSpeechRecognition;
     if (!SpeechRec) {
-      setError('Tu navegador no soporta dictado por voz (usa Chrome o Edge).');
+      setError(
+        'Tu navegador no soporta dictado por voz. Usa Google Chrome o Microsoft Edge en HTTPS.',
+      );
       return;
     }
 
-    const recognition = new SpeechRec();
-    recognition.lang = 'es-PE';
-    recognition.continuous = true;
-    recognition.interimResults = false;
-    recognition.onresult = (event) => {
-      const last = event.results[event.results.length - 1];
-      const transcript = last?.[0]?.transcript?.trim();
-      if (!transcript) return;
-      setFields((prev) => ({
-        ...prev,
-        [activeSoapField]: prev[activeSoapField]
-          ? `${prev[activeSoapField].trim()} ${transcript}`
-          : transcript,
-      }));
-      setIsDirty(true);
-    };
-    recognition.onerror = () => setDictating(false);
-    recognition.onend = () => setDictating(false);
+    try {
+      const recognition = new SpeechRec();
+      recognition.lang = 'es-PE';
+      recognition.continuous = false;
+      recognition.interimResults = false;
+      recognition.onresult = (event) => {
+        const last = event.results[event.results.length - 1];
+        const transcript = last?.[0]?.transcript?.trim();
+        if (!transcript) return;
+        setFields((prev) => ({
+          ...prev,
+          [targetField]: prev[targetField]
+            ? `${prev[targetField].trim()} ${transcript}`
+            : transcript,
+        }));
+        setIsDirty(true);
+        setNotice('Texto dictado agregado correctamente.');
+      };
+      recognition.onerror = (ev) => {
+        setDictating(false);
+        const code = ev?.error ?? '';
+        if (code === 'not-allowed' || code === 'service-not-allowed') {
+          setError(
+            'Permiso de micrófono denegado. Haz clic en el candado junto a la dirección web y permite el micrófono.',
+          );
+        } else if (code === 'audio-capture') {
+          setError('No se detectó ningún micrófono conectado en este equipo.');
+        } else if (code === 'no-speech') {
+          setError('No se escuchó voz. Haz clic en Dictar y habla cerca del micrófono.');
+        } else if (code === 'network') {
+          setError(
+            'El servicio de dictado del navegador no respondió (requiere Chrome/Edge con conexión estable).',
+          );
+        } else {
+          setError('No se pudo activar el dictado por voz en este navegador.');
+        }
+      };
+      recognition.onend = () => setDictating(false);
 
-    recognitionRef.current = recognition;
-    setError(null);
-    setDictating(true);
-    recognition.start();
+      recognitionRef.current = recognition;
+      setError(null);
+      setNotice('Escuchando... hable ahora cerca del micrófono.');
+      setDictating(true);
+      recognition.start();
+    } catch {
+      setDictating(false);
+      setError('No se pudo iniciar el micrófono. Verifique permisos del navegador.');
+    }
   }
 
   async function handleFinalize(): Promise<void> {
@@ -774,23 +839,40 @@ export function ConsultationWorkspace({
         ? 'Masculino'
         : (resolvedSex ?? '—');
 
-  function insertNormalPhysicalExam(): void {
-    const baseText =
-      'Paciente despierto, LOTEP, afebril, normohidratado. Orofaringe sin exudados. Tórax simétrico, murmullo vesicular pasa bien en ambos campos pulmonares, sin ruidos agregados. Abdomen blando, depresible, no doloroso.';
-    setFields((f) => ({
-      ...f,
-      soapObjective: f.soapObjective.trim() ? `${f.soapObjective.trim()}\n${baseText}` : baseText,
-    }));
+  function togglePhysicalExamPreset(preset: (typeof PHYSICAL_EXAM_PRESETS)[number]): void {
+    setFields((prev) => {
+      const currentLines = prev.soapObjective
+        .split('\n')
+        .map((l) => l.trim())
+        .filter(Boolean);
+      const alreadyPresent = currentLines.includes(preset.text);
+
+      // Si ya estaba, lo quita (toggle); si no, reemplaza cualquier otra opción del mismo grupo sin duplicar
+      const sameGroupTexts = new Set(
+        PHYSICAL_EXAM_PRESETS.filter((p) => p.group === preset.group).map((p) => p.text),
+      );
+      const filtered = currentLines.filter((l) => !sameGroupTexts.has(l));
+      const nextLines = alreadyPresent ? filtered : [...filtered, preset.text];
+      return { ...prev, soapObjective: nextLines.join('\n') };
+    });
     setIsDirty(true);
   }
 
-  function insertStandardWarningSigns(): void {
-    const baseText =
-      'Signos de alarma explicados: acudir por emergencia ante fiebre persistente >38.5 °C, dificultad respiratoria, dolor intenso o empeoramiento del estado general.';
-    setFields((f) => ({
-      ...f,
-      soapPlan: f.soapPlan.trim() ? `${f.soapPlan.trim()}\n${baseText}` : baseText,
-    }));
+  function toggleStandardWarningSigns(): void {
+    setFields((prev) => {
+      const current = prev.recommendations.trim();
+      if (current.includes(STANDARD_WARNING_SIGNS)) {
+        const cleaned = current
+          .replace(STANDARD_WARNING_SIGNS, '')
+          .replace(/\n{2,}/g, '\n')
+          .trim();
+        return { ...prev, recommendations: cleaned };
+      }
+      return {
+        ...prev,
+        recommendations: current ? `${current}\n${STANDARD_WARNING_SIGNS}` : STANDARD_WARNING_SIGNS,
+      };
+    });
     setIsDirty(true);
   }
 
@@ -1436,17 +1518,16 @@ export function ConsultationWorkspace({
                         size="sm"
                         variant={dictating && activeSoapField === 'soapSubjective' ? 'destructive' : 'outline'}
                         className="h-7 bg-white text-[11px]"
-                        onClick={() => {
-                          setActiveSoapField('soapSubjective');
-                          toggleVoiceDictation();
-                        }}
+                        onClick={() => toggleVoiceDictation('soapSubjective')}
                       >
                         {dictating && activeSoapField === 'soapSubjective' ? (
                           <MicOff className="h-3 w-3" />
                         ) : (
                           <Mic className="h-3 w-3" />
                         )}
-                        Dictar
+                        {dictating && activeSoapField === 'soapSubjective'
+                          ? 'Escuchando...'
+                          : 'Dictar'}
                       </Button>
                     ) : null}
                   </div>
@@ -1454,7 +1535,7 @@ export function ConsultationWorkspace({
                     <Textarea
                       rows={3}
                       disabled={isFinalized}
-                      className="border-0 p-1 text-sm shadow-none focus-visible:ring-0"
+                      className="resize-y border-0 p-1 text-sm shadow-none focus-visible:ring-0"
                       placeholder="Ej. Paciente refiere dolor de garganta, tos seca y sensación de alza térmica desde hace 2 días..."
                       value={fields.soapSubjective}
                       onFocus={() => setActiveSoapField('soapSubjective')}
@@ -1468,32 +1549,43 @@ export function ConsultationWorkspace({
 
                 {/* O — OBJETIVO / EXAMEN FÍSICO */}
                 <div className="overflow-hidden rounded-lg border border-border bg-white">
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-[#F0F7F9] px-3 py-1.5">
-                    <div>
-                      <span className="text-xs font-bold text-[#163F73]">
-                        2. O — ¿Qué encontró al revisarlo? (Examen Físico)
-                      </span>
-                      <p className="text-[11px] text-muted-foreground">
-                        Hallazgos al examen físico (los signos vitales de Triaje ya están guardados arriba).
-                      </p>
-                    </div>
-                    {!isFinalized ? (
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        className="h-7 bg-white text-[11px]"
-                        onClick={insertNormalPhysicalExam}
-                      >
-                        + Examen físico normal
-                      </Button>
-                    ) : null}
+                  <div className="border-b border-border bg-[#F0F7F9] px-3 py-1.5">
+                    <span className="text-xs font-bold text-[#163F73]">
+                      2. O — ¿Qué encontró al revisarlo? (Examen Físico)
+                    </span>
+                    <p className="text-[11px] text-muted-foreground">
+                      Marque opciones rápidas (se reemplazan sin duplicarse) o escriba libremente sus
+                      hallazgos.
+                    </p>
                   </div>
-                  <div className="p-2.5">
+                  <div className="space-y-2 p-2.5">
+                    {!isFinalized ? (
+                      <div className="flex flex-wrap gap-1.5">
+                        {PHYSICAL_EXAM_PRESETS.map((preset) => {
+                          const isSelected = fields.soapObjective.includes(preset.text);
+                          return (
+                            <button
+                              key={preset.label}
+                              type="button"
+                              onClick={() => togglePhysicalExamPreset(preset)}
+                              className={cn(
+                                'rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors',
+                                isSelected
+                                  ? 'border-[#138092] bg-[#138092] text-white'
+                                  : 'border-border bg-[#F8FAFC] text-foreground hover:border-[#138092]/60',
+                              )}
+                            >
+                              {isSelected ? '✓ ' : '+ '}
+                              {preset.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    ) : null}
                     <Textarea
                       rows={3}
                       disabled={isFinalized}
-                      className="border-0 p-1 text-sm shadow-none focus-visible:ring-0"
+                      className="resize-y border border-border/60 p-2 text-sm shadow-none"
                       placeholder="Ej. Orofaringe congestiva, amígdalas hipertróficas sin exudado. Pulmones: MV pasa bien en ACP..."
                       value={fields.soapObjective}
                       onFocus={() => setActiveSoapField('soapObjective')}
@@ -1519,7 +1611,7 @@ export function ConsultationWorkspace({
                     <Textarea
                       rows={2}
                       disabled={isFinalized}
-                      className="border-0 p-1 text-sm shadow-none focus-visible:ring-0"
+                      className="resize-y border-0 p-1 text-sm shadow-none focus-visible:ring-0"
                       placeholder="Ej. Cuadro compatible con infección respiratoria aguda alta de probable etiología viral..."
                       value={fields.soapAssessment}
                       onFocus={() => setActiveSoapField('soapAssessment')}
@@ -1533,33 +1625,21 @@ export function ConsultationWorkspace({
 
                 {/* P — PLAN DE MANEJO */}
                 <div className="overflow-hidden rounded-lg border border-border bg-white">
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-[#F0F7F9] px-3 py-1.5">
-                    <div>
-                      <span className="text-xs font-bold text-[#163F73]">
-                        4. P — Plan de Manejo y Signos de Alarma
-                      </span>
-                      <p className="text-[11px] text-muted-foreground">
-                        Conducta médica, reposo, dieta, cuándo regresar a control y signos de alarma.
-                      </p>
-                    </div>
-                    {!isFinalized ? (
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        className="h-7 bg-white text-[11px]"
-                        onClick={insertStandardWarningSigns}
-                      >
-                        + Signos de alarma
-                      </Button>
-                    ) : null}
+                  <div className="border-b border-border bg-[#F0F7F9] px-3 py-1.5">
+                    <span className="text-xs font-bold text-[#163F73]">
+                      4. P — Plan de Manejo Médico
+                    </span>
+                    <p className="text-[11px] text-muted-foreground">
+                      Conducta médica: tratamiento indicado, exámenes auxiliares solicitados o
+                      interconsultas.
+                    </p>
                   </div>
                   <div className="p-2.5">
                     <Textarea
                       rows={2}
                       disabled={isFinalized}
-                      className="border-0 p-1 text-sm shadow-none focus-visible:ring-0"
-                      placeholder="Ej. Hidratación abundante, reposo relativo, tratamiento sintomático según receta..."
+                      className="resize-y border-0 p-1 text-sm shadow-none focus-visible:ring-0"
+                      placeholder="Ej. Tratamiento sintomático según receta adjunta. Control en 48 horas si no mejora..."
                       value={fields.soapPlan}
                       onFocus={() => setActiveSoapField('soapPlan')}
                       onChange={(e) => {
@@ -1571,13 +1651,35 @@ export function ConsultationWorkspace({
                 </div>
               </div>
 
-              {/* Recomendaciones + Próximo control */}
-              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
-                <div className="sm:col-span-2">
-                  <Label className="text-xs">Recomendaciones / Signos de alarma al paciente</Label>
-                  <Input
+              {/* Recomendaciones y Signos de Alarma (expandible verticalmente) + Próximo control */}
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <div className="space-y-1.5 sm:col-span-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <Label className="text-xs font-bold text-[#163F73]">
+                      Recomendaciones y Signos de Alarma para el Paciente
+                    </Label>
+                    {!isFinalized ? (
+                      <button
+                        type="button"
+                        onClick={toggleStandardWarningSigns}
+                        className={cn(
+                          'rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-colors',
+                          fields.recommendations.includes(STANDARD_WARNING_SIGNS)
+                            ? 'border-[#138092] bg-[#138092] text-white'
+                            : 'border-border bg-white text-foreground hover:border-[#138092]',
+                        )}
+                      >
+                        {fields.recommendations.includes(STANDARD_WARNING_SIGNS)
+                          ? '✓ Signos de alarma incluidos'
+                          : '+ Incluir signos de alarma estándar'}
+                      </button>
+                    ) : null}
+                  </div>
+                  <Textarea
+                    rows={4}
                     disabled={isFinalized}
-                    placeholder="Dieta, reposo, signos de alarma..."
+                    className="min-h-[100px] resize-y text-sm leading-relaxed"
+                    placeholder="Indicaciones para casa: dieta, reposo, hidratación y signos de alarma por los que debe volver..."
                     value={fields.recommendations}
                     onChange={(e) => {
                       setFields((f) => ({ ...f, recommendations: e.target.value }));
@@ -1585,8 +1687,10 @@ export function ConsultationWorkspace({
                     }}
                   />
                 </div>
-                <div>
-                  <Label className="text-xs">Próximo control</Label>
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-bold text-[#163F73]">
+                    Próximo control (opcional)
+                  </Label>
                   <Input
                     type="date"
                     disabled={isFinalized}
@@ -1599,7 +1703,7 @@ export function ConsultationWorkspace({
                 </div>
               </div>
 
-              {/* Divulgación progresiva para campos clásicos/evolución */}
+              {/* Notas de reevaluación posterior (solo si el paciente queda en observación) */}
               <div className="border-t border-border pt-2">
                 <button
                   type="button"
@@ -1611,7 +1715,8 @@ export function ConsultationWorkspace({
                   ) : (
                     <ChevronDown className="h-3.5 w-3.5" />
                   )}
-                  Evolución y campos clásicos (opcional — SOAP ya se sincroniza automáticamente)
+                  Notas de observación / reevaluación posterior (opcional — no es necesario en una
+                  consulta normal)
                 </button>
                 {showClassicFields ? (
                   <div className="mt-2.5 space-y-2.5">
