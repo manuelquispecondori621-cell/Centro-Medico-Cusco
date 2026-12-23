@@ -872,7 +872,7 @@ export class AppointmentsService {
             appointmentType: AppointmentType.FIRST_VISIT,
             bookingChannel: BookingChannel.FRONT_DESK,
             status: AppointmentStatus.CHECKED_IN,
-            reason: dto.reason?.trim() || 'Atención rápida en recepción (sin reserva previa)',
+            reason: dto.reason?.trim() || null,
             createdByUserId: actor.userId,
           },
         });

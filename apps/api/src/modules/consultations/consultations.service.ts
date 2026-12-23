@@ -894,16 +894,20 @@ export class ConsultationsService {
     const now = new Date();
 
     const created = await this.prisma.$transaction(async (tx) => {
-      const consultation = await tx.consultation.create({
-        data: {
-          consultationCode: generateConsultationCode(dateStr),
-          appointmentId: appointment.id,
-          patientId: appointment.patientId,
-          doctorId: appointment.doctorId,
-          specialtyId: appointment.specialtyId,
-          consultingRoomId: appointment.consultingRoomId,
-          status: ConsultationStatus.IN_PROGRESS,
-          chiefComplaint: dto.chiefComplaint?.trim() || appointment.reason?.trim() || '',
+          const cleanAppointmentReason =
+            appointment.reason?.trim() === 'Atención rápida en recepción (sin reserva previa)'
+              ? ''
+              : (appointment.reason?.trim() ?? '');
+          const consultation = await tx.consultation.create({
+            data: {
+              consultationCode: generateConsultationCode(dateStr),
+              appointmentId: appointment.id,
+              patientId: appointment.patientId,
+              doctorId: appointment.doctorId,
+              specialtyId: appointment.specialtyId,
+              consultingRoomId: appointment.consultingRoomId,
+              status: ConsultationStatus.IN_PROGRESS,
+              chiefComplaint: dto.chiefComplaint?.trim() || cleanAppointmentReason,
           illnessDuration: dto.illnessDuration?.trim() || null,
           draftSavedAt: now,
           createdByUserId: actor.userId,
