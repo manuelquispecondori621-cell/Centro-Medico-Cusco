@@ -16,8 +16,8 @@ import { type WaitingQueueItem, clinicalApi } from '@/lib/clinical-api';
 import { getTodayLimaDate, PRIORITY_META } from '../agenda/agenda-status';
 
 const QUEUE_STATUS_LABELS: Record<string, string> = {
-  WAITING: 'En Espera',
-  CALLED: 'Llamado',
+  WAITING: 'Pendiente de Triaje',
+  CALLED: 'Listo para Médico',
   IN_ATTENTION: 'En Consulta',
   COMPLETED: 'Atendido',
   CANCELLED: 'Cancelado',
@@ -63,7 +63,7 @@ export default function WaitingQueuePage(): React.JSX.Element {
       }
       setFeedback({
         variant: 'success',
-        text: `Ticket ${entry.ticketNumber} (${entry.appointment.patient.fullName}) llamado a consultorio.`,
+        text: `Triaje completado para ${entry.ticketNumber} (${entry.appointment.patient.fullName}). Ahora aparece en la bandeja del médico.`,
       });
       await queryClient.invalidateQueries({ queryKey: ['waiting-queue'] });
     },
@@ -160,9 +160,13 @@ export default function WaitingQueuePage(): React.JSX.Element {
         cell: ({ row }) => (
           <div className="flex flex-wrap gap-1.5">
             {row.original.queueStatus === 'WAITING' ? (
-              <Button size="sm" onClick={() => void handleCall(row.original)}>
+              <Button
+                size="sm"
+                className="bg-[#163F73] text-white hover:bg-[#0E2C52]"
+                onClick={() => void handleCall(row.original)}
+              >
                 <BellRing className="h-3.5 w-3.5" />
-                Llamar
+                Triaje listo → Pasar a Médico
               </Button>
             ) : null}
             {row.original.queueStatus === 'CALLED' ? (

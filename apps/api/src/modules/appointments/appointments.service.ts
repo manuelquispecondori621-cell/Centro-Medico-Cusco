@@ -1753,15 +1753,36 @@ export class AppointmentsService {
         },
       });
 
-      if (dto.consultingRoomId !== undefined) {
+      if (dto.consultingRoomId !== undefined || dto.action === 'CALL') {
+        const shouldMarkTriaged =
+          dto.action === 'CALL' &&
+          (existing.appointment.status === AppointmentStatus.CHECKED_IN ||
+            existing.appointment.status === AppointmentStatus.SCHEDULED ||
+            existing.appointment.status === AppointmentStatus.CONFIRMED);
+
         await tx.appointment.update({
           where: { id: existing.appointmentId },
           data: {
-            consultingRoomId: dto.consultingRoomId,
+            ...(dto.consultingRoomId !== undefined
+              ? { consultingRoomId: dto.consultingRoomId }
+              : {}),
+            ...(shouldMarkTriaged ? { status: AppointmentStatus.IN_TRIAGE } : {}),
             version: { increment: 1 },
             updatedByUserId: actor.userId,
           },
         });
+
+        if (shouldMarkTriaged) {
+          await tx.appointmentStatusHistory.create({
+            data: {
+              appointmentId: existing.appointmentId,
+              previousStatus: existing.appointment.status,
+              newStatus: AppointmentStatus.IN_TRIAGE,
+              reason: dto.reason?.trim() || 'Triaje completado — paciente listo para consultorio médico',
+              changedByUserId: actor.userId,
+            },
+          });
+        }
       }
 
       return entry;

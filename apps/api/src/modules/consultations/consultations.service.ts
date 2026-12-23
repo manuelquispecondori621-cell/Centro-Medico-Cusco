@@ -573,13 +573,23 @@ export class ConsultationsService {
       where: {
         deletedAt: null,
         startsAt: { gte: start, lte: end },
-        status: {
-          notIn: [
-            AppointmentStatus.CANCELLED,
-            AppointmentStatus.NO_SHOW,
-            AppointmentStatus.RESCHEDULED,
-          ],
-        },
+        // El médico solo ve pacientes que ya pasaron Triaje (IN_TRIAGE, IN_CONSULTATION, COMPLETED).
+        // Citas recién agendadas (SCHEDULED) o recién ingresadas sin triaje (CHECKED_IN) permanecen en Recepción/Triaje.
+        status: isAdmin
+          ? {
+              notIn: [
+                AppointmentStatus.CANCELLED,
+                AppointmentStatus.NO_SHOW,
+                AppointmentStatus.RESCHEDULED,
+              ],
+            }
+          : {
+              in: [
+                AppointmentStatus.IN_TRIAGE,
+                AppointmentStatus.IN_CONSULTATION,
+                AppointmentStatus.COMPLETED,
+              ],
+            },
         ...(effectiveDoctorId ? { doctorId: effectiveDoctorId } : {}),
       },
       include: {
