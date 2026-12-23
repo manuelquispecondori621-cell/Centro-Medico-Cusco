@@ -189,25 +189,6 @@ export function OrderDetailWorkspace({
     await refreshOrder();
   }
 
-  async function handleUploadOrderFiles(e: React.ChangeEvent<HTMLInputElement>): Promise<void> {
-    const files = Array.from(e.target.files ?? []);
-    if (files.length === 0) return;
-    setBusy(true);
-    setError(null);
-    setNotice(null);
-    const res = await clinicalApi.uploadOrderAttachments(order.id, files);
-    setBusy(false);
-    e.target.value = '';
-    if (!res.ok || !res.data) {
-      setError(res.error ?? 'No se pudieron subir los adjuntos');
-      return;
-    }
-    setNotice(
-      `${res.data.uploadedCount} archivo(s) subidos a MinIO privado con validación SHA-256.`,
-    );
-    await refreshOrder();
-  }
-
   async function handleUploadResultFiles(
     resultId: string,
     e: React.ChangeEvent<HTMLInputElement>,
@@ -505,40 +486,16 @@ export function OrderDetailWorkspace({
         </Card>
       ) : null}
 
-      {/* ADJUNTOS MÚLTIPLES (MINIO PRIVADO) */}
-      <Card>
-        <CardHeader className="pb-2">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <CardTitle className="flex items-center gap-1.5 text-sm">
-                <Paperclip className="h-4 w-4 text-primary" />
-                Adjuntos Privados de la Orden ({order.attachments.length})
-              </CardTitle>
-              <CardDescription className="text-xs">
-                Formatos permitidos: PDF, JPG, JPEG, PNG. Validación binaria real y verificación
-                SHA-256.
-              </CardDescription>
-            </div>
-            {canManageDocuments ? (
-              <Label className="inline-flex cursor-pointer items-center gap-1.5 rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground hover:opacity-90">
-                <Upload className="h-3.5 w-3.5" />
-                Subir adjuntos (múltiples)
-                <input
-                  type="file"
-                  multiple
-                  accept=".pdf,.jpg,.jpeg,.png"
-                  className="hidden"
-                  disabled={busy}
-                  onChange={(e) => void handleUploadOrderFiles(e)}
-                />
-              </Label>
-            ) : null}
-          </div>
-        </CardHeader>
-        <CardContent className="space-y-2 text-xs">
-          {order.attachments.length === 0 ? (
-            <p className="text-muted-foreground">Sin archivos adjuntos aún.</p>
-          ) : (
+      {/* ARCHIVOS SUBIDOS (solo visible cuando ya existen archivos cargados) */}
+      {order.attachments.length > 0 ? (
+        <Card>
+          <CardHeader className="pb-2">
+            <CardTitle className="flex items-center gap-1.5 text-sm">
+              <Paperclip className="h-4 w-4 text-primary" />
+              Archivos de Resultados Subidos ({order.attachments.length})
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-2 text-xs">
             <ul className="divide-y divide-border rounded-md border border-border">
               {order.attachments.map((doc) => (
                 <li
@@ -605,9 +562,9 @@ export function OrderDetailWorkspace({
                 </li>
               ))}
             </ul>
-          )}
-        </CardContent>
-      </Card>
+          </CardContent>
+        </Card>
+      ) : null}
 
       {/* INFORMES Y RESULTADOS */}
       <Card>
@@ -879,15 +836,13 @@ export function OrderDetailWorkspace({
         </CardContent>
       </Card>
 
-      {/* HISTORIAL DE ESTADOS */}
-      <Card>
-        <CardHeader className="pb-2">
-          <CardTitle className="flex items-center gap-1.5 text-sm">
-            <History className="h-4 w-4 text-primary" />
-            Historial de Estados de la Orden
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
+      {/* HISTORIAL DE ESTADOS (colapsado por defecto para no saturar) */}
+      <details className="rounded-lg border border-border bg-card">
+        <summary className="flex cursor-pointer items-center gap-1.5 px-4 py-2.5 text-xs font-semibold text-muted-foreground hover:text-foreground">
+          <History className="h-4 w-4 text-primary" />
+          Historial de Estados de la Orden ({order.statusHistory.length})
+        </summary>
+        <div className="border-t border-border p-3">
           <ul className="space-y-1.5 text-xs">
             {order.statusHistory.map((h) => (
               <li
@@ -908,8 +863,8 @@ export function OrderDetailWorkspace({
               </li>
             ))}
           </ul>
-        </CardContent>
-      </Card>
+        </div>
+      </details>
       <PrintableDocumentModal
         open={printOpen}
         onOpenChange={setPrintOpen}

@@ -183,7 +183,7 @@ export function AncillaryWorkstation({ domain }: Props): React.JSX.Element {
         cell: ({ row }) => (
           <Button size="sm" variant="outline" onClick={() => void handleOpenOrder(row.original.id)}>
             <Eye className="h-3.5 w-3.5" />
-            Abrir Informe
+            Atender orden
           </Button>
         ),
       },
@@ -226,91 +226,24 @@ export function AncillaryWorkstation({ domain }: Props): React.JSX.Element {
         </Alert>
       ) : null}
 
-      <div className="grid gap-3 sm:grid-cols-4">
-        <Card>
-          <CardContent className="p-4">
-            <p className="text-xs text-muted-foreground">Total órdenes</p>
-            <p className="mt-1 text-2xl font-bold tabular-nums">{summary?.total ?? 0}</p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="p-4">
-            <p className="text-xs text-muted-foreground">Pendientes</p>
-            <p className="mt-1 text-2xl font-bold tabular-nums text-amber-600">
-              {summary?.pendingCount ?? 0}
-            </p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="p-4">
-            <p className="text-xs text-muted-foreground">En proceso</p>
-            <p className="mt-1 text-2xl font-bold tabular-nums text-primary">
-              {summary?.inProcessCount ?? 0}
-            </p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="p-4">
-            <p className="text-xs text-muted-foreground">Completadas</p>
-            <p className="mt-1 text-2xl font-bold tabular-nums text-emerald-700">
-              {summary?.completedCount ?? 0}
-            </p>
-          </CardContent>
-        </Card>
-      </div>
-
-      <DataTable
-        columns={columns}
-        data={ordersQuery.data?.items ?? []}
-        loading={ordersQuery.isLoading}
-        searchPlaceholder="Buscar por orden, paciente o estudio..."
-        toolbar={
-          <>
-            <Select
-              value={trayStatus}
-              onChange={(e) => setTrayStatus(e.target.value)}
-              className="h-9 w-36"
-            >
-              <option value="">Todos los estados</option>
-              <option value="PENDIENTE">Pendientes</option>
-              <option value="EN_PROCESO">En proceso</option>
-              <option value="COMPLETADA">Completadas</option>
-            </Select>
-            {isLab ? (
-              <Select
-                value={subType}
-                onChange={(e) => setSubType(e.target.value)}
-                className="h-9 w-48"
-              >
-                <option value="LABORATORIO_ALL">Todo Laboratorio y Patología</option>
-                <option value="LABORATORIO">Laboratorio Clínico</option>
-                <option value="ANATOMIA_PATOLOGICA">Anatomía Patológica</option>
-              </Select>
-            ) : (
-              <Select
-                value={subType}
-                onChange={(e) => setSubType(e.target.value)}
-                className="h-9 w-48"
-              >
-                <option value="IMAGENES">Todas las imágenes / apoyo</option>
-                <option value="ECOGRAFIA">Ecografía</option>
-                <option value="RADIOGRAFIA">Radiografía (Rayos X)</option>
-                <option value="TOMOGRAFIA">Tomografía (TAC)</option>
-                <option value="RESONANCIA">Resonancia (RMN)</option>
-                <option value="CARDIOLOGIA">Cardiología / EKG</option>
-                <option value="ENDOSCOPIA">Endoscopía</option>
-                <option value="PROCEDIMIENTOS">Procedimientos</option>
-                <option value="OTROS">Otros</option>
-              </Select>
-            )}
-          </>
-        }
-        emptyTitle={isLab ? 'Sin órdenes de laboratorio' : 'Sin órdenes de imágenes'}
-        emptyDescription="Emita una nueva orden o cambie los filtros de estado."
-      />
-
       {selectedOrder ? (
-        <div ref={detailRef}>
+        <div ref={detailRef} className="space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                setSelectedOrder(null);
+                void ordersQuery.refetch();
+              }}
+            >
+              ← Volver a la bandeja de órdenes
+            </Button>
+            <span className="text-xs text-muted-foreground">
+              Atendiendo orden <strong>{selectedOrder.orderNumber}</strong>
+            </span>
+          </div>
           <OrderDetailWorkspace
             key={selectedOrder.id}
             order={selectedOrder}
@@ -337,7 +270,92 @@ export function AncillaryWorkstation({ domain }: Props): React.JSX.Element {
             }}
           />
         </div>
-      ) : null}
+      ) : (
+        <>
+          <div className="grid gap-3 sm:grid-cols-4">
+            <Card>
+              <CardContent className="p-4">
+                <p className="text-xs text-muted-foreground">Total órdenes</p>
+                <p className="mt-1 text-2xl font-bold tabular-nums">{summary?.total ?? 0}</p>
+              </CardContent>
+            </Card>
+            <Card>
+              <CardContent className="p-4">
+                <p className="text-xs text-muted-foreground">Pendientes</p>
+                <p className="mt-1 text-2xl font-bold tabular-nums text-amber-600">
+                  {summary?.pendingCount ?? 0}
+                </p>
+              </CardContent>
+            </Card>
+            <Card>
+              <CardContent className="p-4">
+                <p className="text-xs text-muted-foreground">En proceso</p>
+                <p className="mt-1 text-2xl font-bold tabular-nums text-primary">
+                  {summary?.inProcessCount ?? 0}
+                </p>
+              </CardContent>
+            </Card>
+            <Card>
+              <CardContent className="p-4">
+                <p className="text-xs text-muted-foreground">Completadas</p>
+                <p className="mt-1 text-2xl font-bold tabular-nums text-emerald-700">
+                  {summary?.completedCount ?? 0}
+                </p>
+              </CardContent>
+            </Card>
+          </div>
+
+          <DataTable
+            columns={columns}
+            data={ordersQuery.data?.items ?? []}
+            loading={ordersQuery.isLoading}
+            searchPlaceholder="Buscar por orden, paciente o estudio..."
+            toolbar={
+              <>
+                <Select
+                  value={trayStatus}
+                  onChange={(e) => setTrayStatus(e.target.value)}
+                  className="h-9 w-36"
+                >
+                  <option value="">Todos los estados</option>
+                  <option value="PENDIENTE">Pendientes</option>
+                  <option value="EN_PROCESO">En proceso</option>
+                  <option value="COMPLETADA">Completadas</option>
+                </Select>
+                {isLab ? (
+                  <Select
+                    value={subType}
+                    onChange={(e) => setSubType(e.target.value)}
+                    className="h-9 w-48"
+                  >
+                    <option value="LABORATORIO_ALL">Todo Laboratorio y Patología</option>
+                    <option value="LABORATORIO">Laboratorio Clínico</option>
+                    <option value="ANATOMIA_PATOLOGICA">Anatomía Patológica</option>
+                  </Select>
+                ) : (
+                  <Select
+                    value={subType}
+                    onChange={(e) => setSubType(e.target.value)}
+                    className="h-9 w-48"
+                  >
+                    <option value="IMAGENES">Todas las imágenes / apoyo</option>
+                    <option value="ECOGRAFIA">Ecografía</option>
+                    <option value="RADIOGRAFIA">Radiografía (Rayos X)</option>
+                    <option value="TOMOGRAFIA">Tomografía (TAC)</option>
+                    <option value="RESONANCIA">Resonancia (RMN)</option>
+                    <option value="CARDIOLOGIA">Cardiología / EKG</option>
+                    <option value="ENDOSCOPIA">Endoscopía</option>
+                    <option value="PROCEDIMIENTOS">Procedimientos</option>
+                    <option value="OTROS">Otros</option>
+                  </Select>
+                )}
+              </>
+            }
+            emptyTitle={isLab ? 'Sin órdenes de laboratorio' : 'Sin órdenes de imágenes'}
+            emptyDescription="Emita una nueva orden o cambie los filtros de estado."
+          />
+        </>
+      )}
 
       <Dialog open={newOrderOpen} onOpenChange={setNewOrderOpen}>
         <DialogContent>

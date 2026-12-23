@@ -107,6 +107,7 @@ export default function DashboardPage(): React.JSX.Element {
       const res = await clinicalApi.getDailyAppointments(new URLSearchParams({ date: today }));
       return res.ok && res.data ? res.data : null;
     },
+    refetchInterval: 15_000,
   });
 
   const queueQuery = useQuery({
@@ -116,6 +117,7 @@ export default function DashboardPage(): React.JSX.Element {
       const res = await clinicalApi.listWaitingQueue(new URLSearchParams({ date: today }));
       return res.ok && res.data ? res.data : null;
     },
+    refetchInterval: 15_000,
   });
 
   const doctorsQuery = useQuery({
@@ -134,7 +136,29 @@ export default function DashboardPage(): React.JSX.Element {
       const res = await clinicalApi.listAncillaryOrders();
       return res.ok && res.data ? res.data : null;
     },
+    refetchInterval: 15_000,
   });
+
+  const pendingLabOrders = React.useMemo(
+    () =>
+      (ancillaryQuery.data?.items ?? []).filter(
+        (o) => o.trayStatus === 'PENDIENTE' || o.trayStatus === 'EN_PROCESO',
+      ),
+    [ancillaryQuery.data],
+  );
+
+  // Mapa rápido por patientId para distinguir si un paciente "EN_CONSULTA" está en Laboratorio o con resultados listos
+  const patientLabState = React.useMemo(() => {
+    const map = new Map<string, 'PENDING' | 'READY'>();
+    for (const o of ancillaryQuery.data?.items ?? []) {
+      if (o.trayStatus === 'PENDIENTE' || o.trayStatus === 'EN_PROCESO') {
+        map.set(o.patient.id, 'PENDING');
+      } else if (o.trayStatus === 'COMPLETADA' && !map.has(o.patient.id)) {
+        map.set(o.patient.id, 'READY');
+      }
+    }
+    return map;
+  }, [ancillaryQuery.data]);
 
   const incomeQuery = useQuery({
     queryKey: ['dashboard', 'income-14d', fourteenDaysAgo, today],
@@ -231,17 +255,25 @@ export default function DashboardPage(): React.JSX.Element {
         accessorKey: 'status',
         header: 'Estado',
         cell: ({ row }) => {
-          const meta = STATUS_META[row.original.status];
+          const st = row.original.status;
+          const labState = patientLabState.get(row.original.patient.id);
+          if (st === 'EN_CONSULTA' && labState === 'PENDING') {
+            return <StatusBadge label="En Laboratorio (esperando pruebas)" tone="warning" />;
+          }
+          if (st === 'EN_CONSULTA' && labState === 'READY') {
+            return <StatusBadge label="Resultados Lab listos (volver a médico)" tone="success" />;
+          }
+          const meta = STATUS_META[st];
           return (
             <StatusBadge
-              label={meta?.label ?? row.original.status}
-              tone={STATUS_TO_TONE[row.original.status]}
+              label={meta?.label ?? st}
+              tone={STATUS_TO_TONE[st]}
             />
           );
         },
       },
     ],
-    [],
+    [patientLabState],
   );
 
   function handleRefreshAll(): void {
@@ -418,6 +450,62 @@ export default function DashboardPage(): React.JSX.Element {
           />
         ) : null}
       </div>
+
+      {/* Órdenes de Laboratorio Pendientes (visible de inmediato en el Dashboard) */}
+      {canAncillary && pendingLabOrders.length > 0 ? (
+        <Card className="border-amber-300 bg-amber-50/40">
+          <CardHeader className="flex flex-row items-center justify-between pb-2">
+            <div>
+              <CardTitle className="flex items-center gap-2 text-base text-amber-950">
+                <FlaskConical className="h-4 w-4 text-amber-700" />
+                Pendientes en Laboratorio / Imágenes ({pendingLabOrders.length})
+              </CardTitle>
+              <CardDescription>
+                Pacientes enviados por el médico para toma de muestras o exámenes auxiliares
+              </CardDescription>
+            </div>
+            {canAncillaryModule ? (
+              <SecondaryButton size="sm" asChild>
+                <Link href="/panel/laboratorio">Ir a Laboratorio →</Link>
+              </SecondaryButton>
+            ) : null}
+          </CardHeader>
+          <CardContent>
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+              {pendingLabOrders.slice(0, 6).map((ord) => (
+                <div
+                  key={ord.id}
+                  className="flex flex-col justify-between gap-2 rounded-lg border border-amber-200 bg-white p-3 text-xs"
+                >
+                  <div>
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="font-semibold text-foreground">{ord.patient.fullName}</span>
+                      <Badge variant={ord.trayStatus === 'EN_PROCESO' ? 'default' : 'warning'}>
+                        {ord.trayStatus === 'EN_PROCESO' ? 'En proceso' : 'Pendiente'}
+                      </Badge>
+                    </div>
+                    <p className="mt-1 line-clamp-2 text-[11px] text-muted-foreground">
+                      {ord.requestedStudyName}
+                    </p>
+                    <p className="mt-1 text-[10px] text-muted-foreground">
+                      {ord.orderNumber}
+                      {ord.orderedByDoctor ? ` · Dr(a). ${ord.orderedByDoctor.fullName}` : ''}
+                    </p>
+                  </div>
+                  {canAncillaryModule ? (
+                    <Link
+                      href="/panel/laboratorio"
+                      className="inline-flex items-center justify-center rounded-md bg-[#138092] px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-[#0f6b7a]"
+                    >
+                      Atender y subir resultado →
+                    </Link>
+                  ) : null}
+                </div>
+              ))}
+            </div>
+          </CardContent>
+        </Card>
+      ) : null}
 
       {/* Recharts Visualizations — Corporate Palette */}
       <div className="grid gap-4 lg:grid-cols-2">

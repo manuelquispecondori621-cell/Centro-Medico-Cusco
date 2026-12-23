@@ -1202,50 +1202,7 @@ export function ConsultationWorkspace({
       {/* CUERPO PRINCIPAL DE UNA SOLA COLUMNA (DE ARRIBA HACIA ABAJO, CERO SATURACIÓN) */}
       <div className="space-y-3.5">
         <div className="min-w-0 space-y-3.5">
-          {/* 3A. ACORDEONES COLAPSADOS POR DEFECTO: ANAMNESIS Y EXAMEN CLÍNICO */}
-          <details className="rounded-lg border border-border bg-white">
-            <summary className="flex cursor-pointer items-center justify-between bg-[#EDF7F8] px-4 py-2 text-xs font-bold text-[#163F73]">
-              <span>Anamnesis (opcional — colapsado por defecto)</span>
-              <span className="font-mono text-[10px] font-normal text-muted-foreground">
-                {auditStamp}
-              </span>
-            </summary>
-            <div className="p-3">
-              <Textarea
-                rows={3}
-                disabled={isFinalized}
-                placeholder="Anamnesis detallada si desea separarla de la nota de evolución..."
-                value={fields.anamnesis}
-                onChange={(e) => {
-                  setFields((f) => ({ ...f, anamnesis: e.target.value }));
-                  setIsDirty(true);
-                }}
-              />
-            </div>
-          </details>
-
-          <details className="rounded-lg border border-border bg-white">
-            <summary className="flex cursor-pointer items-center justify-between bg-[#EDF7F8] px-4 py-2 text-xs font-bold text-[#163F73]">
-              <span>Examen Clínico (opcional — colapsado por defecto)</span>
-              <span className="font-mono text-[10px] font-normal text-muted-foreground">
-                {auditStamp}
-              </span>
-            </summary>
-            <div className="p-3">
-              <Textarea
-                rows={3}
-                disabled={isFinalized}
-                placeholder="Examen físico por sistemas si desea separarlo de la nota de evolución..."
-                value={fields.physicalExam}
-                onChange={(e) => {
-                  setFields((f) => ({ ...f, physicalExam: e.target.value }));
-                  setIsDirty(true);
-                }}
-              />
-            </div>
-          </details>
-
-          {/* 3B. SIGNOS VITALES (PRECARGADOS DE TRIAJE, CON EXPANDIR/REDUCIR) */}
+          {/* 3. SIGNOS VITALES (PRECARGADOS DE TRIAJE, CON EXPANDIR/REDUCIR) */}
           <Card>
             <CardContent className="p-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1603,7 +1560,7 @@ export function ConsultationWorkspace({
                   <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-[#F0F7F9] px-3 py-1.5">
                     <div>
                       <span className="text-xs font-bold text-[#163F73]">
-                        1. S — ¿Qué refiere el paciente? (Síntomas y evolución)
+                        1. S — Anamnesis (¿Qué refiere el paciente?)
                       </span>
                       <p className="text-[11px] text-muted-foreground">
                         Escriba lo que cuenta el paciente: qué siente, desde cuándo y cómo empezó.
@@ -1648,7 +1605,7 @@ export function ConsultationWorkspace({
                 <div className="overflow-hidden rounded-lg border border-border bg-white">
                   <div className="border-b border-border bg-[#F0F7F9] px-3 py-1.5">
                     <span className="text-xs font-bold text-[#163F73]">
-                      2. O — ¿Qué encontró al revisarlo? (Examen Físico)
+                      2. O — Examen Físico / Clínico (¿Qué encontró al revisarlo?)
                     </span>
                     <p className="text-[11px] text-muted-foreground">
                       Marque opciones rápidas (se reemplazan sin duplicarse) o escriba libremente sus
