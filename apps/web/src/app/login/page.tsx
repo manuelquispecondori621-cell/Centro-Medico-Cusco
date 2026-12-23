@@ -18,6 +18,7 @@ import { Modal } from '@/components/ui/modal';
 import { PasswordInput } from '@/components/ui/password-input';
 import { PrimaryButton } from '@/components/ui/primary-button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { solveAltchaChallenge } from '@/lib/altcha-solver';
 import { clinicalApi } from '@/lib/clinical-api';
 
 const loginSchema = z.object({
@@ -87,16 +88,19 @@ export default function LoginPage(): React.JSX.Element {
     }
     setCaptchaError(null);
     setCaptchaStatus('verifying');
-    const [res] = await Promise.all([
-      clinicalApi.getLoginCaptcha(),
-      new Promise((resolve) => setTimeout(resolve, 420)),
-    ]);
-    if (res.ok && res.data?.captchaToken) {
-      setCaptchaToken(res.data.captchaToken);
+    try {
+      const res = await clinicalApi.getLoginCaptcha();
+      if (!res.ok || !res.data?.challenge) {
+        setCaptchaStatus('idle');
+        setCaptchaError('No se pudo iniciar la verificación ALTCHA. Intente nuevamente.');
+        return;
+      }
+      const solvedBase64 = await solveAltchaChallenge(res.data);
+      setCaptchaToken(solvedBase64);
       setCaptchaStatus('verified');
-    } else {
+    } catch {
       setCaptchaStatus('idle');
-      setCaptchaError('No se pudo verificar. Intente nuevamente.');
+      setCaptchaError('Error al verificar. Vuelva a marcar la casilla.');
     }
   }
 
@@ -380,7 +384,7 @@ export default function LoginPage(): React.JSX.Element {
                             captchaStatus === 'verified' ? 'text-emerald-600' : 'text-[#138092]'
                           }`}
                         />
-                        <span>reCAPTCHA</span>
+                        <span>ALTCHA</span>
                       </span>
                     </button>
                     {captchaError ? (

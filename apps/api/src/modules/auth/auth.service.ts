@@ -1,4 +1,4 @@
-import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import {
   BadRequestException,
   ForbiddenException,
@@ -25,6 +25,9 @@ import { PasswordHasherService } from './password-hasher.service';
 
 @Injectable()
 export class AuthService {
+  // Anti-replay en memoria para retos ALTCHA ya consumidos (challenge -> expiresAt)
+  private readonly consumedAltchaChallenges = new Map<string, number>();
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly configService: ConfigService<ApiEnv, true>,
@@ -86,16 +89,41 @@ export class AuthService {
     );
   }
 
-  generateLoginCaptcha(): { captchaToken: string; expiresInSeconds: number } {
+  private pruneConsumedAltcha(nowMs: number): void {
+    if (this.consumedAltchaChallenges.size < 200) return;
+    for (const [key, exp] of this.consumedAltchaChallenges.entries()) {
+      if (exp <= nowMs) {
+        this.consumedAltchaChallenges.delete(key);
+      }
+    }
+  }
+
+  /**
+   * Genera un reto criptográfico real ALTCHA (Proof-of-Work SHA-256):
+   * El usuario solo hace clic en "No soy un robot" y su navegador resuelve el hash en ~0.3s,
+   * sin escribir nada, mientras frena ataques automatizados y replay.
+   */
+  generateLoginCaptcha(): {
+    algorithm: 'SHA-256';
+    challenge: string;
+    salt: string;
+    maxnumber: number;
+    signature: string;
+    expiresInSeconds: number;
+  } {
     const expiresAt = Date.now() + 5 * 60_000;
-    const nonce = randomBytes(12).toString('hex');
-    const payload = `${expiresAt}.${nonce}`;
-    const sig = createHmac('sha256', this.getCaptchaSecret())
-      .update(`${payload}.HUMAN_VERIFIED`)
-      .digest('hex');
+    const maxnumber = 65000;
+    const secretNumber = randomInt(5000, maxnumber);
+    const salt = `${randomBytes(12).toString('hex')}?expires=${expiresAt}`;
+    const challenge = createHash('sha256').update(`${salt}${secretNumber}`).digest('hex');
+    const signature = createHmac('sha256', this.getCaptchaSecret()).update(challenge).digest('hex');
 
     return {
-      captchaToken: `${payload}.${sig}`,
+      algorithm: 'SHA-256',
+      challenge,
+      salt,
+      maxnumber,
+      signature,
       expiresInSeconds: 300,
     };
   }
@@ -106,42 +134,93 @@ export class AuthService {
       return;
     }
 
-    if (!captchaToken || captchaAnswer?.trim() !== 'HUMAN_VERIFIED') {
+    if (!captchaToken) {
       throw new BadRequestException({
         error: 'INVALID_CAPTCHA',
         message: 'Marque la casilla "No soy un robot" para ingresar.',
       });
     }
 
-    const parts = captchaToken.split('.');
-    if (parts.length !== 3) {
+    let payload: {
+      algorithm?: string;
+      challenge?: string;
+      number?: number;
+      salt?: string;
+      signature?: string;
+    };
+    try {
+      const decoded = Buffer.from(captchaToken, 'base64').toString('utf8');
+      payload = JSON.parse(decoded) as typeof payload;
+    } catch {
       throw new BadRequestException({
         error: 'INVALID_CAPTCHA',
         message: 'Verificación anti-robot inválida. Vuelva a marcar la casilla.',
       });
     }
 
-    const [expStr, nonce, providedSig] = parts;
-    const expiresAt = Number(expStr);
-    if (!Number.isFinite(expiresAt) || Date.now() > expiresAt || !nonce || !providedSig) {
+    const { algorithm, challenge, number, salt, signature } = payload;
+    if (
+      algorithm !== 'SHA-256' ||
+      typeof challenge !== 'string' ||
+      typeof salt !== 'string' ||
+      typeof signature !== 'string' ||
+      typeof number !== 'number' ||
+      !Number.isInteger(number) ||
+      number < 0
+    ) {
+      throw new BadRequestException({
+        error: 'INVALID_CAPTCHA',
+        message: 'Verificación anti-robot incompleta. Vuelva a marcar la casilla.',
+      });
+    }
+
+    // 1. Verificar expiración incrustada en salt (?expires=...)
+    const expMatch = /[?&]expires=(\d+)/.exec(salt);
+    const expiresAt = expMatch ? Number(expMatch[1]) : 0;
+    const nowMs = Date.now();
+    if (!Number.isFinite(expiresAt) || nowMs > expiresAt) {
       throw new BadRequestException({
         error: 'CAPTCHA_EXPIRED',
         message: 'La verificación anti-robot expiró. Vuelva a marcar la casilla.',
       });
     }
 
+    // 2. Verificar firma HMAC del servidor
     const expectedSig = createHmac('sha256', this.getCaptchaSecret())
-      .update(`${expStr}.${nonce}.HUMAN_VERIFIED`)
+      .update(challenge)
       .digest('hex');
-
-    const aBuf = Buffer.from(providedSig, 'utf8');
+    const aBuf = Buffer.from(signature, 'utf8');
     const bBuf = Buffer.from(expectedSig, 'utf8');
     if (aBuf.length !== bBuf.length || !timingSafeEqual(aBuf, bBuf)) {
       throw new BadRequestException({
         error: 'INVALID_CAPTCHA',
-        message: 'Verificación anti-robot inválida. Vuelva a marcar la casilla.',
+        message: 'Firma de verificación anti-robot inválida.',
       });
     }
+
+    // 3. Anti-replay: impedir reutilizar el mismo reto resuelto
+    this.pruneConsumedAltcha(nowMs);
+    if (this.consumedAltchaChallenges.has(challenge)) {
+      throw new BadRequestException({
+        error: 'CAPTCHA_REPLAYED',
+        message: 'La verificación anti-robot ya fue utilizada. Vuelva a marcar la casilla.',
+      });
+    }
+
+    // 4. Verificar Proof-of-Work SHA-256 real: sha256(salt + number) === challenge
+    const computedChallenge = createHash('sha256').update(`${salt}${number}`).digest('hex');
+    const cBuf = Buffer.from(challenge, 'utf8');
+    const compBuf = Buffer.from(computedChallenge, 'utf8');
+    if (cBuf.length !== compBuf.length || !timingSafeEqual(cBuf, compBuf)) {
+      throw new BadRequestException({
+        error: 'INVALID_CAPTCHA',
+        message: 'Prueba anti-robot inválida. Vuelva a marcar la casilla.',
+      });
+    }
+
+    // Marcar como consumido (un solo uso)
+    this.consumedAltchaChallenges.set(challenge, expiresAt);
+    void captchaAnswer;
   }
 
   async login(dto: LoginDto, request: Request, response: Response) {

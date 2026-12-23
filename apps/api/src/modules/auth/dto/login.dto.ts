@@ -22,10 +22,10 @@ export class LoginDto {
   @MaxLength(100)
   workstationName?: string;
 
-  @ApiPropertyOptional({ description: 'Token HMAC devuelto por GET /api/v1/auth/captcha' })
+  @ApiPropertyOptional({ description: 'Payload ALTCHA Proof-of-Work en Base64' })
   @IsOptional()
   @IsString()
-  @MaxLength(300)
+  @MaxLength(1000)
   captchaToken?: string;
 
   @ApiPropertyOptional({

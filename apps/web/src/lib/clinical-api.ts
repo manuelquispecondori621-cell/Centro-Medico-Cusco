@@ -921,7 +921,14 @@ export interface PatientClinicalHistoryResponse {
 
 export const clinicalApi = {
   getLoginCaptcha: () =>
-    apiFetch<{ captchaToken: string; expiresInSeconds: number }>('/auth/captcha'),
+    apiFetch<{
+      algorithm: 'SHA-256';
+      challenge: string;
+      salt: string;
+      maxnumber: number;
+      signature: string;
+      expiresInSeconds: number;
+    }>('/auth/captcha'),
 
   login: (payload: {
     username: string;
