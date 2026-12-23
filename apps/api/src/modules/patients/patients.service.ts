@@ -2,6 +2,7 @@ import { randomInt } from 'node:crypto';
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -102,8 +103,40 @@ export class PatientsService {
     return `HC-${year}-${suffix}`;
   }
 
-  async list(query: QueryPatientsDto) {
+  private isDoctorOnlyScope(actor?: AuthenticatedPrincipal): boolean {
+    if (!actor) return false;
+    return (
+      !actor.roles.includes('ADMIN') &&
+      !actor.roles.includes('RECEPCION') &&
+      !actor.roles.includes('AUXILIAR') &&
+      actor.roles.includes('MEDICO')
+    );
+  }
+
+  private buildDoctorPatientFilter(doctorId: string): Prisma.PatientWhereInput {
+    return {
+      OR: [
+        { appointments: { some: { doctorId, deletedAt: null } } },
+        { consultations: { some: { doctorId, deletedAt: null } } },
+        { prescriptions: { some: { doctorId, deletedAt: null } } },
+        { ancillaryOrders: { some: { orderedByDoctorId: doctorId, deletedAt: null } } },
+      ],
+    };
+  }
+
+  async list(query: QueryPatientsDto, actor?: AuthenticatedPrincipal) {
+    const doctorOnly = this.isDoctorOnlyScope(actor);
+    if (doctorOnly && !actor?.doctorId) {
+      return {
+        items: [],
+        meta: { page: query.page, pageSize: query.pageSize, totalItems: 0, totalPages: 1 },
+      };
+    }
+
     const andConditions: Prisma.PatientWhereInput[] = [{ deletedAt: null }];
+    if (doctorOnly && actor?.doctorId) {
+      andConditions.push(this.buildDoctorPatientFilter(actor.doctorId));
+    }
 
     if (query.isActive !== undefined) {
       andConditions.push({ isActive: query.isActive });
@@ -171,13 +204,27 @@ export class PatientsService {
     };
   }
 
-  async getById(id: string) {
+  async getById(id: string, actor?: AuthenticatedPrincipal) {
+    const doctorOnly = this.isDoctorOnlyScope(actor);
     const patient = await this.prisma.patient.findFirst({
       where: { id, deletedAt: null },
       include: PATIENT_DETAIL_INCLUDE,
     });
     if (!patient) {
       throw new NotFoundException('Paciente no encontrado');
+    }
+    if (doctorOnly) {
+      if (!actor?.doctorId) {
+        throw new ForbiddenException('Perfil médico no vinculado para consultar pacientes');
+      }
+      const linked = await this.prisma.patient.count({
+        where: { id, deletedAt: null, ...this.buildDoctorPatientFilter(actor.doctorId) },
+      });
+      if (linked === 0) {
+        throw new ForbiddenException(
+          'Solo puede consultar pacientes asignados a su atención médica',
+        );
+      }
     }
     return this.serializePatient(patient);
   }

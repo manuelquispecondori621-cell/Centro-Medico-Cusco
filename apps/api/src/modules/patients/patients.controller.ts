@@ -40,8 +40,11 @@ export class PatientsController {
   @ApiOperation({
     summary: 'Buscar pacientes por DNI, CE, nombres, apellidos o número de historia clínica',
   })
-  async list(@Query() query: QueryPatientsDto) {
-    return this.patientsService.list(query);
+  async list(
+    @Query() query: QueryPatientsDto,
+    @CurrentUser() actor: AuthenticatedPrincipal,
+  ) {
+    return this.patientsService.list(query, actor);
   }
 
   @Get(':id')
@@ -50,8 +53,11 @@ export class PatientsController {
     summary:
       'Obtener ficha completa del paciente (edad calculada, contacto de emergencia, alergias, antecedentes)',
   })
-  async getById(@Param('id', new ParseUUIDPipe()) id: string) {
-    return this.patientsService.getById(id);
+  async getById(
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @CurrentUser() actor: AuthenticatedPrincipal,
+  ) {
+    return this.patientsService.getById(id, actor);
   }
 
   @Post()

@@ -53,8 +53,11 @@ export class ConsultationsController {
     summary:
       'Historial clínico integral del paciente: alergias destacadas, antecedentes y atenciones anteriores',
   })
-  async getPatientHistory(@Param('patientId', new ParseUUIDPipe()) patientId: string) {
-    return this.consultationsService.getPatientClinicalHistory(patientId);
+  async getPatientHistory(
+    @Param('patientId', new ParseUUIDPipe()) patientId: string,
+    @CurrentUser() actor: AuthenticatedPrincipal,
+  ) {
+    return this.consultationsService.getPatientClinicalHistory(patientId, actor);
   }
 
   @Post()
@@ -75,8 +78,11 @@ export class ConsultationsController {
     summary:
       'Obtener detalle completo de una consulta, signos vitales, SOAP, diagnósticos y enmiendas',
   })
-  async getById(@Param('id', new ParseUUIDPipe()) id: string) {
-    return this.consultationsService.getConsultationById(id);
+  async getById(
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @CurrentUser() actor: AuthenticatedPrincipal,
+  ) {
+    return this.consultationsService.getConsultationById(id, actor);
   }
 
   @Patch(':id/draft')

@@ -568,12 +568,26 @@ export class PrescriptionsService {
     return this.serializePrescription(refreshed);
   }
 
-  async listPrescriptions(query: QueryPrescriptionsDto) {
+  private isDoctorScoped(actor?: AuthenticatedPrincipal): boolean {
+    if (!actor) return false;
+    return !actor.roles.includes('ADMIN') && actor.roles.includes('MEDICO');
+  }
+
+  async listPrescriptions(query: QueryPrescriptionsDto, actor?: AuthenticatedPrincipal) {
+    const doctorScoped = this.isDoctorScoped(actor);
+    if (doctorScoped && !actor?.doctorId) {
+      return {
+        items: [],
+        meta: { page: query.page, pageSize: query.pageSize, totalItems: 0, totalPages: 1 },
+      };
+    }
+    const effectiveDoctorId = doctorScoped ? actor!.doctorId! : query.doctorId;
+
     const q = query.q?.trim();
     const where: Prisma.PrescriptionWhereInput = {
       deletedAt: null,
       ...(query.patientId ? { patientId: query.patientId } : {}),
-      ...(query.doctorId ? { doctorId: query.doctorId } : {}),
+      ...(effectiveDoctorId ? { doctorId: effectiveDoctorId } : {}),
       ...(q
         ? {
             OR: [
@@ -610,22 +624,35 @@ export class PrescriptionsService {
     };
   }
 
-  async listByConsultation(consultationId: string) {
+  async listByConsultation(consultationId: string, actor?: AuthenticatedPrincipal) {
+    const doctorScoped = this.isDoctorScoped(actor);
+    if (doctorScoped && !actor?.doctorId) {
+      return [];
+    }
     const rows = await this.prisma.prescription.findMany({
-      where: { consultationId, deletedAt: null },
+      where: {
+        consultationId,
+        deletedAt: null,
+        ...(doctorScoped ? { doctorId: actor!.doctorId! } : {}),
+      },
       include: PRESCRIPTION_INCLUDE,
       orderBy: { issuedAt: 'desc' },
     });
     return rows.map((r) => this.serializePrescription(r));
   }
 
-  async getById(id: string) {
+  async getById(id: string, actor?: AuthenticatedPrincipal) {
     const row = await this.prisma.prescription.findFirst({
       where: { id, deletedAt: null },
       include: PRESCRIPTION_INCLUDE,
     });
     if (!row) {
       throw new NotFoundException('Receta médica no encontrada');
+    }
+    if (this.isDoctorScoped(actor) && row.doctorId !== actor?.doctorId) {
+      throw new ForbiddenException(
+        'Solo el médico prescriptor o un administrador puede consultar esta receta médica',
+      );
     }
     return this.serializePrescription(row);
   }
@@ -637,6 +664,11 @@ export class PrescriptionsService {
     });
     if (!row) {
       throw new NotFoundException('Receta médica no encontrada');
+    }
+    if (this.isDoctorScoped(actor) && row.doctorId !== actor.doctorId) {
+      throw new ForbiddenException(
+        'Solo el médico prescriptor o un administrador puede descargar el PDF de esta receta',
+      );
     }
 
     // Renderizar siempre con la plantilla clínica vigente a partir de los snapshots

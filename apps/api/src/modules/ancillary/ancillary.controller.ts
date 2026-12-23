@@ -43,8 +43,11 @@ export class AncillaryController {
     summary:
       'Bandeja de órdenes de Laboratorio, Ecografía, Radiografía y Otros con filtros por estado y tipo',
   })
-  async listOrders(@Query() query: QueryAncillaryOrdersDto) {
-    return this.ancillaryService.listOrders(query);
+  async listOrders(
+    @Query() query: QueryAncillaryOrdersDto,
+    @CurrentUser() actor: AuthenticatedPrincipal,
+  ) {
+    return this.ancillaryService.listOrders(query, actor);
   }
 
   @Post('orders')
@@ -64,8 +67,11 @@ export class AncillaryController {
   @ApiOperation({
     summary: 'Detalle de orden auxiliar con historial de estados, informes y documentos adjuntos',
   })
-  async getOrderById(@Param('id', new ParseUUIDPipe()) id: string) {
-    return this.ancillaryService.getOrderById(id);
+  async getOrderById(
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @CurrentUser() actor: AuthenticatedPrincipal,
+  ) {
+    return this.ancillaryService.getOrderById(id, actor);
   }
 
   @Patch('orders/:id/status')

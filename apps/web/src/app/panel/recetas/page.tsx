@@ -25,6 +25,7 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { PageHeader } from '@/components/ui/page-header';
+import { Select } from '@/components/ui/select';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import {
   type MedicationCatalogItem,
@@ -48,6 +49,7 @@ export default function PrescriptionsPage(): React.JSX.Element {
   const queryClient = useQueryClient();
   const [rxPage, setRxPage] = React.useState(1);
   const [rxSearch, setRxSearch] = React.useState('');
+  const [filterDoctorId, setFilterDoctorId] = React.useState('');
   const [medSearch, setMedSearch] = React.useState('');
   const debouncedRxSearch = useDebouncedValue(rxSearch, 250);
   const debouncedMedSearch = useDebouncedValue(medSearch, 250);
@@ -84,15 +86,27 @@ export default function PrescriptionsPage(): React.JSX.Element {
     },
   });
   const perms = meQuery.data?.permissions ?? [];
+  const roles = meQuery.data?.roles ?? [];
+  const isAdmin = roles.includes('ADMIN');
   const canManageMedications =
     perms.includes('prescriptions.manage') || perms.includes('doctors.manage');
 
+  const doctorsQuery = useQuery({
+    queryKey: ['doctors', 'filter-rx'],
+    enabled: isAdmin,
+    queryFn: async () => {
+      const res = await clinicalApi.listDoctors(new URLSearchParams({ isActive: 'true' }));
+      return res.ok && res.data ? res.data.items : [];
+    },
+  });
+
   const rxQuery = useQuery({
-    queryKey: ['prescriptions', 'list', rxPage, debouncedRxSearch],
+    queryKey: ['prescriptions', 'list', rxPage, debouncedRxSearch, filterDoctorId],
     placeholderData: keepPreviousData,
     queryFn: async () => {
       const params = new URLSearchParams({ page: String(rxPage), pageSize: '20' });
       if (debouncedRxSearch.trim()) params.set('q', debouncedRxSearch.trim());
+      if (isAdmin && filterDoctorId) params.set('doctorId', filterDoctorId);
       const res = await clinicalApi.listPrescriptions(params);
       if (!res.ok || !res.data) throw new Error(res.error ?? 'Error cargando recetas emitidas');
       return res.data;
@@ -316,16 +330,40 @@ export default function PrescriptionsPage(): React.JSX.Element {
         </TabsList>
 
         <TabsContent value="issued" className="space-y-4">
-          <SearchInput
-            value={rxSearch}
-            onChange={(v) => {
-              setRxSearch(v);
-              setRxPage(1);
-            }}
-            loading={rxQuery.isFetching}
-            placeholder="Buscar por N° receta, paciente o médico..."
-            containerClassName="max-w-md"
-          />
+          <div className="flex flex-wrap items-center gap-3">
+            <SearchInput
+              value={rxSearch}
+              onChange={(v) => {
+                setRxSearch(v);
+                setRxPage(1);
+              }}
+              loading={rxQuery.isFetching}
+              placeholder="Buscar por N° receta, paciente o médico..."
+              containerClassName="w-full max-w-md"
+            />
+            {isAdmin ? (
+              <Select
+                value={filterDoctorId}
+                onChange={(e) => {
+                  setFilterDoctorId(e.target.value);
+                  setRxPage(1);
+                }}
+                className="w-64"
+                aria-label="Filtrar recetas por médico"
+              >
+                <option value="">Todos los médicos prescriptores</option>
+                {(doctorsQuery.data ?? []).map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.shortCode} · Dr(a). {d.fullName}
+                  </option>
+                ))}
+              </Select>
+            ) : (
+              <Badge variant="outline" className="border-[#B8DFE4] bg-[#EDF7F8] text-[#163F73]">
+                Mostrando únicamente sus recetas emitidas
+              </Badge>
+            )}
+          </div>
           <DataTable
             columns={rxColumns}
             data={rxQuery.data?.items ?? []}

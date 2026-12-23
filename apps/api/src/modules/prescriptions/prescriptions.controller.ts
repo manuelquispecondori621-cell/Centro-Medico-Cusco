@@ -19,8 +19,11 @@ export class PrescriptionsController {
   @Get()
   @RequireAnyPermission('consultations.read', 'prescriptions.manage')
   @ApiOperation({ summary: 'Listar recetas médicas emitidas con filtros y paginación' })
-  async listPrescriptions(@Query() query: QueryPrescriptionsDto) {
-    return this.prescriptionsService.listPrescriptions(query);
+  async listPrescriptions(
+    @Query() query: QueryPrescriptionsDto,
+    @CurrentUser() actor: AuthenticatedPrincipal,
+  ) {
+    return this.prescriptionsService.listPrescriptions(query, actor);
   }
 
   @Post()
@@ -41,15 +44,21 @@ export class PrescriptionsController {
   @Get('by-consultation/:consultationId')
   @RequireAnyPermission('consultations.read', 'prescriptions.manage')
   @ApiOperation({ summary: 'Listar recetas emitidas en una consulta médica' })
-  async listByConsultation(@Param('consultationId', new ParseUUIDPipe()) consultationId: string) {
-    return this.prescriptionsService.listByConsultation(consultationId);
+  async listByConsultation(
+    @Param('consultationId', new ParseUUIDPipe()) consultationId: string,
+    @CurrentUser() actor: AuthenticatedPrincipal,
+  ) {
+    return this.prescriptionsService.listByConsultation(consultationId, actor);
   }
 
   @Get(':id')
   @RequireAnyPermission('consultations.read', 'prescriptions.manage')
   @ApiOperation({ summary: 'Obtener detalle de una receta médica con snapshot inmutable' })
-  async getById(@Param('id', new ParseUUIDPipe()) id: string) {
-    return this.prescriptionsService.getById(id);
+  async getById(
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @CurrentUser() actor: AuthenticatedPrincipal,
+  ) {
+    return this.prescriptionsService.getById(id, actor);
   }
 
   @Get(':id/pdf')

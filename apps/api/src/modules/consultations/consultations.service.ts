@@ -708,7 +708,12 @@ export class ConsultationsService {
 
   // ==================== PATIENT CLINICAL HISTORY ====================
 
-  async getPatientClinicalHistory(patientId: string) {
+  private isDoctorScoped(actor?: AuthenticatedPrincipal): boolean {
+    if (!actor) return false;
+    return !actor.roles.includes('ADMIN') && actor.roles.includes('MEDICO');
+  }
+
+  async getPatientClinicalHistory(patientId: string, actor?: AuthenticatedPrincipal) {
     const patient = await this.prisma.patient.findFirst({
       where: { id: patientId, deletedAt: null },
       include: {
@@ -729,6 +734,29 @@ export class ConsultationsService {
 
     if (!patient) {
       throw new NotFoundException('Paciente no encontrado');
+    }
+
+    if (this.isDoctorScoped(actor)) {
+      if (!actor?.doctorId) {
+        throw new ForbiddenException('Perfil médico no vinculado para consultar historias clínicas');
+      }
+      const linked = await this.prisma.patient.count({
+        where: {
+          id: patientId,
+          deletedAt: null,
+          OR: [
+            { appointments: { some: { doctorId: actor.doctorId, deletedAt: null } } },
+            { consultations: { some: { doctorId: actor.doctorId, deletedAt: null } } },
+            { prescriptions: { some: { doctorId: actor.doctorId, deletedAt: null } } },
+            { ancillaryOrders: { some: { orderedByDoctorId: actor.doctorId, deletedAt: null } } },
+          ],
+        },
+      });
+      if (linked === 0) {
+        throw new ForbiddenException(
+          'Solo puede consultar la historia clínica de pacientes vinculados a su atención',
+        );
+      }
     }
 
     const [consultations, latestVital, authorizedAncillaryResults] = await Promise.all([
@@ -941,13 +969,18 @@ export class ConsultationsService {
     return this.serializeConsultation(created);
   }
 
-  async getConsultationById(id: string) {
+  async getConsultationById(id: string, actor?: AuthenticatedPrincipal) {
     const row = await this.prisma.consultation.findFirst({
       where: { id, deletedAt: null },
       include: CONSULTATION_DETAIL_INCLUDE,
     });
     if (!row) {
       throw new NotFoundException('Consulta médica no encontrada');
+    }
+    if (this.isDoctorScoped(actor) && row.doctorId !== actor?.doctorId) {
+      throw new ForbiddenException(
+        'Solo el médico tratante o un administrador puede consultar esta atención clínica',
+      );
     }
     return this.serializeConsultation(row);
   }

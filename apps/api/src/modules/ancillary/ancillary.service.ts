@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -294,7 +295,32 @@ export class AncillaryService {
 
   // ==================== ORDERS TRAY ====================
 
-  async listOrders(query: QueryAncillaryOrdersDto) {
+  private isDoctorOnlyScope(actor?: AuthenticatedPrincipal): boolean {
+    if (!actor) return false;
+    return (
+      !actor.roles.includes('ADMIN') &&
+      !actor.roles.includes('AUXILIAR') &&
+      actor.roles.includes('MEDICO')
+    );
+  }
+
+  async listOrders(query: QueryAncillaryOrdersDto, actor?: AuthenticatedPrincipal) {
+    const doctorOnly = this.isDoctorOnlyScope(actor);
+    if (doctorOnly && !actor?.doctorId) {
+      return {
+        items: [],
+        summary: {
+          total: 0,
+          pendingCount: 0,
+          inProcessCount: 0,
+          completedCount: 0,
+          cancelledCount: 0,
+          byType: { LABORATORIO: 0, ECOGRAFIA: 0, RADIOGRAFIA: 0, OTROS: 0 },
+        },
+      };
+    }
+    const effectiveDoctorId = doctorOnly ? actor!.doctorId! : query.orderedByDoctorId;
+
     const where: Prisma.AncillaryOrderWhereInput = {
       deletedAt: null,
       ...(query.trayStatus ? { status: { in: dbStatusesForTrayFilter(query.trayStatus) } } : {}),
@@ -321,7 +347,7 @@ export class AncillaryService {
       ...(query.priority ? { priority: query.priority } : {}),
       ...(query.patientId ? { patientId: query.patientId } : {}),
       ...(query.consultationId ? { consultationId: query.consultationId } : {}),
-      ...(query.orderedByDoctorId ? { orderedByDoctorId: query.orderedByDoctorId } : {}),
+      ...(effectiveDoctorId ? { orderedByDoctorId: effectiveDoctorId } : {}),
     };
 
     if (query.dateFrom || query.dateTo) {
@@ -374,13 +400,18 @@ export class AncillaryService {
     return { items, summary };
   }
 
-  async getOrderById(id: string) {
+  async getOrderById(id: string, actor?: AuthenticatedPrincipal) {
     const row = await this.prisma.ancillaryOrder.findFirst({
       where: { id, deletedAt: null },
       include: ORDER_DETAIL_INCLUDE,
     });
     if (!row) {
       throw new NotFoundException('Orden auxiliar no encontrada');
+    }
+    if (this.isDoctorOnlyScope(actor) && row.orderedByDoctorId !== actor?.doctorId) {
+      throw new ForbiddenException(
+        'Solo el médico solicitante, personal auxiliar o un administrador puede consultar esta orden',
+      );
     }
     return this.serializeOrder(row);
   }

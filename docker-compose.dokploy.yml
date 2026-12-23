@@ -1,40 +1,13 @@
 # ==============================================================================
 # Despliegue de Producción en Dokploy — Centro Médico Cusco
-# Stack completo: PostgreSQL 16 + MinIO privado + NestJS API + Next.js Web
+# Stack: MinIO privado + NestJS API + Next.js Web
+# PostgreSQL 16 corre como servicio independiente en Dokploy (dokploy-network)
 # Dominio único (HTTPS via Traefik): https://clinica.meqc.win
 #   - /api/v1/* -> @clinica/api (puerto interno 4000)
 #   - /*        -> @clinica/web (puerto interno 3000)
 # ==============================================================================
 
 services:
-  postgres:
-    image: postgres:16-alpine
-    restart: unless-stopped
-    environment:
-      POSTGRES_USER: ${POSTGRES_USER:-clinica_app}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
-      POSTGRES_DB: ${POSTGRES_DB:-clinica_db}
-      TZ: ${TZ:-America/Lima}
-      PGTZ: ${TZ:-America/Lima}
-      POSTGRES_INITDB_ARGS: '--encoding=UTF-8 --locale=C --auth-host=scram-sha-256 --auth-local=scram-sha-256'
-    command: ['postgres', '-c', 'config_file=/etc/postgresql/postgresql.conf']
-    volumes:
-      - clinica_postgres_data:/var/lib/postgresql/data
-      - ./infrastructure/postgres/postgresql.conf:/etc/postgresql/postgresql.conf:ro
-      - ./infrastructure/postgres/init:/docker-entrypoint-initdb.d:ro
-    healthcheck:
-      test:
-        [
-          'CMD-SHELL',
-          'pg_isready -U $${POSTGRES_USER:-clinica_app} -d $${POSTGRES_DB:-clinica_db} -h 127.0.0.1 -p 5432',
-        ]
-      interval: 10s
-      timeout: 5s
-      retries: 10
-      start_period: 15s
-    networks:
-      - clinica_internal_net
-
   minio:
     image: coollabsio/minio:latest
     restart: unless-stopped
@@ -84,8 +57,6 @@ services:
       dockerfile: infrastructure/docker/api.Dockerfile
     restart: unless-stopped
     depends_on:
-      postgres:
-        condition: service_healthy
       minio:
         condition: service_healthy
       minio-init:
@@ -98,7 +69,7 @@ services:
       API_HOST: 0.0.0.0
       API_PORT: 4000
       CORS_ORIGINS: ${CORS_ORIGINS:-https://clinica.meqc.win}
-      DATABASE_URL: postgresql://${POSTGRES_USER:-clinica_app}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@postgres:5432/${POSTGRES_DB:-clinica_db}?schema=public
+      DATABASE_URL: postgresql://${POSTGRES_USER:-clinica_app}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@${POSTGRES_HOST:-clinica-cusco-db-nfkdij}:5432/${POSTGRES_DB:-clinica_db}?schema=public
       MINIO_ENDPOINT: minio
       MINIO_API_PORT: 9000
       MINIO_USE_SSL: 'false'
@@ -175,8 +146,6 @@ services:
       - dokploy-network
 
 volumes:
-  clinica_postgres_data:
-    driver: local
   clinica_minio_data:
     driver: local
 
