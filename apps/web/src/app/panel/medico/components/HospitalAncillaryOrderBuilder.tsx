@@ -1,15 +1,7 @@
 'use client';
 
 import * as React from 'react';
-import {
-  CheckSquare,
-  ChevronDown,
-  ChevronUp,
-  FlaskConical,
-  Plus,
-  Sparkles,
-  X,
-} from 'lucide-react';
+import { CheckSquare, FlaskConical, Plus, Sparkles, X } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -59,6 +51,8 @@ const ANCILLARY_TYPES = [
   { id: 'PROCEDIMIENTOS', label: 'Procedim.' },
 ];
 
+const SUGGESTED_TAB = '__SUGGESTED__';
+
 interface CustomExamItem {
   name: string;
   requiresFasting: boolean;
@@ -78,8 +72,7 @@ export function HospitalAncillaryOrderBuilder({
 
   const [sections, setSections] = React.useState<AncillaryStudySection[]>([]);
   const [panels, setPanels] = React.useState<AncillaryStudyPanelRecord[]>([]);
-  const [showFullCatalog, setShowFullCatalog] = React.useState(false);
-  const [activeSection, setActiveSection] = React.useState<string>('ALL');
+  const [activeTab, setActiveTab] = React.useState<string>(SUGGESTED_TAB);
   const [loading, setLoading] = React.useState(false);
 
   // Selección acumulada por tipo para poder mezclar Lab + Imágenes en un solo clic
@@ -103,7 +96,6 @@ export function HospitalAncillaryOrderBuilder({
         if (res.ok && res.data) {
           setSections(res.data.sections);
           setPanels(res.data.panels);
-          setActiveSection('ALL');
           setStudyIndex((prev) => {
             const next = { ...prev };
             for (const sec of res.data!.sections) {
@@ -146,6 +138,26 @@ export function HospitalAncillaryOrderBuilder({
     if (recommendedPanelCodeSet.size === 0) return [];
     return panels.filter((p) => recommendedPanelCodeSet.has(p.code));
   }, [panels, recommendedPanelCodeSet]);
+
+  // Al cambiar de tipo o llegar las secciones, seleccionar por defecto "Sugeridos CIE-10"
+  // si hay sugerencias, o la primera categoría (nunca apilar todas verticalmente).
+  React.useEffect(() => {
+    if (sections.length === 0) return;
+    if (activeTab === SUGGESTED_TAB) {
+      if (recommendedStudies.length === 0 && recommendedPanels.length === 0 && diagnoses.length === 0) {
+        setActiveTab(sections[0]!.section);
+      }
+      return;
+    }
+    const stillExists = sections.some((s) => s.section === activeTab);
+    if (!stillExists) {
+      setActiveTab(
+        recommendedStudies.length > 0 || recommendedPanels.length > 0
+          ? SUGGESTED_TAB
+          : sections[0]!.section,
+      );
+    }
+  }, [sections, activeTab, recommendedStudies.length, recommendedPanels.length, diagnoses.length]);
 
   const currentSelectedIds = React.useMemo(
     () => new Set(selectedByType[ancillaryType] ?? []),
@@ -256,12 +268,11 @@ export function HospitalAncillaryOrderBuilder({
     setSearch('');
   }
 
-  const visibleSections = React.useMemo(() => {
-    if (activeSection === 'ALL') return sections;
-    return sections.filter((s) => s.section === activeSection);
-  }, [sections, activeSection]);
-
   const isSearching = debouncedSearch.trim().length > 0;
+  const activeSectionObj = React.useMemo(
+    () => sections.find((s) => s.section === activeTab) ?? null,
+    [sections, activeTab],
+  );
 
   function renderStudyRow(st: AncillaryStudyCatalogItem) {
     const checked = currentSelectedIds.has(st.id);
@@ -293,7 +304,7 @@ export function HospitalAncillaryOrderBuilder({
               </span>
             )}
           </div>
-          {(st.specimen || st.preparation) ? (
+          {st.specimen || st.preparation ? (
             <p className="text-[10px] leading-snug text-muted-foreground">
               {st.specimen ? <strong>{st.specimen}</strong> : null}
               {st.specimen && st.preparation ? ' · ' : null}
@@ -310,7 +321,7 @@ export function HospitalAncillaryOrderBuilder({
       onSubmit={(e) => void handleSubmit(e)}
       className="space-y-3 rounded-lg border border-border bg-muted/15 p-3"
     >
-      {/* Selector de tipo + prioridad */}
+      {/* 1. TIPO DE ESTUDIO (HORIZONTAL) + PRIORIDAD */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap gap-1">
           {ANCILLARY_TYPES.map((t) => {
@@ -323,6 +334,7 @@ export function HospitalAncillaryOrderBuilder({
                 onClick={() => {
                   setAncillaryType(t.id);
                   setSearch('');
+                  setActiveTab(SUGGESTED_TAB);
                 }}
                 className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium transition-colors ${
                   isAct
@@ -356,8 +368,81 @@ export function HospitalAncillaryOrderBuilder({
         </Select>
       </div>
 
-      {/* 1. EXÁMENES SUGERIDOS SEGÚN EL DIAGNÓSTICO CIE-10 */}
+      {/* 2. BUSCADOR EN VIVO */}
+      <SearchInput
+        value={search}
+        onChange={setSearch}
+        loading={loading}
+        placeholder="Buscar cualquier examen: hemograma, glucosa, orina, TSH, vitamina D, eco, rayos X..."
+      />
+
+      {/* 3. PESTAÑAS HORIZONTALES DE CATEGORÍAS (SIN SATURACIÓN VERTICAL) */}
       {!isSearching ? (
+        <div className="flex flex-wrap gap-1.5 border-b border-border pb-2">
+          <button
+            type="button"
+            onClick={() => setActiveTab(SUGGESTED_TAB)}
+            className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+              activeTab === SUGGESTED_TAB
+                ? 'border-teal-600 bg-teal-600 text-white shadow-sm'
+                : 'border-teal-300 bg-teal-50 text-teal-900 hover:bg-teal-100'
+            }`}
+          >
+            <Sparkles className="h-3 w-3" />
+            Sugeridos CIE-10
+            {recommendedStudies.length > 0 ? ` (${recommendedStudies.length})` : ''}
+          </button>
+
+          {sections.map((sec) => {
+            const cnt = sec.studies.filter((s) => currentSelectedIds.has(s.id)).length;
+            const isAct = activeTab === sec.section;
+            return (
+              <button
+                key={sec.section}
+                type="button"
+                onClick={() => setActiveTab(sec.section)}
+                className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                  isAct
+                    ? 'border-[#163F73] bg-[#163F73] text-white shadow-sm'
+                    : 'border-border bg-white text-foreground hover:bg-muted'
+                }`}
+              >
+                {sec.sectionLabel}
+                {cnt > 0 ? (
+                  <span
+                    className={`rounded-full px-1.5 text-[10px] font-bold ${
+                      isAct ? 'bg-teal-300 text-slate-950' : 'bg-teal-100 text-teal-900'
+                    }`}
+                  >
+                    {cnt}
+                  </span>
+                ) : null}
+              </button>
+            );
+          })}
+        </div>
+      ) : null}
+
+      {/* 4. CONTENIDO DE LA CATEGORÍA ACTIVA (UNA SOLA SECCIÓN A LA VEZ -> CERO SATURACIÓN VERTICAL) */}
+      {isSearching ? (
+        <div className="space-y-2">
+          {sections.map((sec) => (
+            <div key={sec.section} className="rounded-md border border-border bg-background p-2.5">
+              <p className="mb-1.5 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                {sec.sectionLabel}
+              </p>
+              <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                {sec.studies.map((st) => renderStudyRow(st))}
+              </div>
+            </div>
+          ))}
+          {!loading && sections.length === 0 ? (
+            <p className="py-3 text-center text-xs text-muted-foreground">
+              Sin resultados en catálogo. Puede escribirlo manualmente abajo.
+            </p>
+          ) : null}
+        </div>
+      ) : activeTab === SUGGESTED_TAB ? (
         <div className="space-y-2 rounded-lg border border-teal-200 bg-teal-50/40 p-2.5">
           <div className="flex flex-wrap items-center justify-between gap-1">
             <span className="flex items-center gap-1.5 text-xs font-bold text-[#163F73]">
@@ -373,14 +458,16 @@ export function HospitalAncillaryOrderBuilder({
 
           {diagnoses.length === 0 ? (
             <p className="text-[11px] text-muted-foreground">
-              Coloque primero un diagnóstico CIE-10 arriba para mostrar automáticamente los exámenes
-              indicados para este caso, o busque cualquier prueba en el catálogo de abajo.
+              Coloque un diagnóstico CIE-10 arriba para ver automáticamente las pruebas indicadas, o
+              elija cualquier categoría de las pestañas de arriba (Hematología, Bioquímica, Orina,
+              etc.).
             </p>
           ) : recommendedStudies.length === 0 && recommendedPanels.length === 0 ? (
             <p className="text-[11px] text-muted-foreground">
-              No hay exámenes de <strong>{ANCILLARY_TYPES.find((t) => t.id === ancillaryType)?.label}</strong>{' '}
-              asociados directamente a este CIE-10. Use el buscador o cambie de pestaña si necesita
-              pedir otro estudio.
+              No hay pruebas de{' '}
+              <strong>{ANCILLARY_TYPES.find((t) => t.id === ancillaryType)?.label}</strong>{' '}
+              asociadas directamente a este CIE-10. Seleccione una categoría arriba (ej. Hematología,
+              Bioquímica, Orina) si necesita pedir algún examen.
             </p>
           ) : (
             <div className="space-y-2">
@@ -418,106 +505,25 @@ export function HospitalAncillaryOrderBuilder({
             </div>
           )}
         </div>
+      ) : activeSectionObj ? (
+        <div className="rounded-md border border-border bg-background p-2.5">
+          <p className="mb-2 text-[11px] font-bold uppercase tracking-wider text-[#163F73]">
+            {activeSectionObj.sectionLabel} ({activeSectionObj.studies.length} exámenes)
+          </p>
+          <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+            {activeSectionObj.studies.map((st) => renderStudyRow(st))}
+          </div>
+        </div>
       ) : null}
 
-      {/* 2. BUSCADOR DEL CATÁLOGO COMPLETO (PARA AGREGAR CUALQUIER OTRO EXAMEN) */}
-      <div className="space-y-2">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <Label className="text-[11px] font-semibold text-foreground">
-            Buscar y agregar otro examen del catálogo completo
-          </Label>
-          {!isSearching ? (
-            <button
-              type="button"
-              onClick={() => setShowFullCatalog((v) => !v)}
-              className="inline-flex items-center gap-1 text-[11px] font-medium text-primary hover:underline"
-            >
-              {showFullCatalog ? (
-                <>
-                  Ocultar catálogo completo <ChevronUp className="h-3 w-3" />
-                </>
-              ) : (
-                <>
-                  Ver catálogo completo ({allStudiesInType.length}) <ChevronDown className="h-3 w-3" />
-                </>
-              )}
-            </button>
-          ) : null}
-        </div>
-
-        <SearchInput
-          value={search}
-          onChange={setSearch}
-          loading={loading}
-          placeholder="Buscar cualquier examen: hemograma, glucosa, orina, TSH, vitamina D, eco, rayos X..."
-        />
-
-        {(isSearching || showFullCatalog) ? (
-          <div className="space-y-2">
-            {/* Pestañas de secciones cuando explora el catálogo completo */}
-            {sections.length > 1 && !isSearching ? (
-              <div className="flex flex-wrap gap-1 border-b border-border pb-1.5">
-                <button
-                  type="button"
-                  onClick={() => setActiveSection('ALL')}
-                  className={`rounded px-2 py-0.5 text-[10px] font-semibold ${
-                    activeSection === 'ALL'
-                      ? 'bg-primary/15 text-primary'
-                      : 'text-muted-foreground hover:bg-muted'
-                  }`}
-                >
-                  Todas ({sections.length})
-                </button>
-                {sections.map((sec) => {
-                  const cnt = sec.studies.filter((s) => currentSelectedIds.has(s.id)).length;
-                  return (
-                    <button
-                      key={sec.section}
-                      type="button"
-                      onClick={() => setActiveSection(sec.section)}
-                      className={`rounded px-2 py-0.5 text-[10px] font-semibold ${
-                        activeSection === sec.section
-                          ? 'bg-primary/15 text-primary'
-                          : 'text-muted-foreground hover:bg-muted'
-                      }`}
-                    >
-                      {sec.sectionLabel}
-                      {cnt > 0 ? ` (${cnt})` : ''}
-                    </button>
-                  );
-                })}
-              </div>
-            ) : null}
-
-            <div className="max-h-72 space-y-2 overflow-y-auto pr-0.5">
-              {visibleSections.map((sec) => (
-                <div key={sec.section} className="rounded-md border border-border bg-background p-2">
-                  <p className="mb-1.5 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
-                    {sec.sectionLabel}
-                  </p>
-                  <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
-                    {sec.studies.map((st) => renderStudyRow(st))}
-                  </div>
-                </div>
-              ))}
-              {!loading && sections.length === 0 ? (
-                <p className="py-3 text-center text-xs text-muted-foreground">
-                  Sin resultados en catálogo. Puede escribirlo manualmente abajo.
-                </p>
-              ) : null}
-            </div>
-          </div>
-        ) : null}
-      </div>
-
-      {/* 3. EXAMEN EN BLANCO / LIBRE (POR SI NO ESTÁ EN LA BASE DE DATOS) */}
+      {/* 5. EXAMEN EN BLANCO / LIBRE (POR SI NO ESTÁ EN LA BASE DE DATOS) */}
       <div className="rounded-md border border-dashed border-border bg-white p-2">
         <Label className="text-[11px] font-semibold text-muted-foreground">
           ¿No encuentra el examen? Escríbalo manualmente:
         </Label>
         <div className="mt-1.5 flex flex-wrap items-center gap-2">
           <Input
-            className="h-8 flex-1 min-w-[180px] text-xs"
+            className="h-8 min-w-[180px] flex-1 text-xs"
             placeholder="Ej. Perfil inmunológico especial, Eco doppler brazo derecho..."
             value={customInput}
             onChange={(e) => setCustomInput(e.target.value)}
@@ -537,14 +543,20 @@ export function HospitalAncillaryOrderBuilder({
             />
             Requiere ayuno
           </label>
-          <Button type="button" size="sm" variant="outline" className="h-8 text-xs" onClick={handleAddCustom}>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="h-8 text-xs"
+            onClick={handleAddCustom}
+          >
             <Plus className="h-3.5 w-3.5" />
             Agregar
           </Button>
         </div>
       </div>
 
-      {/* 4. RESUMEN DE EXÁMENES SELECCIONADOS (CON INDICACIÓN INDIVIDUAL DE AYUNO) */}
+      {/* 6. RESUMEN DE EXÁMENES SELECCIONADOS (CON INDICACIÓN INDIVIDUAL DE AYUNO) */}
       {totalSelected > 0 ? (
         <div className="rounded-md border border-teal-300 bg-teal-50/60 p-2.5">
           <div className="mb-1.5 flex items-center justify-between">
@@ -576,7 +588,10 @@ export function HospitalAncillaryOrderBuilder({
                         Ayuno
                       </Badge>
                     ) : (
-                      <Badge variant="outline" className="border-emerald-300 bg-emerald-50 px-1 py-0 text-[9px] text-emerald-800">
+                      <Badge
+                        variant="outline"
+                        className="border-emerald-300 bg-emerald-50 px-1 py-0 text-[9px] text-emerald-800"
+                      >
                         Sin ayuno
                       </Badge>
                     )}
@@ -608,7 +623,10 @@ export function HospitalAncillaryOrderBuilder({
                         Ayuno
                       </Badge>
                     ) : (
-                      <Badge variant="outline" className="border-emerald-300 bg-emerald-50 px-1 py-0 text-[9px] text-emerald-800">
+                      <Badge
+                        variant="outline"
+                        className="border-emerald-300 bg-emerald-50 px-1 py-0 text-[9px] text-emerald-800"
+                      >
                         Sin ayuno
                       </Badge>
                     )}
@@ -627,7 +645,7 @@ export function HospitalAncillaryOrderBuilder({
         </div>
       ) : null}
 
-      {/* 5. NOTA OPCIONAL BREVE (SIN CAMPOS TÉCNICOS CONFUSOS) */}
+      {/* 7. NOTA OPCIONAL BREVE */}
       <div>
         <Input
           className="h-8 bg-white text-xs"
