@@ -325,6 +325,19 @@ export interface WaitingQueueItem {
   attendedAt: string | null;
   completedAt: string | null;
   consultingRoom: { id: string; code: string; name: string; floor: string | null } | null;
+  triageVitals?: {
+    weightKg: number | null;
+    heightCm: number | null;
+    bmi: number | null;
+    temperatureCelsius: number | null;
+    systolicBpMmhg: number | null;
+    diastolicBpMmhg: number | null;
+    heartRateBpm: number | null;
+    respiratoryRateRpm: number | null;
+    oxygenSaturationPct: number | null;
+    notes: string | null;
+    recordedAt: string;
+  } | null;
   appointment: AppointmentRecord;
 }
 
@@ -1173,6 +1186,24 @@ export const clinicalApi = {
 
   listWaitingQueue: (params?: URLSearchParams) =>
     apiFetch<WaitingQueueResponse>(`/waiting-queue${params ? `?${params.toString()}` : ''}`),
+
+  completeTriage: (
+    id: string,
+    payload: {
+      weightKg: number;
+      heightCm: number;
+      temperatureCelsius: number;
+      systolicBpMmhg?: number;
+      diastolicBpMmhg?: number;
+      heartRateBpm?: number;
+      respiratoryRateRpm?: number;
+      oxygenSaturationPct?: number;
+      notes?: string;
+    },
+  ) =>
+    apiFetch<AppointmentRecord>(`/waiting-queue/${id}/complete-triage`, {
+      init: { method: 'POST', body: JSON.stringify(payload) },
+    }),
 
   updateWaitingQueueEntry: (
     id: string,

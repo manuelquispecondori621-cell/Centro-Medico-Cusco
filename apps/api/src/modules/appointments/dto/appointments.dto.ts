@@ -13,10 +13,12 @@ import {
   IsEnum,
   IsInt,
   IsNotEmpty,
+  IsNumber,
   IsOptional,
   IsString,
   IsUUID,
   Matches,
+  Max,
   MaxLength,
   Min,
   MinLength,
@@ -409,4 +411,73 @@ export class UpdateWaitingQueueEntryDto {
   @IsString()
   @MaxLength(255)
   reason?: string;
+}
+
+export class CompleteTriageDto {
+  @ApiProperty({ example: 68.5, description: 'Peso en kilogramos (obligatorio en triaje)' })
+  @Type(() => Number)
+  @IsNumber()
+  @Min(1)
+  @Max(400)
+  weightKg!: number;
+
+  @ApiProperty({ example: 165, description: 'Talla en centímetros (obligatorio en triaje)' })
+  @Type(() => Number)
+  @IsNumber()
+  @Min(30)
+  @Max(260)
+  heightCm!: number;
+
+  @ApiProperty({ example: 36.6, description: 'Temperatura en °C (obligatorio en triaje)' })
+  @Type(() => Number)
+  @IsNumber()
+  @Min(30)
+  @Max(44)
+  temperatureCelsius!: number;
+
+  @ApiPropertyOptional({ example: 120, description: 'Presión arterial sistólica (mmHg)' })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(40)
+  @Max(300)
+  systolicBpMmhg?: number;
+
+  @ApiPropertyOptional({ example: 80, description: 'Presión arterial diastólica (mmHg)' })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(20)
+  @Max(200)
+  diastolicBpMmhg?: number;
+
+  @ApiPropertyOptional({ example: 74, description: 'Frecuencia cardíaca (lpm)' })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(20)
+  @Max(260)
+  heartRateBpm?: number;
+
+  @ApiPropertyOptional({ example: 18, description: 'Frecuencia respiratoria (rpm)' })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(5)
+  @Max(100)
+  respiratoryRateRpm?: number;
+
+  @ApiPropertyOptional({ example: 98, description: 'Saturación de oxígeno SpO2 (%)' })
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  @Min(40)
+  @Max(100)
+  oxygenSaturationPct?: number;
+
+  @ApiPropertyOptional({ example: 'Paciente estable, sin alergias referidas' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  notes?: string;
 }

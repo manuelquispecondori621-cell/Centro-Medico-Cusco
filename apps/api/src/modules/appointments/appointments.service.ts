@@ -40,6 +40,7 @@ import type {
   CancelAppointmentDto,
   ChangeAppointmentStatusDto,
   CheckInAppointmentDto,
+  CompleteTriageDto,
   CreateAppointmentDto,
   CreateWalkInAttentionDto,
   QueryAppointmentsDto,
@@ -1624,7 +1625,15 @@ export class AppointmentsService {
       },
       include: {
         consultingRoom: { select: { id: true, code: true, name: true, floor: true } },
-        appointment: { include: APPOINTMENT_INCLUDE },
+        appointment: {
+          include: {
+            ...APPOINTMENT_INCLUDE,
+            vitalSigns: {
+              orderBy: { recordedAt: 'desc' },
+              take: 1,
+            },
+          },
+        },
       },
       orderBy: [{ checkedInAt: 'asc' }],
     });
@@ -1642,6 +1651,7 @@ export class AppointmentsService {
         0,
         Math.round((endRefMs - entry.checkedInAt.getTime()) / 60_000),
       );
+      const vs = entry.appointment.vitalSigns[0] ?? null;
       return {
         id: entry.id,
         ticketNumber: entry.ticketNumber,
@@ -1654,6 +1664,23 @@ export class AppointmentsService {
         attendedAt: entry.attendedAt?.toISOString() ?? null,
         completedAt: entry.completedAt?.toISOString() ?? null,
         consultingRoom: entry.consultingRoom,
+        triageVitals: vs
+          ? {
+              weightKg: vs.weightKg !== null ? Number(vs.weightKg) : null,
+              heightCm: vs.heightCm !== null ? Number(vs.heightCm) : null,
+              bmi: vs.bmi !== null ? Number(vs.bmi) : null,
+              temperatureCelsius:
+                vs.temperatureCelsius !== null ? Number(vs.temperatureCelsius) : null,
+              systolicBpMmhg: vs.systolicBpMmhg,
+              diastolicBpMmhg: vs.diastolicBpMmhg,
+              heartRateBpm: vs.heartRateBpm,
+              respiratoryRateRpm: vs.respiratoryRateRpm,
+              oxygenSaturationPct:
+                vs.oxygenSaturationPct !== null ? Number(vs.oxygenSaturationPct) : null,
+              notes: vs.notes,
+              recordedAt: vs.recordedAt.toISOString(),
+            }
+          : null,
         appointment: this.serializeAppointment(entry.appointment),
       };
     });
@@ -1674,6 +1701,103 @@ export class AppointmentsService {
     };
   }
 
+  async completeTriage(
+    id: string,
+    dto: CompleteTriageDto,
+    actor: AuthenticatedPrincipal,
+    request: Request,
+  ) {
+    const existing = await this.prisma.waitingQueueEntry.findUnique({
+      where: { id },
+      include: { appointment: true },
+    });
+    if (!existing) {
+      throw new NotFoundException('Registro de cola de espera no encontrado');
+    }
+
+    const heightMeters = dto.heightCm / 100;
+    const bmi =
+      heightMeters > 0 ? Math.round((dto.weightKg / (heightMeters * heightMeters)) * 100) / 100 : null;
+    const now = new Date();
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.vitalSign.create({
+        data: {
+          patientId: existing.appointment.patientId,
+          appointmentId: existing.appointmentId,
+          weightKg: new Prisma.Decimal(dto.weightKg.toFixed(2)),
+          heightCm: new Prisma.Decimal(dto.heightCm.toFixed(2)),
+          bmi: bmi !== null ? new Prisma.Decimal(bmi.toFixed(2)) : null,
+          temperatureCelsius: new Prisma.Decimal(dto.temperatureCelsius.toFixed(2)),
+          systolicBpMmhg: dto.systolicBpMmhg ?? null,
+          diastolicBpMmhg: dto.diastolicBpMmhg ?? null,
+          heartRateBpm: dto.heartRateBpm ?? null,
+          respiratoryRateRpm: dto.respiratoryRateRpm ?? null,
+          oxygenSaturationPct:
+            dto.oxygenSaturationPct !== undefined
+              ? new Prisma.Decimal(dto.oxygenSaturationPct.toFixed(2))
+              : null,
+          notes: dto.notes?.trim() || null,
+          recordedAt: now,
+          recordedByUserId: actor.userId,
+        },
+      });
+
+      await tx.waitingQueueEntry.update({
+        where: { id },
+        data: {
+          status: WaitingQueueStatus.CALLED,
+          calledAt: now,
+          updatedByUserId: actor.userId,
+        },
+      });
+
+      if (
+        existing.appointment.status === AppointmentStatus.CHECKED_IN ||
+        existing.appointment.status === AppointmentStatus.SCHEDULED ||
+        existing.appointment.status === AppointmentStatus.CONFIRMED
+      ) {
+        await tx.appointment.update({
+          where: { id: existing.appointmentId },
+          data: {
+            status: AppointmentStatus.IN_TRIAGE,
+            version: { increment: 1 },
+            updatedByUserId: actor.userId,
+          },
+        });
+
+        await tx.appointmentStatusHistory.create({
+          data: {
+            appointmentId: existing.appointmentId,
+            previousStatus: existing.appointment.status,
+            newStatus: AppointmentStatus.IN_TRIAGE,
+            reason: `Triaje completado (Peso ${dto.weightKg}kg, Talla ${dto.heightCm}cm, Temp ${dto.temperatureCelsius}°C)`,
+            changedByUserId: actor.userId,
+          },
+        });
+      }
+    });
+
+    await this.auditService.record({
+      actorUserId: actor.userId,
+      sessionId: actor.sessionId,
+      action: 'TRIAGE_COMPLETED',
+      entityName: 'waiting_queue',
+      entityId: existing.id,
+      outcome: AuditOutcome.SUCCESS,
+      request,
+      newValues: {
+        appointmentId: existing.appointmentId,
+        weightKg: dto.weightKg,
+        heightCm: dto.heightCm,
+        bmi,
+        temperatureCelsius: dto.temperatureCelsius,
+      },
+    });
+
+    return this.getAppointmentById(existing.appointmentId);
+  }
+
   async updateWaitingQueueEntry(
     id: string,
     dto: UpdateWaitingQueueEntryDto,
@@ -1686,6 +1810,29 @@ export class AppointmentsService {
     });
     if (!existing) {
       throw new NotFoundException('Registro de cola de espera no encontrado');
+    }
+
+    // Impedir saltarse el triaje sin signos vitales mínimos registrados
+    if (
+      (dto.action === 'CALL' || dto.action === 'START_CONSULTATION') &&
+      !actor.roles.includes('ADMIN')
+    ) {
+      const hasTriageVitals = await this.prisma.vitalSign.findFirst({
+        where: {
+          appointmentId: existing.appointmentId,
+          weightKg: { not: null },
+          heightCm: { not: null },
+          temperatureCelsius: { not: null },
+        },
+        select: { id: true },
+      });
+      if (!hasTriageVitals) {
+        throw new ConflictException({
+          error: 'TRIAGE_VITALS_REQUIRED',
+          message:
+            'Debe registrar los signos vitales mínimos de triaje (Peso, Talla y Temperatura) antes de pasar al paciente al médico.',
+        });
+      }
     }
 
     if (dto.action === 'START_CONSULTATION') {
