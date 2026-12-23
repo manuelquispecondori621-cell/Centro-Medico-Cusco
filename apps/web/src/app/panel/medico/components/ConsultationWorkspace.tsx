@@ -5,6 +5,8 @@ import {
   Activity,
   BookOpenCheck,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   ChevronUp,
   Download,
   FileCheck2,
@@ -16,6 +18,7 @@ import {
   Pill,
   Plus,
   Save,
+  ShieldAlert,
   Sparkles,
   Trash2,
   Users,
@@ -52,6 +55,10 @@ interface ConsultationWorkspaceProps {
   consultation: ConsultationDetailRecord;
   patientSex?: string | null;
   patientAllergies?: string[];
+  previousConsultations?: ConsultationDetailRecord[];
+  onSelectConsultation?: (consultationId: string) => void;
+  showHistorySidebar?: boolean;
+  onToggleHistorySidebar?: () => void;
   showQueue?: boolean;
   queueCount?: number;
   onToggleQueue?: () => void;
@@ -69,35 +76,6 @@ interface DraftDiagnosisRow {
 }
 
 type SoapFieldKey = 'soapSubjective' | 'soapObjective' | 'soapAssessment' | 'soapPlan';
-
-interface QuickMacro {
-  label: string;
-  target: SoapFieldKey;
-  text: string;
-}
-
-const CLINICAL_MACROS: QuickMacro[] = [
-  {
-    label: 'LOTEP / hidratado',
-    target: 'soapObjective',
-    text: 'Paciente despierto, LOTEP, afebril, normohidratado, ventilando espontáneamente.',
-  },
-  {
-    label: 'Tórax y pulmones normal',
-    target: 'soapObjective',
-    text: 'Tórax simétrico, murmullo vesicular pasa bien en ambos campos pulmonares, sin ruidos agregados.',
-  },
-  {
-    label: 'Abdomen normal',
-    target: 'soapObjective',
-    text: 'Abdomen blando, depresible, no doloroso a la palpación superficial ni profunda, RHA (+).',
-  },
-  {
-    label: 'Signos de alarma',
-    target: 'soapPlan',
-    text: 'Se explican signos de alarma y necesidad de acudir a emergencia ante empeoramiento.',
-  },
-];
 
 interface BrowserSpeechRecognition {
   lang: string;
@@ -141,6 +119,10 @@ export function ConsultationWorkspace({
   consultation,
   patientSex,
   patientAllergies,
+  previousConsultations = [],
+  onSelectConsultation,
+  showHistorySidebar = false,
+  onToggleHistorySidebar,
   showQueue = false,
   queueCount = 0,
   onToggleQueue,
@@ -163,10 +145,11 @@ export function ConsultationWorkspace({
   const [notice, setNotice] = React.useState<string | null>(null);
   const [isDirty, setIsDirty] = React.useState(false);
 
-  // Panel derecho (Receta DCI vs Lab/Imágenes)
+  // Panel inferior (Receta DCI vs Lab/Imágenes) y modo de escritura SGSS (texto libre amplio vs 4 cajas)
   const [rightTab, setRightTab] = React.useState<'rx' | 'orders'>('rx');
   const [showVitalsEditor, setShowVitalsEditor] = React.useState(false);
   const [showClassicFields, setShowClassicFields] = React.useState(false);
+  const [soapViewMode, setSoapViewMode] = React.useState<'free' | 'boxes'>('free');
   const [activeSoapField, setActiveSoapField] = React.useState<SoapFieldKey>('soapSubjective');
 
   // Dictado por voz (Web Speech API es-PE)
@@ -467,17 +450,6 @@ export function ConsultationWorkspace({
     recognition.start();
   }
 
-  function applyMacro(macro: QuickMacro): void {
-    if (isFinalized) return;
-    setFields((prev) => ({
-      ...prev,
-      [macro.target]: prev[macro.target]
-        ? `${prev[macro.target].trim()} ${macro.text}`
-        : macro.text,
-    }));
-    setIsDirty(true);
-  }
-
   async function handleFinalize(): Promise<void> {
     const confirmed = window.confirm(
       'Al finalizar y firmar la atención, los campos clínicos quedarán inmutables (NTS 139-MINSA) y solo podrán añadirse addendas o rectificaciones auditadas. ¿Desea continuar?',
@@ -775,129 +747,366 @@ export function ConsultationWorkspace({
   const issuedOrdersCount = consultation.ancillaryOrders?.length ?? 0;
   const issuedRxCount = consultation.prescriptions.length;
 
-  return (
-    <div className="space-y-3">
-      {/* BARRA STICKY SUPERIOR (Acciones siempre visibles sin hacer scroll) */}
-      <div
-        className={cn(
-          'sticky top-0 z-20 rounded-xl border bg-card/95 px-3.5 py-2.5 shadow-sm backdrop-blur',
-          isFinalized ? 'border-emerald-400' : 'border-primary/35',
-        )}
-      >
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-1.5">
-              {onToggleQueue ? (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant={showQueue ? 'secondary' : 'outline'}
-                  className="h-7 px-2 text-xs"
-                  onClick={onToggleQueue}
-                >
-                  <Users className="h-3.5 w-3.5" />
-                  {showQueue ? 'Ocultar cola' : `Cola (${queueCount})`}
-                </Button>
-              ) : null}
-              <span className="font-mono text-sm font-bold text-foreground">
-                {consultation.consultationCode}
-              </span>
-              {isFinalized ? (
-                <Badge variant="success" className="text-[11px]">
-                  <Lock className="mr-1 h-3 w-3" />
-                  {consultation.status === 'AMENDED' ? 'Enmendada' : 'Firmada'}
-                </Badge>
-              ) : (
-                <Badge variant="warning" className="text-[11px]">
-                  Borrador v{consultation.version}
-                </Badge>
-              )}
-              {isDirty && !isFinalized ? (
-                <Badge variant="outline" className="border-amber-400 text-[11px] text-amber-800">
-                  Sin guardar
-                </Badge>
-              ) : null}
-            </div>
-            <p className="mt-0.5 truncate text-[11px] text-muted-foreground">
-              {consultation.specialty.name} · Dr(a). {consultation.doctor.fullName} (
-              {consultation.doctor.professionalLicenseType} {consultation.doctor.cmpNumber}
-              {consultation.doctor.rneNumber ? ` · RNE ${consultation.doctor.rneNumber}` : ''}) ·{' '}
-              {consultation.appointment.date} {consultation.appointment.startTime}
-            </p>
-          </div>
+  // Navegación entre atenciones pasadas estilo SGSS (< > por atención / fecha)
+  const allAttentions = React.useMemo(() => {
+    const map = new Map<string, ConsultationDetailRecord>();
+    map.set(consultation.id, consultation);
+    for (const prev of previousConsultations) {
+      if (!map.has(prev.id)) map.set(prev.id, prev);
+    }
+    return Array.from(map.values()).sort(
+      (a, b) => new Date(b.startedAt).getTime() - new Date(a.startedAt).getTime(),
+    );
+  }, [consultation, previousConsultations]);
 
-          {!isFinalized ? (
-            <div className="flex flex-wrap items-center gap-1.5">
+  const currentAttentionIdx = allAttentions.findIndex((c) => c.id === consultation.id);
+  const attentionNumber =
+    currentAttentionIdx >= 0 ? allAttentions.length - currentAttentionIdx : 1;
+  const hasOlderAttention =
+    currentAttentionIdx >= 0 && currentAttentionIdx < allAttentions.length - 1;
+  const hasNewerAttention = currentAttentionIdx > 0;
+
+  const exactAgeLabel = `${consultation.patient.calculatedAge.years}a ${consultation.patient.calculatedAge.months}m ${consultation.patient.calculatedAge.days}d`;
+  const auditStamp = `${consultation.doctor.fullName} · ${consultation.startedAt.slice(0, 16).replace('T', ' ')}`;
+  const sexDisplay =
+    resolvedSex === 'FEMALE'
+      ? 'Femenino'
+      : resolvedSex === 'MALE'
+        ? 'Masculino'
+        : (resolvedSex ?? '—');
+
+  function insertSgssTemplate(kind: 'full' | 'quick'): void {
+    const template =
+      kind === 'full'
+        ? `Problemas:\n1. \n\nS) Subjetivo:\n\nO) Objetivo:\n- Estado general: LOTEP, hidratado\n- Pulmones: MV pasa bien en ACP\n- Abdomen: Blando, depresible, no doloroso\n\nA) Apreciación:\n\nExámenes auxiliares / Imágenes:\n\nPlan:\n- `
+        : `Motivo de evaluación:\n\nEXAMEN FÍSICO:\n\nIMAGEN / AUXILIARES:\n\nA) Apreciación:\n\nPLAN Y SIGNOS DE ALARMA:\n- `;
+    setFields((f) => ({
+      ...f,
+      soapSubjective: f.soapSubjective.trim() ? `${f.soapSubjective}\n\n${template}` : template,
+    }));
+    setIsDirty(true);
+  }
+
+  return (
+    <div className="mx-auto max-w-5xl space-y-3.5">
+      {/* 1. CABECERA SGSS DE IDENTIFICACIÓN DEL PACIENTE Y ACTO MÉDICO */}
+      <div className="overflow-hidden rounded-xl border border-[#138092]/35 bg-white shadow-sm">
+        {/* Barra superior turquesa estilo SGSS */}
+        <div className="flex flex-wrap items-center justify-between gap-2 bg-[#138092] px-4 py-2 text-white">
+          <div className="flex flex-wrap items-center gap-2">
+            {onToggleQueue ? (
               <Button
                 type="button"
                 size="sm"
-                variant={dictating ? 'destructive' : 'outline'}
-                className="h-8 px-2.5 text-xs"
-                title="Dictar por voz en el campo SOAP activo (es-PE)"
-                onClick={toggleVoiceDictation}
+                variant="secondary"
+                className="h-7 bg-white/15 px-2 text-xs text-white hover:bg-white/25"
+                onClick={onToggleQueue}
               >
-                {dictating ? <MicOff className="h-3.5 w-3.5" /> : <Mic className="h-3.5 w-3.5" />}
-                {dictating ? 'Detener' : 'Dictar'}
+                <Users className="h-3.5 w-3.5" />
+                {showQueue ? 'Ocultar cola' : `Cola (${queueCount})`}
               </Button>
+            ) : null}
+            <span className="font-mono text-xs font-bold tracking-wide">
+              ACTO DE SALUD: {consultation.consultationCode}
+            </span>
+            {isFinalized ? (
+              <Badge className="bg-emerald-600 text-[10px] text-white">
+                <Lock className="mr-1 h-3 w-3" />
+                Firmada
+              </Badge>
+            ) : (
+              <Badge className="bg-amber-400 text-[10px] text-slate-950">En atención</Badge>
+            )}
+            {isDirty && !isFinalized ? (
+              <span className="rounded bg-amber-300/25 px-1.5 py-0.5 text-[10px] font-semibold">
+                Cambios sin guardar
+              </span>
+            ) : null}
+          </div>
+
+          <span className="hidden font-mono text-[11px] text-white/90 md:inline">
+            Auditoría: {auditStamp}
+          </span>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            {onToggleHistorySidebar ? (
+              <Button
+                type="button"
+                size="sm"
+                variant="secondary"
+                className="h-7 bg-white/15 px-2 text-xs text-white hover:bg-white/25"
+                onClick={onToggleHistorySidebar}
+              >
+                {showHistorySidebar ? 'Ocultar antecedentes' : 'Antecedentes'}
+              </Button>
+            ) : null}
+            {!isFinalized ? (
+              <>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  className="h-7 bg-white text-xs font-semibold text-[#163F73] hover:bg-slate-100"
+                  disabled={busy}
+                  onClick={() => void handleSaveDraft()}
+                >
+                  <Save className="h-3.5 w-3.5" />
+                  Guardar
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  className="h-7 bg-[#163F73] text-xs font-semibold text-white hover:bg-[#0E2C52]"
+                  disabled={busy}
+                  onClick={() => void handleFinalize()}
+                >
+                  <FileCheck2 className="h-3.5 w-3.5" />
+                  Finalizar y Firmar
+                </Button>
+              </>
+            ) : null}
+          </div>
+        </div>
+
+        {/* Cuerpo 2 columnas: Identificación del paciente + datos clínicos ambulatorios */}
+        <div className="grid gap-3 p-4 text-xs md:grid-cols-2">
+          <div className="space-y-1.5">
+            <div className="flex flex-wrap items-baseline gap-2">
+              <span className="w-28 shrink-0 font-semibold text-muted-foreground">Paciente:</span>
+              <span className="text-sm font-bold text-[#142638]">
+                {consultation.patient.fullName}
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-4">
+              <div className="flex items-center gap-2">
+                <span className="w-28 shrink-0 font-semibold text-muted-foreground">
+                  Doc. Identidad:
+                </span>
+                <span className="font-mono font-semibold">
+                  {consultation.patient.primaryIdentifier
+                    ? `${consultation.patient.primaryIdentifier.identifierType} ${consultation.patient.primaryIdentifier.identifierNumber}`
+                    : '—'}
+                </span>
+              </div>
+              <div>
+                <span className="font-semibold text-muted-foreground">Sexo: </span>
+                <span className="font-semibold">{sexDisplay}</span>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-4">
+              <div className="flex items-center gap-2">
+                <span className="w-28 shrink-0 font-semibold text-muted-foreground">
+                  Fecha / Edad:
+                </span>
+                <span>
+                  {consultation.appointment.date} · <strong>{exactAgeLabel}</strong>
+                </span>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 pt-0.5">
+              <span className="w-28 shrink-0 font-semibold text-muted-foreground">Alergias:</span>
+              {resolvedAllergies.length > 0 ? (
+                <span className="inline-flex items-center gap-1 rounded border border-red-300 bg-red-50 px-2 py-0.5 font-bold text-red-700">
+                  <ShieldAlert className="h-3.5 w-3.5" />
+                  {resolvedAllergies.join(', ')}
+                </span>
+              ) : (
+                <span className="rounded bg-emerald-50 px-2 py-0.5 font-medium text-emerald-700">
+                  Sin alergias registradas
+                </span>
+              )}
+            </div>
+          </div>
+
+          <div className="space-y-1.5 border-t border-border pt-2 md:border-l md:border-t-0 md:pl-4 md:pt-0">
+            <div className="flex items-center gap-2">
+              <span className="w-28 shrink-0 font-semibold text-muted-foreground">
+                Nro. Historia:
+              </span>
+              <Badge variant="default" className="font-mono text-xs">
+                {consultation.patient.medicalRecordNumber}
+              </Badge>
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="w-28 shrink-0 font-semibold text-muted-foreground">
+                Servicio / Esp.:
+              </span>
+              <span className="font-semibold text-[#138092]">{consultation.specialty.name}</span>
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="w-28 shrink-0 font-semibold text-muted-foreground">
+                Profesional:
+              </span>
+              <span>
+                Dr(a). <strong>{consultation.doctor.fullName}</strong> ·{' '}
+                {consultation.doctor.professionalLicenseType} {consultation.doctor.cmpNumber}
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 pt-0.5">
+              <span className="w-28 shrink-0 font-semibold text-muted-foreground">
+                Atención:
+              </span>
+              <span>Consulta Ambulatoria ({consultation.appointment.startTime} hrs)</span>
+              {consultation.prescriptions[0] ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="ml-auto h-6 px-2 text-[11px]"
+                  onClick={() => void onOpenPrescriptionPdf(consultation.prescriptions[0]!.id)}
+                >
+                  <Download className="mr-1 h-3 w-3" />
+                  Imprimir Receta PDF
+                </Button>
+              ) : null}
+            </div>
+          </div>
+        </div>
+
+        {/* 2. BARRA DE NAVEGACIÓN ENTRE ATENCIONES (< > N° Atención + Fecha) */}
+        {allAttentions.length > 0 && onSelectConsultation ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border bg-[#F7FAFC] px-4 py-2 text-xs">
+            <div className="flex items-center gap-2">
+              <span className="font-semibold text-[#163F73]">Atención N°:</span>
               <Button
                 type="button"
                 size="sm"
                 variant="outline"
-                className="h-8 text-xs"
-                disabled={busy}
-                title="Guardar borrador (Ctrl+S)"
-                onClick={() => void handleSaveDraft()}
+                className="h-7 w-7 rounded-full p-0"
+                disabled={!hasOlderAttention}
+                title="Atención anterior"
+                onClick={() => {
+                  if (hasOlderAttention) {
+                    onSelectConsultation(allAttentions[currentAttentionIdx + 1]!.id);
+                  }
+                }}
               >
-                <Save className="h-3.5 w-3.5" />
-                Guardar
+                <ChevronLeft className="h-4 w-4" />
               </Button>
+              <span className="rounded border border-border bg-white px-2.5 py-0.5 font-mono font-bold text-[#163F73]">
+                {attentionNumber} / {allAttentions.length}
+              </span>
               <Button
                 type="button"
                 size="sm"
-                className="h-8 text-xs"
-                disabled={busy}
-                onClick={() => void handleFinalize()}
+                variant="outline"
+                className="h-7 w-7 rounded-full p-0"
+                disabled={!hasNewerAttention}
+                title="Atención siguiente"
+                onClick={() => {
+                  if (hasNewerAttention) {
+                    onSelectConsultation(allAttentions[currentAttentionIdx - 1]!.id);
+                  }
+                }}
               >
-                <FileCheck2 className="h-3.5 w-3.5" />
-                Finalizar y firmar
+                <ChevronRight className="h-4 w-4" />
               </Button>
             </div>
-          ) : (
-            <div className="text-right text-[11px] text-muted-foreground">
-              <p className="font-medium text-emerald-800">
-                Firmada{' '}
-                {consultation.signedAt
-                  ? new Date(consultation.signedAt).toLocaleString('es-PE', {
-                      timeZone: 'America/Lima',
-                    })
-                  : '-'}
-              </p>
-              <p>Inmutable (NTS 139)</p>
+
+            <div className="flex items-center gap-2">
+              <span className="font-semibold text-muted-foreground">Historial por fecha:</span>
+              <Select
+                className="h-7 w-64 bg-white text-xs"
+                value={consultation.id}
+                onChange={(e) => onSelectConsultation(e.target.value)}
+              >
+                {allAttentions.map((att, idx) => (
+                  <option key={att.id} value={att.id}>
+                    #{allAttentions.length - idx} · {att.startedAt.slice(0, 10)} —{' '}
+                    {att.specialty.name} ({att.isFinalized ? 'Firmada' : 'Actual'})
+                  </option>
+                ))}
+              </Select>
             </div>
-          )}
-        </div>
+          </div>
+        ) : null}
 
         {error || notice ? (
-          <div className="mt-2 space-y-1.5">
+          <div className="border-t border-border p-3 space-y-1.5">
             {error ? <Alert variant="error">{error}</Alert> : null}
             {notice ? <Alert variant="success">{notice}</Alert> : null}
           </div>
         ) : null}
       </div>
 
-      {/* GRID PRINCIPAL DE LA CABINA: CENTRO (DOCUMENTACIÓN) + DERECHA (ACCIONES CLÍNICAS) */}
-      <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_410px]">
-        {/* ZONA CENTRO: SIGNOS VITALES COMPACTOS + SOAP UNIFICADO + CIE-10 */}
-        <div className="min-w-0 space-y-3">
-          {/* 1. BARRA COMPACTA DE SIGNOS VITALES (desplegable para editar) */}
+      {/* CUERPO PRINCIPAL DE UNA SOLA COLUMNA (DE ARRIBA HACIA ABAJO, CERO SATURACIÓN) */}
+      <div className="space-y-3.5">
+        <div className="min-w-0 space-y-3.5">
+          {/* 3A. ACORDEONES COLAPSADOS POR DEFECTO: ANAMNESIS Y EXAMEN CLÍNICO */}
+          <details className="rounded-lg border border-border bg-white">
+            <summary className="flex cursor-pointer items-center justify-between bg-[#EDF7F8] px-4 py-2 text-xs font-bold text-[#163F73]">
+              <span>Anamnesis (opcional — colapsado por defecto)</span>
+              <span className="font-mono text-[10px] font-normal text-muted-foreground">
+                {auditStamp}
+              </span>
+            </summary>
+            <div className="p-3">
+              <Textarea
+                rows={3}
+                disabled={isFinalized}
+                placeholder="Anamnesis detallada si desea separarla de la nota de evolución..."
+                value={fields.anamnesis}
+                onChange={(e) => {
+                  setFields((f) => ({ ...f, anamnesis: e.target.value }));
+                  setIsDirty(true);
+                }}
+              />
+            </div>
+          </details>
+
+          <details className="rounded-lg border border-border bg-white">
+            <summary className="flex cursor-pointer items-center justify-between bg-[#EDF7F8] px-4 py-2 text-xs font-bold text-[#163F73]">
+              <span>Examen Clínico (opcional — colapsado por defecto)</span>
+              <span className="font-mono text-[10px] font-normal text-muted-foreground">
+                {auditStamp}
+              </span>
+            </summary>
+            <div className="p-3">
+              <Textarea
+                rows={3}
+                disabled={isFinalized}
+                placeholder="Examen físico por sistemas si desea separarlo de la nota de evolución..."
+                value={fields.physicalExam}
+                onChange={(e) => {
+                  setFields((f) => ({ ...f, physicalExam: e.target.value }));
+                  setIsDirty(true);
+                }}
+              />
+            </div>
+          </details>
+
+          {/* 3B. SIGNOS VITALES (PRECARGADOS DE TRIAJE, CON EXPANDIR/REDUCIR) */}
           <Card>
             <CardContent className="p-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                  <span className="flex items-center gap-1 font-semibold text-foreground">
-                    <Activity className="h-3.5 w-3.5 text-primary" />
-                    Vitales:
+                  <span className="flex items-center gap-1 font-bold text-[#163F73]">
+                    <Activity className="h-3.5 w-3.5 text-[#138092]" />
+                    Signos Vitales:
                   </span>
+                  <Badge
+                    variant="secondary"
+                    className="cursor-pointer bg-[#EDF7F8] font-mono text-[11px] font-bold text-[#163F73]"
+                    onClick={() => setShowVitalsEditor(true)}
+                  >
+                    Peso {vitals.weightKg || '--'} kg
+                  </Badge>
+                  <Badge
+                    variant="secondary"
+                    className="cursor-pointer bg-[#EDF7F8] font-mono text-[11px] font-bold text-[#163F73]"
+                    onClick={() => setShowVitalsEditor(true)}
+                  >
+                    Talla {vitals.heightCm || '--'} cm
+                  </Badge>
+                  {liveBmi ? (
+                    <Badge
+                      variant="secondary"
+                      className="cursor-pointer font-mono text-[11px]"
+                      onClick={() => setShowVitalsEditor(true)}
+                    >
+                      IMC {liveBmi}
+                    </Badge>
+                  ) : null}
                   <Badge
                     variant="outline"
                     className={cn(
@@ -945,32 +1154,23 @@ export function ConsultationWorkspace({
                   >
                     SpO2 {vitals.oxygenSaturationPct || '--'}%
                   </Badge>
-                  {liveBmi ? (
-                    <Badge
-                      variant="secondary"
-                      className="cursor-pointer font-mono text-[11px]"
-                      onClick={() => setShowVitalsEditor(true)}
-                    >
-                      IMC {liveBmi}
-                    </Badge>
-                  ) : null}
                 </div>
                 <Button
                   type="button"
                   size="sm"
                   variant="ghost"
-                  className="h-7 px-2 text-xs text-primary"
+                  className="h-7 px-2 text-xs text-[#138092]"
                   onClick={() => setShowVitalsEditor((v) => !v)}
                 >
                   {showVitalsEditor ? (
                     <>
                       <ChevronUp className="h-3.5 w-3.5" />
-                      Ocultar
+                      Reducir
                     </>
                   ) : (
                     <>
                       <ChevronDown className="h-3.5 w-3.5" />
-                      {isFinalized ? 'Ver detalle' : 'Editar vitales'}
+                      {isFinalized ? 'Expandir' : 'Expandir / Editar'}
                     </>
                   )}
                 </Button>
@@ -1210,33 +1410,67 @@ export function ConsultationWorkspace({
                 </div>
               ) : null}
 
-              {/* Macros rápidas (frases clínicas en 1 clic) */}
+              {/* Selector de modo: Texto libre amplio (como hoja física / SGSS) o 4 cajas S/O/A/P */}
               {!isFinalized ? (
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="text-[11px] font-medium text-muted-foreground">Macros:</span>
-                  {CLINICAL_MACROS.map((m) => (
-                    <button
-                      key={m.label}
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-[#F7FAFC] px-3 py-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <Button
                       type="button"
-                      onClick={() => applyMacro(m)}
-                      className="rounded-full border border-border bg-muted/40 px-2 py-0.5 text-[11px] text-foreground transition-colors hover:border-primary/50 hover:bg-primary/10"
+                      size="sm"
+                      variant="outline"
+                      className="h-7 bg-white text-xs"
+                      onClick={() => insertSgssTemplate('full')}
                     >
-                      + {m.label}
-                    </button>
-                  ))}
+                      + Plantilla SOAP completa
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="h-7 bg-white text-xs"
+                      onClick={() => insertSgssTemplate('quick')}
+                    >
+                      + Nota rápida
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant={dictating ? 'destructive' : 'outline'}
+                      className="h-7 bg-white text-xs"
+                      onClick={toggleVoiceDictation}
+                    >
+                      {dictating ? (
+                        <MicOff className="h-3.5 w-3.5" />
+                      ) : (
+                        <Mic className="h-3.5 w-3.5" />
+                      )}
+                      {dictating ? 'Detener voz' : 'Dictar'}
+                    </Button>
+                  </div>
+                  <button
+                    type="button"
+                    className="text-xs font-medium text-[#138092] underline hover:text-[#163F73]"
+                    onClick={() => setSoapViewMode((m) => (m === 'free' ? 'boxes' : 'free'))}
+                  >
+                    {soapViewMode === 'free'
+                      ? 'Cambiar a 4 cajas separadas (S / O / A / P)'
+                      : 'Volver a cuadro amplio único'}
+                  </button>
                 </div>
               ) : null}
 
-              {/* 4 bloques SOAP limpios (fuente única de verdad) */}
-              <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
-                <div>
-                  <Label className="text-xs font-semibold text-primary">
-                    S — Subjetivo / Anamnesis
+              {soapViewMode === 'free' ? (
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-bold uppercase tracking-wider text-[#163F73]">
+                    Nota de Evolución / Historia Clínica (texto libre SOAP)
                   </Label>
                   <Textarea
-                    rows={3}
+                    rows={9}
                     disabled={isFinalized}
-                    placeholder="Relato del paciente, síntomas, antecedentes relevantes..."
+                    className="font-sans text-sm leading-relaxed"
+                    placeholder={
+                      'Escriba aquí la atención como en una historia física (o use "+ Plantilla SOAP completa"):\n\nS) Subjetivo...\nO) Objetivo / Examen físico...\nA) Apreciación...\nPlan: ...'
+                    }
                     value={fields.soapSubjective}
                     onFocus={() => setActiveSoapField('soapSubjective')}
                     onChange={(e) => {
@@ -1245,55 +1479,74 @@ export function ConsultationWorkspace({
                     }}
                   />
                 </div>
-                <div>
-                  <Label className="text-xs font-semibold text-primary">
-                    O — Objetivo / Examen Físico
-                  </Label>
-                  <Textarea
-                    rows={3}
-                    disabled={isFinalized}
-                    placeholder="Hallazgos al examen físico por sistemas..."
-                    value={fields.soapObjective}
-                    onFocus={() => setActiveSoapField('soapObjective')}
-                    onChange={(e) => {
-                      setFields((f) => ({ ...f, soapObjective: e.target.value }));
-                      setIsDirty(true);
-                    }}
-                  />
+              ) : (
+                <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
+                  <div>
+                    <Label className="text-xs font-semibold text-primary">
+                      S — Subjetivo / Anamnesis
+                    </Label>
+                    <Textarea
+                      rows={3}
+                      disabled={isFinalized}
+                      placeholder="Relato del paciente, síntomas, antecedentes relevantes..."
+                      value={fields.soapSubjective}
+                      onFocus={() => setActiveSoapField('soapSubjective')}
+                      onChange={(e) => {
+                        setFields((f) => ({ ...f, soapSubjective: e.target.value }));
+                        setIsDirty(true);
+                      }}
+                    />
+                  </div>
+                  <div>
+                    <Label className="text-xs font-semibold text-primary">
+                      O — Objetivo / Examen Físico
+                    </Label>
+                    <Textarea
+                      rows={3}
+                      disabled={isFinalized}
+                      placeholder="Hallazgos al examen físico por sistemas..."
+                      value={fields.soapObjective}
+                      onFocus={() => setActiveSoapField('soapObjective')}
+                      onChange={(e) => {
+                        setFields((f) => ({ ...f, soapObjective: e.target.value }));
+                        setIsDirty(true);
+                      }}
+                    />
+                  </div>
+                  <div>
+                    <Label className="text-xs font-semibold text-primary">
+                      A — Análisis / Impresión Clínica
+                    </Label>
+                    <Textarea
+                      rows={2}
+                      disabled={isFinalized}
+                      placeholder="Interpretación clínica, diagnósticos diferenciales..."
+                      value={fields.soapAssessment}
+                      onFocus={() => setActiveSoapField('soapAssessment')}
+                      onChange={(e) => {
+                        setFields((f) => ({ ...f, soapAssessment: e.target.value }));
+                        setIsDirty(true);
+                      }}
+                    />
+                  </div>
+                  <div>
+                    <Label className="text-xs font-semibold text-primary">
+                      P — Plan Terapéutico y Seguimiento
+                    </Label>
+                    <Textarea
+                      rows={2}
+                      disabled={isFinalized}
+                      placeholder="Conducta, tratamiento, exámenes solicitados, signos de alarma..."
+                      value={fields.soapPlan}
+                      onFocus={() => setActiveSoapField('soapPlan')}
+                      onChange={(e) => {
+                        setFields((f) => ({ ...f, soapPlan: e.target.value }));
+                        setIsDirty(true);
+                      }}
+                    />
+                  </div>
                 </div>
-                <div>
-                  <Label className="text-xs font-semibold text-primary">
-                    A — Análisis / Impresión Clínica
-                  </Label>
-                  <Textarea
-                    rows={2}
-                    disabled={isFinalized}
-                    placeholder="Interpretación clínica, diagnósticos diferenciales..."
-                    value={fields.soapAssessment}
-                    onFocus={() => setActiveSoapField('soapAssessment')}
-                    onChange={(e) => {
-                      setFields((f) => ({ ...f, soapAssessment: e.target.value }));
-                      setIsDirty(true);
-                    }}
-                  />
-                </div>
-                <div>
-                  <Label className="text-xs font-semibold text-primary">
-                    P — Plan Terapéutico y Seguimiento
-                  </Label>
-                  <Textarea
-                    rows={2}
-                    disabled={isFinalized}
-                    placeholder="Conducta, tratamiento, exámenes solicitados, signos de alarma..."
-                    value={fields.soapPlan}
-                    onFocus={() => setActiveSoapField('soapPlan')}
-                    onChange={(e) => {
-                      setFields((f) => ({ ...f, soapPlan: e.target.value }));
-                      setIsDirty(true);
-                    }}
-                  />
-                </div>
-              </div>
+              )}
 
               {/* Recomendaciones + Próximo control */}
               <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
@@ -1392,9 +1645,17 @@ export function ConsultationWorkspace({
             </CardContent>
           </Card>
 
-          {/* 3. DIAGNÓSTICOS CIE-10 (P/D/R) */}
-          <Card>
-            <CardHeader className="pb-2">
+          {/* 5. DIAGNÓSTICOS CIE-10 (BARRA TURQUESA SGSS + TABLA 3 COLUMNAS) */}
+          <Card className="overflow-hidden">
+            <div className="flex items-center justify-between bg-[#138092] px-4 py-2 text-white">
+              <span className="text-xs font-bold uppercase tracking-wider">
+                Diagnóstico (CIE-10 · Presuntivo / Definitivo)
+              </span>
+              <Badge className="bg-white/20 text-[11px] text-white">
+                {diagnoses.length} registrado(s)
+              </Badge>
+            </div>
+            <CardHeader className="sr-only">
               <div className="flex items-center justify-between">
                 <CardTitle className="text-base">Diagnósticos CIE-10 (P / D / R)</CardTitle>
                 <Badge variant={diagnoses.length > 0 ? 'secondary' : 'warning'} className="text-[11px]">
@@ -1619,10 +1880,13 @@ export function ConsultationWorkspace({
           ) : null}
         </div>
 
-        {/* ZONA DERECHA: ACCIONES CLÍNICAS (RECETA DCI / LAB E IMÁGENES EN EL MISMO FLUJO) */}
-        <div className="min-w-0 xl:sticky xl:top-20">
-          <Card>
-            <CardHeader className="pb-2">
+        {/* BLOQUE DE CIERRE: PLAN DE TRABAJO — RECETA MÉDICA Y ÓRDENES AUXILIARES (ANCHO COMPLETO) */}
+        <div className="min-w-0">
+          <Card className="overflow-hidden">
+            <div className="bg-[#138092] px-4 py-2 text-xs font-bold uppercase tracking-wider text-white">
+              Plan de Trabajo · Receta Médica y Exámenes Auxiliares
+            </div>
+            <CardHeader className="pb-2 pt-3">
               {/* Switcher segmentado */}
               <div className="grid grid-cols-2 gap-1 rounded-lg bg-muted p-1">
                 <button

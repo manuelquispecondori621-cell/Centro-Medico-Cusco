@@ -42,6 +42,7 @@ export default function DoctorWorkbenchPage(): React.JSX.Element {
   );
   const [showCatalogs, setShowCatalogs] = React.useState(false);
   const [showQueue, setShowQueue] = React.useState(true);
+  const [showHistorySidebar, setShowHistorySidebar] = React.useState(false);
 
   const [loading, setLoading] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
@@ -420,15 +421,17 @@ export default function DoctorWorkbenchPage(): React.JSX.Element {
         </Card>
       ) : null}
 
-      {/* Cabina del Médico (3 zonas): Contexto Izquierda + Documentación Centro + Acciones Derecha */}
+      {/* Cabina del Médico (Vista SGSS limpia a ancho completo; panel de antecedentes opcional) */}
       {patientHistory || selectedConsultation ? (
         <div
           className={cn(
             'grid grid-cols-1 items-start gap-4',
-            patientHistory ? 'xl:grid-cols-[270px_minmax(0,1fr)]' : 'xl:grid-cols-1',
+            patientHistory && showHistorySidebar
+              ? 'xl:grid-cols-[280px_minmax(0,1fr)]'
+              : 'xl:grid-cols-1',
           )}
         >
-          {patientHistory ? (
+          {patientHistory && showHistorySidebar ? (
             <div className="min-w-0">
               <PatientClinicalSidebar
                 history={patientHistory}
@@ -454,6 +457,10 @@ export default function DoctorWorkbenchPage(): React.JSX.Element {
                   selectedConsultation.patient.highlightedAllergies ??
                   []
                 ).map((a) => a.allergenName)}
+                previousConsultations={patientHistory?.previousConsultations ?? []}
+                onSelectConsultation={(id) => void handleSelectHistoricalConsultation(id)}
+                showHistorySidebar={showHistorySidebar}
+                onToggleHistorySidebar={() => setShowHistorySidebar((prev) => !prev)}
                 showQueue={showQueue}
                 queueCount={workbench?.summary.waitingCount ?? 0}
                 onToggleQueue={() => setShowQueue((prev) => !prev)}
@@ -467,8 +474,8 @@ export default function DoctorWorkbenchPage(): React.JSX.Element {
             ) : (
               <Card>
                 <CardContent className="py-12 text-center text-sm text-muted-foreground">
-                  Seleccione &quot;Atender paciente&quot; o haga clic en una atención anterior en el
-                  panel izquierdo para visualizar o registrar la historia clínica.
+                  Seleccione &quot;Atender paciente&quot; en la cola del día para abrir la historia
+                  clínica de la consulta.
                 </CardContent>
               </Card>
             )}
