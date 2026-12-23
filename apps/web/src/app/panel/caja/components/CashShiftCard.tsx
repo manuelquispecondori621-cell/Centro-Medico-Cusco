@@ -1,11 +1,18 @@
 'use client';
 
 import * as React from 'react';
-import { ArrowDownCircle, ArrowUpCircle, Lock, Unlock } from 'lucide-react';
+import { ArrowDownCircle, Lock, Unlock } from 'lucide-react';
 import { Alert } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { type CashRegisterItem, clinicalApi } from '@/lib/clinical-api';
@@ -18,9 +25,9 @@ interface Props {
 
 export function CashShiftCard({ registers, onRefresh }: Props): React.JSX.Element {
   const [selectedRegisterId, setSelectedRegisterId] = React.useState<string>('');
-  const [openingBalancePen, setOpeningBalancePen] = React.useState('200.00');
-  const [openNotes, setOpenNotes] = React.useState('');
+  const [openingBalancePen, setOpeningBalancePen] = React.useState('0.00');
 
+  const [movementOpen, setMovementOpen] = React.useState(false);
   const [movementType, setMovementType] = React.useState<'EXPENSE_OUTFLOW' | 'MANUAL_ADJUSTMENT'>(
     'EXPENSE_OUTFLOW',
   );
@@ -28,6 +35,7 @@ export function CashShiftCard({ registers, onRefresh }: Props): React.JSX.Elemen
   const [movementAmountPen, setMovementAmountPen] = React.useState('');
   const [movementDesc, setMovementDesc] = React.useState('');
 
+  const [closeOpen, setCloseOpen] = React.useState(false);
   const [countedCashPen, setCountedCashPen] = React.useState('');
   const [closeNotes, setCloseNotes] = React.useState('');
 
@@ -52,18 +60,16 @@ export function CashShiftCard({ registers, onRefresh }: Props): React.JSX.Elemen
     setFeedback(null);
     const res = await clinicalApi.openCashClosure({
       cashRegisterId: activeRegister.id,
-      openingBalancePen: openingBalancePen.trim(),
-      notes: openNotes.trim() || undefined,
+      openingBalancePen: openingBalancePen.trim() || '0.00',
     });
     setBusy(false);
     if (!res.ok || !res.data) {
       setFeedback({ variant: 'error', text: res.error ?? 'No se pudo abrir la caja.' });
       return;
     }
-    setOpenNotes('');
     setFeedback({
       variant: 'success',
-      text: `Turno ${res.data.closureNumber} abierto con fondo inicial S/ ${res.data.openingBalancePen}.`,
+      text: `Caja abierta (${res.data.closureNumber}). Ya puedes cobrar.`,
     });
     await onRefresh();
   }
@@ -81,18 +87,13 @@ export function CashShiftCard({ registers, onRefresh }: Props): React.JSX.Elemen
     });
     setBusy(false);
     if (!res.ok || !res.data) {
-      setFeedback({
-        variant: 'error',
-        text: res.error ?? 'No se pudo registrar el movimiento.',
-      });
+      setFeedback({ variant: 'error', text: res.error ?? 'No se pudo registrar el movimiento.' });
       return;
     }
     setMovementAmountPen('');
     setMovementDesc('');
-    setFeedback({
-      variant: 'success',
-      text: `Movimiento registrado. Efectivo esperado en caja: S/ ${res.data.expectedCashPen}.`,
-    });
+    setMovementOpen(false);
+    setFeedback({ variant: 'success', text: 'Movimiento registrado en caja.' });
     await onRefresh();
   }
 
@@ -112,214 +113,229 @@ export function CashShiftCard({ registers, onRefresh }: Props): React.JSX.Elemen
     }
     setCountedCashPen('');
     setCloseNotes('');
+    setCloseOpen(false);
     setFeedback({
       variant: 'success',
-      text: `Cierre ${res.data.closureNumber} completado. Diferencia: S/ ${res.data.differencePen ?? '0.00'}.`,
+      text: `Caja cerrada (${res.data.closureNumber}). Diferencia: S/ ${res.data.differencePen ?? '0.00'}.`,
     });
     await onRefresh();
   }
 
   return (
-    <Card>
-      <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <CardTitle className="flex items-center gap-2 text-lg">
-            Control de Turno y Arqueo de Caja (PEN)
-            {activeClosure ? (
-              <Badge variant="success">CAJA ABIERTA · {activeClosure.closureNumber}</Badge>
-            ) : (
-              <Badge variant="warning">CAJA CERRADA</Badge>
-            )}
-          </CardTitle>
-          <CardDescription>
-            Apertura, ingresos/egresos de efectivo y cierre con cálculo exacto de diferencias.
-          </CardDescription>
+    <div className="space-y-2">
+      {feedback ? <Alert variant={feedback.variant}>{feedback.text}</Alert> : null}
+
+      {activeClosure ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50/60 px-4 py-2.5 text-sm">
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge variant="success">Caja abierta</Badge>
+            <span className="font-medium text-foreground">
+              {activeRegister?.name ?? 'Caja Principal'}
+            </span>
+            <span className="text-xs text-muted-foreground">
+              · Efectivo en caja: <strong>S/ {activeClosure.expectedCashPen}</strong> · Digitales:{' '}
+              <strong>S/ {activeClosure.totalNonCashPen}</strong>
+            </span>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              className="h-8 text-xs text-muted-foreground"
+              onClick={() => setMovementOpen(true)}
+            >
+              <ArrowDownCircle className="mr-1 h-3.5 w-3.5" />
+              Registrar egreso
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="h-8 text-xs"
+              onClick={() => {
+                setCountedCashPen(activeClosure.expectedCashPen);
+                setCloseOpen(true);
+              }}
+            >
+              <Lock className="mr-1 h-3.5 w-3.5" />
+              Cerrar caja
+            </Button>
+          </div>
         </div>
-
-        <div className="flex items-center gap-2">
-          <Label htmlFor="register-select" className="text-xs">
-            Caja:
-          </Label>
-          <select
-            id="register-select"
-            className="h-9 rounded-md border border-input bg-background px-2.5 text-sm"
-            value={activeRegister?.id ?? ''}
-            onChange={(e) => setSelectedRegisterId(e.target.value)}
-          >
-            {registers.map((r) => (
-              <option key={r.id} value={r.id}>
-                {r.code} — {r.name}
-              </option>
-            ))}
-          </select>
-        </div>
-      </CardHeader>
-
-      <CardContent className="space-y-4">
-        {feedback ? <Alert variant={feedback.variant}>{feedback.text}</Alert> : null}
-
-        {!activeClosure ? (
-          <form onSubmit={handleOpen} className="grid gap-3 sm:grid-cols-4 sm:items-end">
-            <div className="space-y-1">
-              <Label htmlFor="opening-balance">Fondo inicial efectivo (S/)</Label>
+      ) : (
+        <form
+          onSubmit={handleOpen}
+          className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-300 bg-amber-50/70 px-4 py-3 text-sm"
+        >
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge variant="warning">Caja cerrada</Badge>
+            <span className="text-foreground">Abre la caja para empezar a cobrar hoy.</span>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {registers.length > 1 ? (
+              <select
+                className="h-8 rounded-md border border-input bg-white px-2 text-xs"
+                value={activeRegister?.id ?? ''}
+                onChange={(e) => setSelectedRegisterId(e.target.value)}
+              >
+                {registers.map((r) => (
+                  <option key={r.id} value={r.id}>
+                    {r.code} — {r.name}
+                  </option>
+                ))}
+              </select>
+            ) : null}
+            <div className="flex items-center gap-1.5">
+              <Label htmlFor="opening-balance" className="text-xs text-muted-foreground">
+                Fondo inicial (S/):
+              </Label>
               <Input
                 id="opening-balance"
+                className="h-8 w-24 bg-white text-right text-sm"
                 value={openingBalancePen}
                 onChange={(e) => setOpeningBalancePen(e.target.value)}
-                placeholder="200.00"
                 required
               />
             </div>
-            <div className="space-y-1 sm:col-span-2">
-              <Label htmlFor="opening-notes">Observaciones de apertura</Label>
-              <Input
-                id="opening-notes"
-                value={openNotes}
-                onChange={(e) => setOpenNotes(e.target.value)}
-                placeholder="Turno mañana / billetes sencillos..."
-              />
-            </div>
-            <Button type="submit" disabled={busy || !activeRegister}>
-              <Unlock className="mr-2 h-4 w-4" />
+            <Button
+              type="submit"
+              size="sm"
+              disabled={busy || !activeRegister}
+              className="h-8 bg-[#163F73] text-white hover:bg-[#0E2C52]"
+            >
+              <Unlock className="mr-1.5 h-3.5 w-3.5" />
               Abrir Caja
             </Button>
-          </form>
-        ) : (
-          <div className="space-y-4">
-            <div className="grid gap-3 sm:grid-cols-3">
-              <div className="rounded-md border border-border bg-muted/40 p-3">
-                <div className="text-xs text-muted-foreground">Fondo inicial</div>
-                <div className="text-xl font-bold">S/ {activeClosure.openingBalancePen}</div>
-              </div>
-              <div className="rounded-md border border-border bg-emerald-50/70 p-3 dark:bg-emerald-950/30">
-                <div className="text-xs text-muted-foreground">Efectivo esperado en gaveta</div>
-                <div className="text-xl font-bold text-emerald-700 dark:text-emerald-400">
-                  S/ {activeClosure.expectedCashPen}
-                </div>
-              </div>
-              <div className="rounded-md border border-border bg-sky-50/70 p-3 dark:bg-sky-950/30">
-                <div className="text-xs text-muted-foreground">
-                  No-efectivo (Yape / Plin / POS / Transf.)
-                </div>
-                <div className="text-xl font-bold text-sky-700 dark:text-sky-400">
-                  S/ {activeClosure.totalNonCashPen}
-                </div>
-              </div>
-            </div>
-
-            <div className="grid gap-4 lg:grid-cols-2">
-              <form
-                onSubmit={handleMovement}
-                className="space-y-3 rounded-md border border-border p-3"
-              >
-                <div className="text-sm font-semibold">Registrar movimiento de caja</div>
-                <div className="grid gap-2 sm:grid-cols-3">
-                  <div className="space-y-1">
-                    <Label className="text-xs">Tipo</Label>
-                    <select
-                      className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm"
-                      value={movementType}
-                      onChange={(e) =>
-                        setMovementType(e.target.value as 'EXPENSE_OUTFLOW' | 'MANUAL_ADJUSTMENT')
-                      }
-                    >
-                      <option value="EXPENSE_OUTFLOW">Egreso / Gasto</option>
-                      <option value="MANUAL_ADJUSTMENT">Ajuste manual</option>
-                    </select>
-                  </div>
-                  {movementType === 'MANUAL_ADJUSTMENT' ? (
-                    <div className="space-y-1">
-                      <Label className="text-xs">Sentido</Label>
-                      <select
-                        className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm"
-                        value={direction}
-                        onChange={(e) => setDirection(e.target.value as 'INFLOW' | 'OUTFLOW')}
-                      >
-                        <option value="INFLOW">Ingreso (+)</option>
-                        <option value="OUTFLOW">Egreso (-)</option>
-                      </select>
-                    </div>
-                  ) : null}
-                  <div className="space-y-1">
-                    <Label className="text-xs">Monto (S/)</Label>
-                    <Input
-                      value={movementAmountPen}
-                      onChange={(e) => setMovementAmountPen(e.target.value)}
-                      placeholder="15.00"
-                      required
-                    />
-                  </div>
-                </div>
-                <div className="flex gap-2">
-                  <Input
-                    value={movementDesc}
-                    onChange={(e) => setMovementDesc(e.target.value)}
-                    placeholder="Motivo / comprobante del movimiento (mín. 5 caracteres)"
-                    required
-                  />
-                  <Button type="submit" variant="outline" disabled={busy}>
-                    {movementType === 'EXPENSE_OUTFLOW' || direction === 'OUTFLOW' ? (
-                      <ArrowDownCircle className="mr-1.5 h-4 w-4" />
-                    ) : (
-                      <ArrowUpCircle className="mr-1.5 h-4 w-4" />
-                    )}
-                    Registrar
-                  </Button>
-                </div>
-              </form>
-
-              <form
-                onSubmit={handleClose}
-                className="space-y-3 rounded-md border border-border p-3"
-              >
-                <div className="flex items-center justify-between">
-                  <span className="text-sm font-semibold">Cerrar turno y arquear efectivo</span>
-                  {previewDiffCents !== null ? (
-                    <Badge
-                      variant={
-                        previewDiffCents === 0n
-                          ? 'success'
-                          : previewDiffCents < 0n
-                            ? 'warning'
-                            : 'default'
-                      }
-                    >
-                      {previewDiffCents === 0n
-                        ? 'Cuadre exacto (S/ 0.00)'
-                        : previewDiffCents < 0n
-                          ? `Faltante S/ ${formatCentsPen(previewDiffCents)}`
-                          : `Sobrante +S/ ${formatCentsPen(previewDiffCents)}`}
-                    </Badge>
-                  ) : null}
-                </div>
-                <div className="grid gap-2 sm:grid-cols-3">
-                  <div className="space-y-1">
-                    <Label className="text-xs">Efectivo contado (S/)</Label>
-                    <Input
-                      value={countedCashPen}
-                      onChange={(e) => setCountedCashPen(e.target.value)}
-                      placeholder={activeClosure.expectedCashPen}
-                      required
-                    />
-                  </div>
-                  <div className="space-y-1 sm:col-span-2">
-                    <Label className="text-xs">Notas de cierre / conciliación</Label>
-                    <Input
-                      value={closeNotes}
-                      onChange={(e) => setCloseNotes(e.target.value)}
-                      placeholder="Detalle del arqueo o diferencia..."
-                    />
-                  </div>
-                </div>
-                <Button type="submit" disabled={busy}>
-                  <Lock className="mr-2 h-4 w-4" />
-                  Cerrar Caja (Inmutable)
-                </Button>
-              </form>
-            </div>
           </div>
-        )}
-      </CardContent>
-    </Card>
+        </form>
+      )}
+
+      {/* Modal discreto de egreso/ajuste */}
+      <Dialog open={movementOpen} onOpenChange={setMovementOpen}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Registrar egreso o ajuste de caja</DialogTitle>
+            <DialogDescription>
+              Úsalo solo para gastos menores de caja chica o retiros de efectivo.
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={handleMovement} className="space-y-3">
+            <div className="grid gap-2 sm:grid-cols-2">
+              <div className="space-y-1">
+                <Label className="text-xs">Tipo</Label>
+                <select
+                  className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm"
+                  value={movementType}
+                  onChange={(e) =>
+                    setMovementType(e.target.value as 'EXPENSE_OUTFLOW' | 'MANUAL_ADJUSTMENT')
+                  }
+                >
+                  <option value="EXPENSE_OUTFLOW">Egreso / Gasto</option>
+                  <option value="MANUAL_ADJUSTMENT">Ajuste manual</option>
+                </select>
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs">Monto (S/)</Label>
+                <Input
+                  value={movementAmountPen}
+                  onChange={(e) => setMovementAmountPen(e.target.value)}
+                  placeholder="20.00"
+                  required
+                />
+              </div>
+            </div>
+            {movementType === 'MANUAL_ADJUSTMENT' ? (
+              <div className="space-y-1">
+                <Label className="text-xs">Dirección</Label>
+                <select
+                  className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm"
+                  value={direction}
+                  onChange={(e) => setDirection(e.target.value as 'INFLOW' | 'OUTFLOW')}
+                >
+                  <option value="OUTFLOW">Salida de efectivo</option>
+                  <option value="INFLOW">Ingreso de efectivo</option>
+                </select>
+              </div>
+            ) : null}
+            <div className="space-y-1">
+              <Label className="text-xs">Motivo / Descripción</Label>
+              <Input
+                value={movementDesc}
+                onChange={(e) => setMovementDesc(e.target.value)}
+                placeholder="Ej. Compra de papel térmico"
+                required
+              />
+            </div>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setMovementOpen(false)}>
+                Cancelar
+              </Button>
+              <Button type="submit" disabled={busy}>
+                Guardar
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Modal discreto de cierre de caja */}
+      <Dialog open={closeOpen} onOpenChange={setCloseOpen}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Cerrar turno de caja</DialogTitle>
+            <DialogDescription>
+              Efectivo esperado: <strong>S/ {activeClosure?.expectedCashPen ?? '0.00'}</strong> ·
+              Pagos digitales (Yape/Plin/POS):{' '}
+              <strong>S/ {activeClosure?.totalNonCashPen ?? '0.00'}</strong>
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={handleClose} className="space-y-3">
+            <div className="space-y-1">
+              <Label className="text-xs">Efectivo físico contado (S/)</Label>
+              <Input
+                value={countedCashPen}
+                onChange={(e) => setCountedCashPen(e.target.value)}
+                placeholder="0.00"
+                required
+              />
+              {previewDiffCents !== null ? (
+                <p className="text-xs text-muted-foreground">
+                  Diferencia:{' '}
+                  <strong
+                    className={
+                      previewDiffCents === 0n
+                        ? 'text-emerald-700'
+                        : previewDiffCents < 0n
+                          ? 'text-red-600'
+                          : 'text-amber-700'
+                    }
+                  >
+                    S/ {formatCentsPen(previewDiffCents)}
+                  </strong>
+                </p>
+              ) : null}
+            </div>
+            <div className="space-y-1">
+              <Label className="text-xs">Observaciones (opcional)</Label>
+              <Input
+                value={closeNotes}
+                onChange={(e) => setCloseNotes(e.target.value)}
+                placeholder="Todo conforme al cierre"
+              />
+            </div>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setCloseOpen(false)}>
+                Cancelar
+              </Button>
+              <Button type="submit" disabled={busy}>
+                Confirmar cierre de caja
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+    </div>
   );
 }

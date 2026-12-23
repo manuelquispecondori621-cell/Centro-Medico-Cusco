@@ -1,11 +1,29 @@
 'use client';
 
 import * as React from 'react';
-import { Plus, Printer, Receipt, RotateCcw, Search, Trash2, XCircle } from 'lucide-react';
+import {
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  Plus,
+  Printer,
+  RotateCcw,
+  Search,
+  Trash2,
+  XCircle,
+} from 'lucide-react';
 import { Alert } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
@@ -40,6 +58,14 @@ interface Props {
   onRefresh: () => Promise<void>;
 }
 
+const METHOD_SHORT_LABELS: Record<string, string> = {
+  CASH: 'Efectivo',
+  YAPE: 'Yape',
+  PLIN: 'Plin',
+  CARD_POS: 'Tarjeta POS',
+  BANK_TRANSFER: 'Transferencia',
+};
+
 export function CheckoutWorkspace({
   initialLookupCode = '',
   activeClosureId,
@@ -51,36 +77,45 @@ export function CheckoutWorkspace({
   payments,
   onRefresh,
 }: Props): React.JSX.Element {
-  // Vínculo Atención <-> Caja: búsqueda rápida por N° de atención / Ticket / HC / DNI
+  // Paso 1: Paciente / N° Atención
   const [lookupCode, setLookupCode] = React.useState(initialLookupCode);
   const [lookupResult, setLookupResult] = React.useState<CashAttentionLookupResult | null>(null);
   const [lookingUp, setLookingUp] = React.useState(false);
-
-  // New direct sale / obligation form
   const [salePatientId, setSalePatientId] = React.useState('');
+
+  // Paso 2: Servicio / Tarifa
   const [saleServiceId, setSaleServiceId] = React.useState('');
   const [saleDoctorId, setSaleDoctorId] = React.useState('');
   const [saleQty, setSaleQty] = React.useState('1');
+  const [showDiscount, setShowDiscount] = React.useState(false);
   const [saleDiscountPen, setSaleDiscountPen] = React.useState('0.00');
   const [saleDiscountReason, setSaleDiscountReason] = React.useState('');
 
-  // Selected obligation for combined / partial payment
-  const [selectedObligationId, setSelectedObligationId] = React.useState<string | null>(null);
+  // Paso 3: Pago y Comprobante (1 clic por defecto; pago mixto opcional)
+  const [selectedMethodCode, setSelectedMethodCode] = React.useState('CASH');
+  const [externalReference, setExternalReference] = React.useState('');
+  const [splitPayment, setSplitPayment] = React.useState(false);
+  const [legs, setLegs] = React.useState<PaymentLegDraft[]>([
+    { id: 'leg-1', paymentMethodCode: 'CASH', amountPen: '', externalReference: '' },
+  ]);
   const [receiptType, setReceiptType] = React.useState<'NOTA_VENTA' | 'BOLETA' | 'FACTURA'>(
     'NOTA_VENTA',
   );
   const [payerDocNumber, setPayerDocNumber] = React.useState('');
   const [payerName, setPayerName] = React.useState('');
-  const [legs, setLegs] = React.useState<PaymentLegDraft[]>([
-    { id: 'leg-1', paymentMethodCode: 'CASH', amountPen: '', externalReference: '' },
-  ]);
-  const [idempotencyKey, setIdempotencyKey] = React.useState('');
 
-  // Void / Refund controls
-  const [actionPaymentId, setActionPaymentId] = React.useState<string | null>(null);
-  const [actionMode, setActionMode] = React.useState<'VOID' | 'REFUND'>('REFUND');
+  // Cobro de saldo pendiente existente (solo si el usuario elige uno)
+  const [showPending, setShowPending] = React.useState(false);
+  const [payingExistingObligation, setPayingExistingObligation] =
+    React.useState<FinancialObligationItem | null>(null);
+
+  // Anular / Devolver en modal limpio
+  const [actionPayment, setActionPayment] = React.useState<PaymentRecordItem | null>(null);
+  const [actionMode, setActionMode] = React.useState<'VOID' | 'REFUND'>('VOID');
   const [actionAmountPen, setActionAmountPen] = React.useState('');
   const [actionReason, setActionReason] = React.useState('');
+
+  // Impresión de comprobante
   const [printPayment, setPrintPayment] = React.useState<PaymentRecordItem | null>(null);
 
   const [busy, setBusy] = React.useState(false);
@@ -89,74 +124,26 @@ export function CheckoutWorkspace({
     text: string;
   } | null>(null);
 
-  const selectedObligation = obligations.find((o) => o.id === selectedObligationId) ?? null;
+  const selectedService = tariff.find((s) => s.id === saleServiceId) ?? null;
+  const qtyNum = Math.max(1, Number.parseInt(saleQty, 10) || 1);
+  const unitCents = selectedService ? (tryParseCents(selectedService.basePricePen) ?? 0n) : 0n;
+  const discountCents = showDiscount ? (tryParseCents(saleDiscountPen) ?? 0n) : 0n;
+  const computedTotalCents = payingExistingObligation
+    ? (tryParseCents(payingExistingObligation.pendingAmountPen) ?? 0n)
+    : unitCents * BigInt(qtyNum) > discountCents
+      ? unitCents * BigInt(qtyNum) - discountCents
+      : 0n;
+  const computedTotalStr = formatCentsPen(computedTotalCents);
 
-  const totalLegsCents = legs.reduce((acc, l) => {
-    const c = tryParseCents(l.amountPen);
-    return acc + (c ?? 0n);
-  }, 0n);
+  const pendingObligations = React.useMemo(
+    () =>
+      obligations.filter(
+        (o) => o.obligationStatus === 'PENDING' || o.obligationStatus === 'PARTIAL',
+      ),
+    [obligations],
+  );
 
-  function selectForPayment(obl: FinancialObligationItem): void {
-    setSelectedObligationId(obl.id);
-    setLegs([
-      {
-        id: `leg-${Date.now()}`,
-        paymentMethodCode: paymentMethods[0]?.code ?? 'CASH',
-        amountPen: obl.pendingAmountPen,
-        externalReference: '',
-      },
-    ]);
-    setIdempotencyKey(`UI-${obl.obligationCode ?? obl.id.slice(0, 8)}-${Date.now()}`);
-    setFeedback(null);
-  }
-
-  function addLeg(): void {
-    const fallbackMethod = paymentMethods.find((m) => m.code === 'YAPE')?.code ?? 'YAPE';
-    setLegs((prev) => [
-      ...prev,
-      {
-        id: `leg-${Date.now()}-${prev.length + 1}`,
-        paymentMethodCode: fallbackMethod,
-        amountPen: '',
-        externalReference: '',
-      },
-    ]);
-  }
-
-  function removeLeg(id: string): void {
-    setLegs((prev) => (prev.length > 1 ? prev.filter((l) => l.id !== id) : prev));
-  }
-
-  async function handleCreateDirectSale(e: React.FormEvent): Promise<void> {
-    e.preventDefault();
-    if (!salePatientId || !saleServiceId) return;
-    setBusy(true);
-    setFeedback(null);
-    const res = await clinicalApi.createDirectSaleObligation({
-      patientId: salePatientId,
-      serviceId: saleServiceId,
-      performingDoctorId: saleDoctorId || undefined,
-      quantity: Number.parseInt(saleQty, 10) || 1,
-      discountPen: saleDiscountPen.trim() || '0.00',
-      discountReason: saleDiscountReason.trim() || undefined,
-    });
-    setBusy(false);
-    if (!res.ok || !res.data) {
-      setFeedback({
-        variant: 'error',
-        text: res.error ?? 'No se pudo generar la obligación.',
-      });
-      return;
-    }
-    setSaleDiscountPen('0.00');
-    setSaleDiscountReason('');
-    setFeedback({
-      variant: 'success',
-      text: `Obligación ${res.data.obligationCode ?? ''} generada por S/ ${res.data.subtotalPen}.`,
-    });
-    await onRefresh();
-    selectForPayment(res.data);
-  }
+  const activeMethodObj = paymentMethods.find((m) => m.code === selectedMethodCode);
 
   const handleLookupAttention = React.useCallback(
     async (rawCode?: string): Promise<void> => {
@@ -179,6 +166,7 @@ export function CheckoutWorkspace({
       setSalePatientId(data.patient.id);
       setPayerName(data.patient.fullName);
       setPayerDocNumber(data.patient.primaryIdentifier?.identifierNumber ?? '');
+      setPayingExistingObligation(null);
       if (data.appointment?.doctor?.id) {
         setSaleDoctorId(data.appointment.doctor.id);
       }
@@ -186,17 +174,10 @@ export function CheckoutWorkspace({
         setSaleServiceId(data.suggestedService.id);
       }
       if (data.pendingObligations.length > 0) {
-        selectForPayment(data.pendingObligations[0]!);
+        setPayingExistingObligation(data.pendingObligations[0]!);
       }
-      setFeedback({
-        variant: 'success',
-        text: `Datos cargados automáticamente: ${data.patient.fullName} (${data.patient.medicalRecordNumber})${
-          data.appointment ? ` · Atención ${data.appointment.appointmentCode}` : ''
-        }.`,
-      });
     },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [lookupCode, paymentMethods],
+    [lookupCode],
   );
 
   React.useEffect(() => {
@@ -206,321 +187,411 @@ export function CheckoutWorkspace({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialLookupCode]);
 
-  async function handlePayObligation(e: React.FormEvent): Promise<void> {
+  function enableSplitPayment(): void {
+    setSplitPayment(true);
+    setLegs([
+      {
+        id: `leg-${Date.now()}-1`,
+        paymentMethodCode: selectedMethodCode,
+        amountPen: computedTotalStr,
+        externalReference: '',
+      },
+      {
+        id: `leg-${Date.now()}-2`,
+        paymentMethodCode: selectedMethodCode === 'CASH' ? 'YAPE' : 'CASH',
+        amountPen: '0.00',
+        externalReference: '',
+      },
+    ]);
+  }
+
+  async function handleOneStepCheckout(e: React.FormEvent): Promise<void> {
     e.preventDefault();
-    if (!selectedObligation) return;
-    setBusy(true);
-    setFeedback(null);
-    const res = await clinicalApi.payObligation(selectedObligation.id, {
-      cashClosureId: activeClosureId ?? undefined,
-      idempotencyKey: idempotencyKey.trim() || undefined,
-      receiptType,
-      ...(payerDocNumber.trim() ? { payerDocumentNumber: payerDocNumber.trim() } : {}),
-      ...(payerName.trim() ? { payerName: payerName.trim() } : {}),
-      legs: legs.map((l) => ({
-        paymentMethodCode: l.paymentMethodCode,
-        amountPen: l.amountPen.trim(),
-        externalReference: l.externalReference.trim() || undefined,
-      })),
-    });
-    setBusy(false);
-    if (!res.ok || !res.data) {
+    if (!activeClosureId) {
+      setFeedback({ variant: 'error', text: 'Primero abre la caja en la barra superior.' });
+      return;
+    }
+    if (!payingExistingObligation && (!salePatientId || !saleServiceId)) {
       setFeedback({
         variant: 'error',
-        text: res.error ?? 'No se pudo registrar el pago.',
+        text: 'Selecciona un paciente y el servicio a cobrar.',
       });
       return;
     }
-    const count = res.data.payments.length;
-    setFeedback({
-      variant: 'success',
-      text: res.data.idempotentReplay
-        ? 'Reintento idempotente detectado: se devolvieron los pagos ya registrados sin duplicar.'
-        : `Se registraron ${count} pago(s) independiente(s). Saldo pendiente: S/ ${res.data.obligation.pendingAmountPen}.`,
-    });
-    if (res.data.obligation.obligationStatus === 'PAID') {
-      setSelectedObligationId(null);
+
+    const paymentLegs = splitPayment
+      ? legs
+          .filter((l) => (tryParseCents(l.amountPen) ?? 0n) > 0n)
+          .map((l) => ({
+            paymentMethodCode: l.paymentMethodCode,
+            amountPen: l.amountPen.trim(),
+            externalReference: l.externalReference.trim() || undefined,
+          }))
+      : [
+          {
+            paymentMethodCode: selectedMethodCode,
+            amountPen: computedTotalStr,
+            externalReference: externalReference.trim() || undefined,
+          },
+        ];
+
+    if (paymentLegs.length === 0) {
+      setFeedback({ variant: 'error', text: 'Ingresa un monto válido para cobrar.' });
+      return;
     }
-    if (res.data.payments[0]) {
-      setPrintPayment(res.data.payments[0]);
+
+    setBusy(true);
+    setFeedback(null);
+
+    try {
+      let targetObligationId = payingExistingObligation?.id ?? null;
+
+      // Paso automático: si no es un saldo previo, crea la venta internamente en 1 solo clic
+      if (!targetObligationId) {
+        const oblRes = await clinicalApi.createDirectSaleObligation({
+          patientId: salePatientId,
+          serviceId: saleServiceId,
+          performingDoctorId: saleDoctorId || undefined,
+          quantity: qtyNum,
+          discountPen: showDiscount ? saleDiscountPen.trim() || '0.00' : '0.00',
+          discountReason: showDiscount ? saleDiscountReason.trim() || undefined : undefined,
+        });
+        if (!oblRes.ok || !oblRes.data) {
+          setFeedback({
+            variant: 'error',
+            text: oblRes.error ?? 'No se pudo registrar el servicio a cobrar.',
+          });
+          setBusy(false);
+          return;
+        }
+        targetObligationId = oblRes.data.id;
+      }
+
+      const payRes = await clinicalApi.payObligation(targetObligationId, {
+        cashClosureId: activeClosureId,
+        idempotencyKey: `POS-${targetObligationId.slice(0, 8)}-${Date.now()}`,
+        receiptType,
+        ...(payerDocNumber.trim() ? { payerDocumentNumber: payerDocNumber.trim() } : {}),
+        ...(payerName.trim() ? { payerName: payerName.trim() } : {}),
+        legs: paymentLegs,
+      });
+
+      setBusy(false);
+
+      if (!payRes.ok || !payRes.data) {
+        setFeedback({
+          variant: 'error',
+          text: payRes.error ?? 'No se pudo completar el cobro.',
+        });
+        return;
+      }
+
+      // Reset limpio para el siguiente paciente
+      setLookupCode('');
+      setLookupResult(null);
+      setSalePatientId('');
+      setSaleServiceId('');
+      setSaleDoctorId('');
+      setSaleQty('1');
+      setShowDiscount(false);
+      setSaleDiscountPen('0.00');
+      setSaleDiscountReason('');
+      setExternalReference('');
+      setSplitPayment(false);
+      setPayingExistingObligation(null);
+
+      setFeedback({
+        variant: 'success',
+        text: `¡Cobro realizado! Comprobante ${payRes.data.payments[0]?.receiptDisplayNumber ?? payRes.data.payments[0]?.paymentNumber ?? ''} listo para imprimir.`,
+      });
+
+      if (payRes.data.payments[0]) {
+        setPrintPayment(payRes.data.payments[0]);
+      }
+
+      await onRefresh();
+    } catch {
+      setBusy(false);
+      setFeedback({ variant: 'error', text: 'Error de conexión al procesar el cobro.' });
     }
-    await onRefresh();
   }
 
   async function handlePaymentAction(e: React.FormEvent): Promise<void> {
     e.preventDefault();
-    if (!actionPaymentId) return;
+    if (!actionPayment) return;
     setBusy(true);
     setFeedback(null);
     const res =
       actionMode === 'VOID'
-        ? await clinicalApi.voidPayment(actionPaymentId, actionReason.trim())
-        : await clinicalApi.refundPayment(actionPaymentId, {
+        ? await clinicalApi.voidPayment(actionPayment.id, actionReason.trim())
+        : await clinicalApi.refundPayment(actionPayment.id, {
             amountPen: actionAmountPen.trim(),
             reason: actionReason.trim(),
             cashClosureId: activeClosureId ?? undefined,
           });
     setBusy(false);
     if (!res.ok || !res.data) {
-      setFeedback({
-        variant: 'error',
-        text: res.error ?? 'No se pudo procesar la operación.',
-      });
+      setFeedback({ variant: 'error', text: res.error ?? 'No se pudo procesar la operación.' });
       return;
     }
-    setActionPaymentId(null);
+    setActionPayment(null);
     setActionAmountPen('');
     setActionReason('');
     setFeedback({
       variant: 'success',
       text:
         actionMode === 'VOID'
-          ? `Pago ${res.data.paymentNumber} anulado correctamente.`
-          : `Devolución aplicada sobre pago ${res.data.paymentNumber} (estado: ${res.data.status}).`,
+          ? `Comprobante ${res.data.paymentNumber} anulado.`
+          : `Devolución registrada sobre ${res.data.paymentNumber}.`,
     });
     await onRefresh();
   }
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       {feedback ? <Alert variant={feedback.variant}>{feedback.text}</Alert> : null}
 
-      {/* Vínculo Atención <-> Caja: búsqueda en 1 paso por N° Atención, Ticket, HC o DNI */}
-      <Card className="border-[#163F73]/25 bg-[#F7FAFC]">
-        <CardHeader className="pb-2">
-          <CardTitle className="text-base text-[#163F73]">
-            Cobro Rápido por N° de Atención / Ticket / HC / DNI
-          </CardTitle>
+      {/* TARJETA ÚNICA DE COBRO RÁPIDO (3 PASOS CLAROS, 1 CLIC PARA COBRAR) */}
+      <Card className="border-[#163F73]/25 shadow-sm">
+        <CardHeader className="border-b border-border/60 bg-[#F7FAFC] pb-4">
+          <CardTitle className="text-lg text-[#163F73]">Cobrar atención o servicio</CardTitle>
           <CardDescription>
-            Ingrese el código generado en recepción (ej. CIT-..., T-001, HC-... o DNI) para jalar
-            automáticamente los datos del paciente, médico y tarifa sugerida.
+            Busca al paciente por código de atención, ticket, HC o DNI, elige el servicio y cobra en
+            un solo paso.
           </CardDescription>
         </CardHeader>
-        <CardContent className="space-y-3">
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              void handleLookupAttention();
-            }}
-            className="flex flex-wrap gap-2"
-          >
-            <Input
-              value={lookupCode}
-              onChange={(e) => setLookupCode(e.target.value)}
-              placeholder="Ej. CIT-20261223-A1B2C3, T-001, HC-2026-123456 o DNI..."
-              className="max-w-md bg-white font-mono text-sm"
-            />
-            <Button
-              type="submit"
-              disabled={lookingUp || !lookupCode.trim()}
-              className="bg-[#163F73] text-white hover:bg-[#0E2C52]"
-            >
-              <Search className="mr-1.5 h-4 w-4" />
-              {lookingUp ? 'Buscando...' : 'Jalar datos del paciente'}
-            </Button>
-          </form>
+        <CardContent className="pt-5">
+          <form onSubmit={handleOneStepCheckout} className="space-y-5">
+            {/* PASO 1: PACIENTE */}
+            <div className="space-y-2.5">
+              <Label className="text-xs font-bold uppercase tracking-wider text-[#163F73]">
+                1. Paciente
+              </Label>
+              <div className="grid gap-3 md:grid-cols-2">
+                <div className="flex gap-2">
+                  <Input
+                    value={lookupCode}
+                    onChange={(e) => setLookupCode(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        void handleLookupAttention();
+                      }
+                    }}
+                    placeholder="N° Atención (CIT-...), Ticket (T-001), HC o DNI"
+                    className="font-mono text-sm"
+                  />
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={lookingUp || !lookupCode.trim()}
+                    onClick={() => void handleLookupAttention()}
+                  >
+                    <Search className="mr-1.5 h-4 w-4" />
+                    {lookingUp ? '...' : 'Buscar'}
+                  </Button>
+                </div>
 
-          {lookupResult ? (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#B8DFE4] bg-white px-3.5 py-2.5 text-xs">
-              <div className="space-y-0.5">
-                <p className="font-bold text-[#142638]">
-                  {lookupResult.patient.fullName}{' '}
-                  <span className="font-mono font-normal text-[#163F73]">
-                    ({lookupResult.patient.medicalRecordNumber})
-                  </span>
-                </p>
-                <p className="text-[#536778]">
-                  {lookupResult.patient.primaryIdentifier
-                    ? `${lookupResult.patient.primaryIdentifier.identifierType}: ${lookupResult.patient.primaryIdentifier.identifierNumber}`
-                    : 'Sin documento'}{' '}
-                  {lookupResult.appointment
-                    ? `· Atención: ${lookupResult.appointment.appointmentCode}${
-                        lookupResult.appointment.ticketNumber
-                          ? ` (${lookupResult.appointment.ticketNumber})`
-                          : ''
-                      } · ${lookupResult.appointment.specialty.name} · ${lookupResult.appointment.doctor.fullName}`
-                    : ''}
-                </p>
+                <select
+                  className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
+                  value={salePatientId}
+                  onChange={(e) => {
+                    const pid = e.target.value;
+                    setSalePatientId(pid);
+                    setPayingExistingObligation(null);
+                    const p = patients.find((x) => x.id === pid);
+                    if (p) {
+                      setPayerName(`${p.firstName} ${p.lastName}`);
+                    }
+                  }}
+                  required={!payingExistingObligation}
+                >
+                  <option value="">O selecciona un paciente de la lista...</option>
+                  {patients.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.firstName} {p.lastName} ({p.medicalRecordNumber})
+                    </option>
+                  ))}
+                </select>
               </div>
-              {lookupResult.suggestedService ? (
-                <Badge variant="success">
-                  Tarifa sugerida: {lookupResult.suggestedService.name} — S/{' '}
-                  {lookupResult.suggestedService.basePricePen}
-                </Badge>
+
+              {lookupResult ? (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-emerald-200 bg-emerald-50/70 px-3 py-2 text-xs">
+                  <span>
+                    <strong className="text-emerald-900">{lookupResult.patient.fullName}</strong> ·{' '}
+                    {lookupResult.patient.medicalRecordNumber}
+                    {lookupResult.appointment
+                      ? ` · ${lookupResult.appointment.specialty.name} (${lookupResult.appointment.doctor.fullName})`
+                      : ''}
+                  </span>
+                  {lookupResult.suggestedService ? (
+                    <Badge variant="success">
+                      Tarifa sugerida: {lookupResult.suggestedService.name} — S/{' '}
+                      {lookupResult.suggestedService.basePricePen}
+                    </Badge>
+                  ) : null}
+                </div>
               ) : null}
             </div>
-          ) : null}
-        </CardContent>
-      </Card>
 
-      <div className="grid gap-4 lg:grid-cols-2">
-        {/* Crear venta directa / obligación */}
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-base">Nueva Venta Directa / Obligación</CardTitle>
-            <CardDescription>
-              Separa la deuda del pago. No altera el estado clínico de ninguna cita.
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <form onSubmit={handleCreateDirectSale} className="space-y-3">
-              <div className="grid gap-2 sm:grid-cols-2">
-                <div className="space-y-1">
-                  <Label htmlFor="sale-patient" className="text-xs">
-                    Paciente
-                  </Label>
-                  <select
-                    id="sale-patient"
-                    className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm"
-                    value={salePatientId}
-                    onChange={(e) => setSalePatientId(e.target.value)}
-                    required
-                  >
-                    <option value="">Seleccionar paciente...</option>
-                    {patients.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.medicalRecordNumber} — {p.firstName} {p.lastName}
-                      </option>
-                    ))}
-                  </select>
+            {/* PASO 2: SERVICIO / TARIFA */}
+            {payingExistingObligation ? (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-300 bg-amber-50/70 p-3 text-sm">
+                <div>
+                  <p className="font-semibold text-foreground">
+                    Cobrando saldo pendiente: {payingExistingObligation.service.name}
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    Paciente: {payingExistingObligation.patient?.firstName}{' '}
+                    {payingExistingObligation.patient?.lastName} · Saldo: S/{' '}
+                    {payingExistingObligation.pendingAmountPen}
+                  </p>
                 </div>
-                <div className="space-y-1">
-                  <Label htmlFor="sale-service" className="text-xs">
-                    Servicio del tarifario
-                  </Label>
-                  <select
-                    id="sale-service"
-                    className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm"
-                    value={saleServiceId}
-                    onChange={(e) => setSaleServiceId(e.target.value)}
-                    required
-                  >
-                    <option value="">Seleccionar servicio...</option>
-                    {tariff.map((s) => (
-                      <option key={s.id} value={s.id}>
-                        {s.code} — {s.name} (S/ {s.basePricePen})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              <div className="grid gap-2 sm:grid-cols-3">
-                <div className="space-y-1">
-                  <Label className="text-xs">Médico (opcional)</Label>
-                  <select
-                    className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm"
-                    value={saleDoctorId}
-                    onChange={(e) => setSaleDoctorId(e.target.value)}
-                  >
-                    <option value="">Sin médico</option>
-                    {doctors.map((d) => (
-                      <option key={d.id} value={d.id}>
-                        {d.shortCode} — {d.fullName}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div className="space-y-1">
-                  <Label className="text-xs">Cantidad</Label>
-                  <Input
-                    type="number"
-                    min={1}
-                    value={saleQty}
-                    onChange={(e) => setSaleQty(e.target.value)}
-                  />
-                </div>
-                <div className="space-y-1">
-                  <Label className="text-xs">Descuento (S/)</Label>
-                  <Input
-                    value={saleDiscountPen}
-                    onChange={(e) => setSaleDiscountPen(e.target.value)}
-                    placeholder="0.00"
-                  />
-                </div>
-              </div>
-
-              <div className="flex gap-2">
-                <Input
-                  value={saleDiscountReason}
-                  onChange={(e) => setSaleDiscountReason(e.target.value)}
-                  placeholder="Motivo del descuento (obligatorio si descuento > 0.00)"
-                />
-                <Button type="submit" disabled={busy}>
-                  <Plus className="mr-1.5 h-4 w-4" />
-                  Generar Deuda
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => setPayingExistingObligation(null)}
+                >
+                  Cambiar a nuevo cobro
                 </Button>
               </div>
-            </form>
-          </CardContent>
-        </Card>
-
-        {/* Cobro completo, parcial o combinado */}
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-base">
-              Cobro Completo, Parcial o Combinado (Multi-Método)
-            </CardTitle>
-            <CardDescription>
-              Ejemplo: S/ 100.00 pagado S/ 60.00 Efectivo + S/ 40.00 Yape crea 2 pagos
-              independientes.
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            {!selectedObligation ? (
-              <p className="text-sm text-muted-foreground">
-                Seleccione una obligación pendiente o parcial de la tabla inferior para cobrar.
-              </p>
             ) : (
-              <form onSubmit={handlePayObligation} className="space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-muted/50 p-2.5 text-sm">
-                  <div>
-                    <span className="font-semibold">{selectedObligation.service.name}</span>
-                    <span className="ml-2 text-xs text-muted-foreground">
-                      {selectedObligation.obligationCode}
-                    </span>
-                  </div>
-                  <Badge variant="warning">Saldo: S/ {selectedObligation.pendingAmountPen}</Badge>
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <Label className="text-xs font-bold uppercase tracking-wider text-[#163F73]">
+                    2. Servicio a cobrar
+                  </Label>
+                  <button
+                    type="button"
+                    className="text-xs text-muted-foreground underline hover:text-foreground"
+                    onClick={() => setShowDiscount((v) => !v)}
+                  >
+                    {showDiscount ? 'Quitar descuento' : '+ Aplicar descuento'}
+                  </button>
                 </div>
 
-                {/* Tipo de Comprobante (Nota de Venta / Boleta / Factura) */}
-                <div className="grid gap-2 sm:grid-cols-3">
-                  <div className="space-y-1">
-                    <Label className="text-xs">Tipo de comprobante</Label>
+                <div className="grid gap-3 md:grid-cols-12">
+                  <div className="md:col-span-6">
                     <select
-                      className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm"
-                      value={receiptType}
-                      onChange={(e) =>
-                        setReceiptType(e.target.value as 'NOTA_VENTA' | 'BOLETA' | 'FACTURA')
-                      }
+                      className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm font-medium"
+                      value={saleServiceId}
+                      onChange={(e) => setSaleServiceId(e.target.value)}
+                      required
                     >
-                      <option value="NOTA_VENTA">Nota de Venta (Ticket 80mm / A4)</option>
-                      <option value="BOLETA">Boleta de Venta (Interna)</option>
-                      <option value="FACTURA">Factura (Interna con RUC)</option>
+                      <option value="">Selecciona el servicio / tarifa...</option>
+                      {tariff.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.name} — S/ {s.basePricePen}
+                        </option>
+                      ))}
                     </select>
                   </div>
-                  <div className="space-y-1">
-                    <Label className="text-xs">
-                      {receiptType === 'FACTURA' ? 'RUC Cliente' : 'DNI / Doc. (opcional)'}
-                    </Label>
-                    <Input
-                      value={payerDocNumber}
-                      onChange={(e) => setPayerDocNumber(e.target.value)}
-                      placeholder={receiptType === 'FACTURA' ? '11 dígitos RUC' : 'DNI paciente'}
-                    />
+                  <div className="md:col-span-4">
+                    <select
+                      className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+                      value={saleDoctorId}
+                      onChange={(e) => setSaleDoctorId(e.target.value)}
+                    >
+                      <option value="">Médico (opcional)</option>
+                      {doctors.map((d) => (
+                        <option key={d.id} value={d.id}>
+                          {d.fullName}
+                        </option>
+                      ))}
+                    </select>
                   </div>
-                  <div className="space-y-1">
-                    <Label className="text-xs">
-                      {receiptType === 'FACTURA' ? 'Razón Social' : 'Nombre en comprobante'}
-                    </Label>
+                  <div className="md:col-span-2">
                     <Input
-                      value={payerName}
-                      onChange={(e) => setPayerName(e.target.value)}
-                      placeholder="Nombre o razón social"
+                      type="number"
+                      min={1}
+                      value={saleQty}
+                      onChange={(e) => setSaleQty(e.target.value)}
+                      className="h-10 text-center"
+                      title="Cantidad"
                     />
                   </div>
                 </div>
 
+                {showDiscount ? (
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    <Input
+                      value={saleDiscountPen}
+                      onChange={(e) => setSaleDiscountPen(e.target.value)}
+                      placeholder="Descuento en S/ (ej. 10.00)"
+                    />
+                    <Input
+                      value={saleDiscountReason}
+                      onChange={(e) => setSaleDiscountReason(e.target.value)}
+                      placeholder="Motivo del descuento (opcional)"
+                    />
+                  </div>
+                ) : null}
+              </div>
+            )}
+
+            {/* PASO 3: MEDIO DE PAGO Y COMPROBANTE */}
+            <div className="space-y-3 border-t border-border/60 pt-4">
+              <div className="flex items-center justify-between">
+                <Label className="text-xs font-bold uppercase tracking-wider text-[#163F73]">
+                  3. Medio de pago y comprobante
+                </Label>
+                {!splitPayment ? (
+                  <button
+                    type="button"
+                    className="text-xs text-muted-foreground underline hover:text-foreground"
+                    onClick={enableSplitPayment}
+                  >
+                    + Dividir en 2 medios de pago
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="text-xs text-muted-foreground underline hover:text-foreground"
+                    onClick={() => setSplitPayment(false)}
+                  >
+                    Usar un solo medio de pago
+                  </button>
+                )}
+              </div>
+
+              {!splitPayment ? (
+                <div className="space-y-2.5">
+                  <div className="flex flex-wrap gap-2">
+                    {paymentMethods.map((m) => {
+                      const active = selectedMethodCode === m.code;
+                      return (
+                        <button
+                          key={m.code}
+                          type="button"
+                          onClick={() => setSelectedMethodCode(m.code)}
+                          className={`rounded-lg border px-4 py-2 text-sm font-semibold transition-colors ${
+                            active
+                              ? 'border-[#163F73] bg-[#163F73] text-white shadow-xs'
+                              : 'border-border bg-white text-foreground hover:border-[#163F73]/50'
+                          }`}
+                        >
+                          {METHOD_SHORT_LABELS[m.code] ?? m.name}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {selectedMethodCode !== 'CASH' ? (
+                    <Input
+                      value={externalReference}
+                      onChange={(e) => setExternalReference(e.target.value)}
+                      placeholder={
+                        activeMethodObj?.requiresReference
+                          ? 'N° de operación / voucher (obligatorio)'
+                          : 'N° de operación Yape/Plin (opcional)'
+                      }
+                      required={Boolean(activeMethodObj?.requiresReference)}
+                      className="max-w-sm"
+                    />
+                  ) : null}
+                </div>
+              ) : (
                 <div className="space-y-2">
                   {legs.map((leg) => (
                     <div key={leg.id} className="grid grid-cols-12 items-center gap-2">
@@ -537,7 +608,7 @@ export function CheckoutWorkspace({
                       >
                         {paymentMethods.map((m) => (
                           <option key={m.code} value={m.code}>
-                            {m.name}
+                            {METHOD_SHORT_LABELS[m.code] ?? m.name}
                           </option>
                         ))}
                       </select>
@@ -551,8 +622,7 @@ export function CheckoutWorkspace({
                             ),
                           )
                         }
-                        placeholder="60.00"
-                        required
+                        placeholder="0.00"
                       />
                       <Input
                         className="col-span-4"
@@ -564,254 +634,242 @@ export function CheckoutWorkspace({
                             ),
                           )
                         }
-                        placeholder="Ref. / N° operación"
+                        placeholder="Referencia (opcional)"
                       />
                       <Button
                         type="button"
                         variant="ghost"
                         size="sm"
                         className="col-span-1"
-                        onClick={() => removeLeg(leg.id)}
                         disabled={legs.length <= 1}
+                        onClick={() => setLegs((prev) => prev.filter((l) => l.id !== leg.id))}
                       >
                         <Trash2 className="h-4 w-4" />
                       </Button>
                     </div>
                   ))}
-                </div>
-
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <Button type="button" variant="outline" size="sm" onClick={addLeg}>
-                    <Plus className="mr-1 h-3.5 w-3.5" />
-                    Agregar otro método
-                  </Button>
-                  <div className="text-sm font-semibold">
-                    Total a cobrar: S/ {formatCentsPen(totalLegsCents)}
-                  </div>
-                </div>
-
-                <div className="flex gap-2">
-                  <Button type="submit" disabled={busy || !activeClosureId}>
-                    <Receipt className="mr-1.5 h-4 w-4" />
-                    Registrar {legs.length > 1 ? `Pago Combinado (${legs.length})` : 'Pago'}
-                  </Button>
                   <Button
                     type="button"
-                    variant="ghost"
-                    onClick={() => setSelectedObligationId(null)}
+                    size="sm"
+                    variant="outline"
+                    onClick={() =>
+                      setLegs((prev) => [
+                        ...prev,
+                        {
+                          id: `leg-${Date.now()}`,
+                          paymentMethodCode: 'YAPE',
+                          amountPen: '0.00',
+                          externalReference: '',
+                        },
+                      ])
+                    }
                   >
-                    Cancelar
+                    <Plus className="mr-1 h-3.5 w-3.5" />
+                    Agregar medio
                   </Button>
                 </div>
-                {!activeClosureId ? (
-                  <p className="text-xs text-amber-600">
-                    Debe abrir una caja antes de registrar cobros.
-                  </p>
-                ) : null}
-              </form>
-            )}
-          </CardContent>
-        </Card>
-      </div>
+              )}
 
-      {/* Tabla de Obligaciones */}
+              {/* Comprobante + Total + Botón grande de Cobro */}
+              <div className="flex flex-col gap-3 rounded-xl border border-[#D6E1E8] bg-[#F7FAFC] p-4 sm:flex-row sm:items-end sm:justify-between">
+                <div className="flex flex-wrap items-end gap-3">
+                  <div className="space-y-1">
+                    <Label className="text-xs text-muted-foreground">Comprobante</Label>
+                    <select
+                      className="h-9 rounded-md border border-input bg-white px-2.5 text-sm"
+                      value={receiptType}
+                      onChange={(e) =>
+                        setReceiptType(e.target.value as 'NOTA_VENTA' | 'BOLETA' | 'FACTURA')
+                      }
+                    >
+                      <option value="NOTA_VENTA">Nota de Venta</option>
+                      <option value="BOLETA">Boleta de Venta</option>
+                      <option value="FACTURA">Factura (con RUC)</option>
+                    </select>
+                  </div>
+
+                  {receiptType === 'FACTURA' ? (
+                    <>
+                      <div className="space-y-1">
+                        <Label className="text-xs text-muted-foreground">RUC</Label>
+                        <Input
+                          className="h-9 w-36 bg-white"
+                          value={payerDocNumber}
+                          onChange={(e) => setPayerDocNumber(e.target.value)}
+                          placeholder="11 dígitos"
+                          required
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <Label className="text-xs text-muted-foreground">Razón Social</Label>
+                        <Input
+                          className="h-9 w-52 bg-white"
+                          value={payerName}
+                          onChange={(e) => setPayerName(e.target.value)}
+                          placeholder="Empresa S.A.C."
+                          required
+                        />
+                      </div>
+                    </>
+                  ) : null}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-4">
+                  <div className="text-right">
+                    <p className="text-[11px] font-semibold uppercase text-muted-foreground">
+                      Total a cobrar
+                    </p>
+                    <p className="font-mono text-2xl font-bold text-[#163F73] tabular-nums">
+                      S/ {computedTotalStr}
+                    </p>
+                  </div>
+
+                  <Button
+                    type="submit"
+                    size="lg"
+                    disabled={busy || !activeClosureId || computedTotalCents <= 0n}
+                    className="h-11 bg-[#163F73] px-6 text-sm font-bold text-white hover:bg-[#0E2C52]"
+                  >
+                    <CheckCircle2 className="mr-2 h-4 w-4" />
+                    {busy ? 'Cobrando...' : 'Cobrar e Imprimir'}
+                  </Button>
+                </div>
+              </div>
+            </div>
+          </form>
+        </CardContent>
+      </Card>
+
+      {/* SALDOS PENDIENTES (OCULTO POR DEFECTO, SOLO SUTIL SI EXISTEN) */}
+      {pendingObligations.length > 0 ? (
+        <div className="rounded-lg border border-border bg-white px-4 py-2.5">
+          <button
+            type="button"
+            onClick={() => setShowPending((v) => !v)}
+            className="flex w-full items-center justify-between text-left text-xs font-semibold text-muted-foreground hover:text-foreground"
+          >
+            <span>Saldos pendientes anteriores ({pendingObligations.length})</span>
+            {showPending ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+          </button>
+          {showPending ? (
+            <div className="mt-3 divide-y divide-border/60 text-sm">
+              {pendingObligations.map((o) => (
+                <div key={o.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                  <div>
+                    <span className="font-medium">
+                      {o.patient ? `${o.patient.firstName} ${o.patient.lastName}` : 'Paciente'}
+                    </span>{' '}
+                    · <span className="text-muted-foreground">{o.service.name}</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Badge variant="warning">Saldo: S/ {o.pendingAmountPen}</Badge>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => {
+                        setPayingExistingObligation(o);
+                        setShowPending(false);
+                      }}
+                    >
+                      Cobrar ahora
+                    </Button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* ÚLTIMOS COBROS (LISTA SIMPLE Y LIMPIA) */}
       <Card>
-        <CardHeader>
-          <CardTitle className="text-base">
-            Obligaciones Financieras (Citas y Ventas Directas)
-          </CardTitle>
+        <CardHeader className="pb-2">
+          <CardTitle className="text-base">Últimos cobros realizados</CardTitle>
         </CardHeader>
         <CardContent className="overflow-x-auto">
           <table className="w-full text-left text-sm">
             <thead>
               <tr className="border-b border-border text-xs text-muted-foreground">
-                <th className="py-2 pr-3">Código</th>
+                <th className="py-2 pr-3">Hora</th>
+                <th className="py-2 pr-3">Comprobante</th>
                 <th className="py-2 pr-3">Paciente</th>
                 <th className="py-2 pr-3">Servicio</th>
-                <th className="py-2 pr-3">Neto</th>
-                <th className="py-2 pr-3">Pagado</th>
-                <th className="py-2 pr-3">Saldo</th>
-                <th className="py-2 pr-3">Estado</th>
-                <th className="py-2">Acción</th>
-              </tr>
-            </thead>
-            <tbody>
-              {obligations.length === 0 ? (
-                <tr>
-                  <td colSpan={8} className="py-4 text-center text-muted-foreground">
-                    Sin obligaciones registradas.
-                  </td>
-                </tr>
-              ) : (
-                obligations.map((o) => (
-                  <tr key={o.id} className="border-b border-border/50">
-                    <td className="py-2 pr-3 font-mono text-xs">{o.obligationCode ?? '—'}</td>
-                    <td className="py-2 pr-3">
-                      {o.patient ? `${o.patient.firstName} ${o.patient.lastName}` : '—'}
-                    </td>
-                    <td className="py-2 pr-3">{o.service.name}</td>
-                    <td className="py-2 pr-3 font-medium">S/ {o.subtotalPen}</td>
-                    <td className="py-2 pr-3">S/ {o.paidAmountPen}</td>
-                    <td className="py-2 pr-3 font-semibold">S/ {o.pendingAmountPen}</td>
-                    <td className="py-2 pr-3">
-                      <Badge
-                        variant={
-                          o.obligationStatus === 'PAID'
-                            ? 'success'
-                            : o.obligationStatus === 'PARTIAL'
-                              ? 'warning'
-                              : 'outline'
-                        }
-                      >
-                        {o.obligationStatus}
-                      </Badge>
-                    </td>
-                    <td className="py-2">
-                      {o.obligationStatus === 'PENDING' || o.obligationStatus === 'PARTIAL' ? (
-                        <Button size="sm" variant="outline" onClick={() => selectForPayment(o)}>
-                          Cobrar
-                        </Button>
-                      ) : (
-                        <span className="text-xs text-muted-foreground">—</span>
-                      )}
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </CardContent>
-      </Card>
-
-      {/* Pagos registrados + Anulación / Devolución */}
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base">
-            Pagos Independientes, Anulaciones y Devoluciones
-          </CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-3 overflow-x-auto">
-          {actionPaymentId ? (
-            <form
-              onSubmit={handlePaymentAction}
-              className="grid gap-2 rounded-md border border-border bg-muted/40 p-3 sm:grid-cols-4 sm:items-end"
-            >
-              {actionMode === 'REFUND' ? (
-                <div className="space-y-1">
-                  <Label className="text-xs">Monto a devolver (S/)</Label>
-                  <Input
-                    value={actionAmountPen}
-                    onChange={(e) => setActionAmountPen(e.target.value)}
-                    placeholder="20.00"
-                    required
-                  />
-                </div>
-              ) : null}
-              <div
-                className={
-                  actionMode === 'REFUND' ? 'space-y-1 sm:col-span-2' : 'space-y-1 sm:col-span-3'
-                }
-              >
-                <Label className="text-xs">
-                  Justificación obligatoria ({actionMode === 'VOID' ? 'Anulación' : 'Devolución'})
-                </Label>
-                <Input
-                  value={actionReason}
-                  onChange={(e) => setActionReason(e.target.value)}
-                  placeholder="Motivo auditable (mín. 5 caracteres)"
-                  required
-                />
-              </div>
-              <div className="flex gap-2">
-                <Button type="submit" size="sm" disabled={busy}>
-                  Confirmar
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => setActionPaymentId(null)}
-                >
-                  Cancelar
-                </Button>
-              </div>
-            </form>
-          ) : null}
-
-          <table className="w-full text-left text-sm">
-            <thead>
-              <tr className="border-b border-border text-xs text-muted-foreground">
-                <th className="py-2 pr-3">N° Pago</th>
-                <th className="py-2 pr-3">Método</th>
-                <th className="py-2 pr-3">Total</th>
-                <th className="py-2 pr-3">Devuelto</th>
-                <th className="py-2 pr-3">Neto</th>
-                <th className="py-2 pr-3">Estado</th>
-                <th className="py-2">Acciones</th>
+                <th className="py-2 pr-3">Pago</th>
+                <th className="py-2 pr-3 text-right">Monto</th>
+                <th className="py-2 text-right">Acciones</th>
               </tr>
             </thead>
             <tbody>
               {payments.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="py-4 text-center text-muted-foreground">
-                    Sin pagos registrados.
+                  <td colSpan={7} className="py-6 text-center text-muted-foreground">
+                    Aún no hay cobros registrados.
                   </td>
                 </tr>
               ) : (
-                payments.map((p) => (
+                payments.slice(0, 20).map((p) => (
                   <tr key={p.id} className="border-b border-border/50">
-                    <td className="py-2 pr-3 font-mono text-xs">{p.paymentNumber}</td>
-                    <td className="py-2 pr-3">{p.paymentMethodName}</td>
-                    <td className="py-2 pr-3">S/ {p.totalAmountPen}</td>
-                    <td className="py-2 pr-3">S/ {p.refundedAmountPen}</td>
-                    <td className="py-2 pr-3 font-semibold">S/ {p.netAmountPen}</td>
-                    <td className="py-2 pr-3">
-                      <Badge
-                        variant={
-                          p.status === 'COMPLETED'
-                            ? 'success'
-                            : p.status === 'PARTIALLY_REFUNDED'
-                              ? 'warning'
-                              : 'outline'
-                        }
-                      >
-                        {p.status}
-                      </Badge>
+                    <td className="py-2.5 pr-3 font-mono text-xs text-muted-foreground">
+                      {p.paidAt.slice(11, 16)}
                     </td>
-                    <td className="flex flex-wrap gap-1.5 py-2">
-                      <Button size="sm" variant="outline" onClick={() => setPrintPayment(p)}>
-                        <Printer className="mr-1 h-3.5 w-3.5" />
-                        Comprobante
-                      </Button>
-                      {p.status === 'COMPLETED' ? (
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={() => {
-                            setActionPaymentId(p.id);
-                            setActionMode('VOID');
-                            setActionReason('');
-                          }}
-                        >
-                          <XCircle className="mr-1 h-3.5 w-3.5" />
-                          Anular
-                        </Button>
+                    <td className="py-2.5 pr-3 font-mono text-xs font-semibold">
+                      {p.receiptDisplayNumber ?? p.paymentNumber}
+                    </td>
+                    <td className="py-2.5 pr-3">
+                      {p.patient
+                        ? `${p.patient.firstName} ${p.patient.lastName}`
+                        : (p.payerName ?? '—')}
+                    </td>
+                    <td className="py-2.5 pr-3 text-xs text-muted-foreground">
+                      {p.allocations?.[0]?.serviceName ?? 'Servicio clínico'}
+                    </td>
+                    <td className="py-2.5 pr-3 text-xs">
+                      {METHOD_SHORT_LABELS[p.paymentMethodCode] ?? p.paymentMethodName}
+                    </td>
+                    <td className="py-2.5 pr-3 text-right font-mono font-semibold tabular-nums">
+                      S/ {p.netAmountPen}
+                      {p.status !== 'COMPLETED' ? (
+                        <Badge variant="outline" className="ml-1.5 text-[10px]">
+                          {p.status}
+                        </Badge>
                       ) : null}
-                      {p.status === 'COMPLETED' || p.status === 'PARTIALLY_REFUNDED' ? (
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={() => {
-                            setActionPaymentId(p.id);
-                            setActionMode('REFUND');
-                            setActionAmountPen(p.netAmountPen);
-                            setActionReason('');
-                          }}
-                        >
-                          <RotateCcw className="mr-1 h-3.5 w-3.5" />
-                          Devolver
+                    </td>
+                    <td className="py-2.5 text-right">
+                      <div className="inline-flex items-center gap-1">
+                        <Button size="sm" variant="outline" onClick={() => setPrintPayment(p)}>
+                          <Printer className="mr-1 h-3.5 w-3.5" />
+                          Imprimir
                         </Button>
-                      ) : null}
+                        {p.status === 'COMPLETED' ? (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            title="Anular pago"
+                            onClick={() => {
+                              setActionPayment(p);
+                              setActionMode('VOID');
+                              setActionReason('');
+                            }}
+                          >
+                            <XCircle className="h-3.5 w-3.5 text-muted-foreground" />
+                          </Button>
+                        ) : null}
+                        {p.status === 'COMPLETED' || p.status === 'PARTIALLY_REFUNDED' ? (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            title="Devolver dinero"
+                            onClick={() => {
+                              setActionPayment(p);
+                              setActionMode('REFUND');
+                              setActionAmountPen(p.netAmountPen);
+                              setActionReason('');
+                            }}
+                          >
+                            <RotateCcw className="h-3.5 w-3.5 text-muted-foreground" />
+                          </Button>
+                        ) : null}
+                      </div>
                     </td>
                   </tr>
                 ))
@@ -820,6 +878,50 @@ export function CheckoutWorkspace({
           </table>
         </CardContent>
       </Card>
+
+      {/* Modal limpio de Anulación / Devolución */}
+      <Dialog open={Boolean(actionPayment)} onOpenChange={(o) => !o && setActionPayment(null)}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>
+              {actionMode === 'VOID' ? 'Anular comprobante' : 'Devolver pago'}
+            </DialogTitle>
+            <DialogDescription>
+              Comprobante: {actionPayment?.receiptDisplayNumber ?? actionPayment?.paymentNumber} ·
+              Monto neto: S/ {actionPayment?.netAmountPen}
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={handlePaymentAction} className="space-y-3">
+            {actionMode === 'REFUND' ? (
+              <div className="space-y-1">
+                <Label className="text-xs">Monto a devolver (S/)</Label>
+                <Input
+                  value={actionAmountPen}
+                  onChange={(e) => setActionAmountPen(e.target.value)}
+                  required
+                />
+              </div>
+            ) : null}
+            <div className="space-y-1">
+              <Label className="text-xs">Motivo</Label>
+              <Input
+                value={actionReason}
+                onChange={(e) => setActionReason(e.target.value)}
+                placeholder="Ej. Error de digitación o cancelación del paciente"
+                required
+              />
+            </div>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setActionPayment(null)}>
+                Cancelar
+              </Button>
+              <Button type="submit" disabled={busy}>
+                Confirmar
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
 
       <ReceiptPrintModal payment={printPayment} onClose={() => setPrintPayment(null)} />
     </div>

@@ -1,7 +1,6 @@
 'use client';
 
 import * as React from 'react';
-import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import { BarChart3, ReceiptText, Scale } from 'lucide-react';
@@ -25,11 +24,12 @@ import { CheckoutWorkspace } from './components/CheckoutWorkspace';
 import { FinancialReportsTab } from './components/FinancialReportsTab';
 import { TariffAndSettlementsTab } from './components/TariffAndSettlementsTab';
 
-type ActiveTab = 'checkout' | 'reports' | 'tariff';
+type ActiveTab = 'checkout' | 'tariff' | 'reports';
 
 function CashPageContent(): React.JSX.Element {
   const searchParams = useSearchParams();
   const initialLookupCode = searchParams.get('code') ?? '';
+
   const meQuery = useQuery({
     queryKey: ['auth', 'me'],
     queryFn: async () => {
@@ -94,51 +94,47 @@ function CashPageContent(): React.JSX.Element {
   const activeClosureId = registers.find((r) => r.activeClosure)?.activeClosure?.id ?? null;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <PageHeader
-        eyebrow="Operación Financiera (PEN)"
-        title="Caja"
-        description="Apertura y cierre inmutable de caja, cobros completos/parciales/combinados (Efectivo, Yape, Plin, POS, Transferencia), devoluciones, tarifario y liquidación médica."
+        eyebrow="Caja"
+        title="Cobros y Comprobantes"
+        description="Cobro rápido por paciente o código de atención con impresión en ticket 80mm y A4."
         actions={
-          <Button variant="outline" size="sm" asChild>
-            <Link href="/panel/reportes">
-              <BarChart3 className="h-4 w-4" />
-              Ir a Reportes con Gráficos
-            </Link>
-          </Button>
+          <div className="flex flex-wrap gap-1.5">
+            <Button
+              type="button"
+              size="sm"
+              variant={activeTab === 'checkout' ? 'default' : 'ghost'}
+              onClick={() => setActiveTab('checkout')}
+            >
+              <ReceiptText className="mr-1.5 h-4 w-4" />
+              Cobrar
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant={activeTab === 'tariff' ? 'default' : 'ghost'}
+              onClick={() => setActiveTab('tariff')}
+            >
+              <Scale className="mr-1.5 h-4 w-4" />
+              Tarifario
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant={activeTab === 'reports' ? 'default' : 'ghost'}
+              onClick={() => setActiveTab('reports')}
+            >
+              <BarChart3 className="mr-1.5 h-4 w-4" />
+              Reportes
+            </Button>
+          </div>
         }
       />
 
       {error ? <Alert variant="error">{error}</Alert> : null}
 
       <CashShiftCard registers={registers} onRefresh={loadAll} />
-
-      <div className="flex flex-wrap gap-2">
-        <Button
-          type="button"
-          variant={activeTab === 'checkout' ? 'default' : 'outline'}
-          onClick={() => setActiveTab('checkout')}
-        >
-          <ReceiptText className="mr-1.5 h-4 w-4" />
-          Cobros, Ventas y Devoluciones
-        </Button>
-        <Button
-          type="button"
-          variant={activeTab === 'reports' ? 'default' : 'outline'}
-          onClick={() => setActiveTab('reports')}
-        >
-          <BarChart3 className="mr-1.5 h-4 w-4" />
-          Reportes Financieros (8)
-        </Button>
-        <Button
-          type="button"
-          variant={activeTab === 'tariff' ? 'default' : 'outline'}
-          onClick={() => setActiveTab('tariff')}
-        >
-          <Scale className="mr-1.5 h-4 w-4" />
-          {canManageSettlements ? 'Tarifario y Liquidaciones' : 'Tarifario Clínico'}
-        </Button>
-      </div>
 
       {activeTab === 'checkout' ? (
         <CheckoutWorkspace
@@ -154,8 +150,6 @@ function CashPageContent(): React.JSX.Element {
         />
       ) : null}
 
-      {activeTab === 'reports' ? <FinancialReportsTab doctors={doctors} /> : null}
-
       {activeTab === 'tariff' ? (
         <TariffAndSettlementsTab
           tariff={tariff}
@@ -166,6 +160,8 @@ function CashPageContent(): React.JSX.Element {
           onRefresh={loadAll}
         />
       ) : null}
+
+      {activeTab === 'reports' ? <FinancialReportsTab doctors={doctors} /> : null}
     </div>
   );
 }
