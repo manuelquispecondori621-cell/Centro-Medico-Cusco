@@ -11,8 +11,9 @@ export function QueryProvider({
       new QueryClient({
         defaultOptions: {
           queries: {
-            staleTime: 15_000,
-            refetchOnWindowFocus: false,
+            staleTime: 10_000,
+            refetchOnWindowFocus: true,
+            refetchIntervalInBackground: false,
             retry: 1,
           },
         },

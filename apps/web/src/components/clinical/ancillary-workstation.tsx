@@ -70,6 +70,7 @@ export function AncillaryWorkstation({ domain }: Props): React.JSX.Element {
       if (!res.ok || !res.data) throw new Error(res.error ?? 'Error cargando bandeja de órdenes');
       return res.data;
     },
+    refetchInterval: newOrderOpen || Boolean(selectedOrder) ? false : 12_000,
   });
 
   const perms = meQuery.data?.permissions ?? [];

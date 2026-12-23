@@ -3,6 +3,7 @@
 import * as React from 'react';
 import { SearchInput } from '@/components/ui/search-input';
 import { useDebouncedValue } from '@/lib/hooks/use-debounced-value';
+import { useLiveRefresh } from '@/lib/hooks/use-live-refresh';
 import { useQuery } from '@tanstack/react-query';
 import { Plus, Search, UserCheck, UserX } from 'lucide-react';
 import { Alert } from '@/components/ui/alert';
@@ -125,6 +126,22 @@ export default function PatientsPage(): React.JSX.Element {
       active = false;
     };
   }, [debouncedQueryText, docTypeFilter, debouncedDocNumber, statusFilter]);
+
+  // Auto-actualizar lista silenciosamente cada 12s solo cuando no se está registrando ni editando un paciente
+  useLiveRefresh(
+    async () => {
+      const params = new URLSearchParams({ page: '1', pageSize: '50' });
+      if (debouncedQueryText.trim()) params.set('q', debouncedQueryText.trim());
+      if (docTypeFilter) params.set('identifierType', docTypeFilter);
+      if (debouncedDocNumber.trim()) params.set('identifierNumber', debouncedDocNumber.trim());
+      if (statusFilter) params.set('isActive', statusFilter);
+      const res = await clinicalApi.listPatients(params);
+      if (res.ok && res.data) {
+        setPatients(res.data.items);
+      }
+    },
+    { enabled: !showCreate && !selected, intervalMs: 12_000 },
+  );
 
   async function handleCreatePatient(e: React.FormEvent): Promise<void> {
     e.preventDefault();

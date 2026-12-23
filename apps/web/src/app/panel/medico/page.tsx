@@ -23,6 +23,7 @@ import {
   type WorkbenchAppointmentItem,
 } from '@/lib/clinical-api';
 import { cn } from '@/lib/utils';
+import { useLiveRefresh } from '@/lib/hooks/use-live-refresh';
 import { getTodayLimaDate, PRIORITY_META, STATUS_META } from '../agenda/agenda-status';
 import { CatalogImportModal } from './components/CatalogImportModal';
 import { ConsultationWorkspace } from './components/ConsultationWorkspace';
@@ -74,6 +75,17 @@ export default function DoctorWorkbenchPage(): React.JSX.Element {
       active = false;
     };
   }, [date]);
+
+  // Auto-actualizar bandeja médica silenciosamente cada 10s solo cuando no hay consulta/modal abierto
+  useLiveRefresh(
+    async () => {
+      const res = await clinicalApi.getDoctorWorkbench(new URLSearchParams({ date }));
+      if (res.ok && res.data) {
+        setWorkbench(res.data);
+      }
+    },
+    { enabled: !selectedConsultation && !showCatalogs, intervalMs: 10_000 },
+  );
 
   async function loadPatientHistory(patientId: string): Promise<void> {
     const res = await clinicalApi.getPatientClinicalHistory(patientId);

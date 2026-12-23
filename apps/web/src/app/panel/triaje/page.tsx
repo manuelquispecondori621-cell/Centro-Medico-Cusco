@@ -62,7 +62,7 @@ export default function TriagePage(): React.JSX.Element {
       if (!res.ok || !res.data) throw new Error(res.error ?? 'Error al cargar lista de triaje');
       return res.data;
     },
-    refetchInterval: 20_000,
+    refetchInterval: Boolean(triageEntry) ? false : 10_000,
   });
 
   const allItems = queueQuery.data?.items ?? [];

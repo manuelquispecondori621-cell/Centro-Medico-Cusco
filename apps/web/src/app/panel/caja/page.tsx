@@ -8,6 +8,7 @@ import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { PageHeader } from '@/components/ui/page-header';
 import { Skeleton } from '@/components/ui/skeleton';
+import { useLiveRefresh } from '@/lib/hooks/use-live-refresh';
 import {
   type CashRegisterItem,
   type DoctorRecord,
@@ -90,6 +91,9 @@ function CashPageContent(): React.JSX.Element {
       active = false;
     };
   }, [loadAll]);
+
+  // Refresco silencioso en segundo plano para ver nuevos pacientes/cobros sin borrar lo que escribe el cajero
+  useLiveRefresh(loadAll, { enabled: activeTab === 'checkout', intervalMs: 12_000 });
 
   const activeClosureId = registers.find((r) => r.activeClosure)?.activeClosure?.id ?? null;
 

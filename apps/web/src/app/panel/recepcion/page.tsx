@@ -125,6 +125,8 @@ export default function ReceptionPage(): React.JSX.Element {
       if (!res.ok || !res.data) throw new Error(res.error ?? 'Error al cargar citas del día');
       return res.data;
     },
+    refetchInterval:
+      newPatientOpen || bookingOpen || walkInOpen || Boolean(waModal) ? false : 10_000,
   });
 
   const specialtiesQuery = useQuery({
