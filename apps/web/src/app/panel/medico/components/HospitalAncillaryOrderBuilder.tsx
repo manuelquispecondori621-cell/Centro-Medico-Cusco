@@ -51,7 +51,10 @@ const ANCILLARY_TYPES = [
   { id: 'PROCEDIMIENTOS', label: 'Procedim.' },
 ];
 
-const SUGGESTED_TAB = '__SUGGESTED__';
+// Secciones básicas por defecto cuando aún no hay CIE-10 colocado
+const DEFAULT_OPEN_SECTIONS_BY_TYPE: Record<string, string[]> = {
+  LABORATORIO: ['HEMATOLOGIA', 'BIOQUIMICA', 'ORINA'],
+};
 
 interface CustomExamItem {
   name: string;
@@ -72,8 +75,11 @@ export function HospitalAncillaryOrderBuilder({
 
   const [sections, setSections] = React.useState<AncillaryStudySection[]>([]);
   const [panels, setPanels] = React.useState<AncillaryStudyPanelRecord[]>([]);
-  const [activeTab, setActiveTab] = React.useState<string>(SUGGESTED_TAB);
   const [loading, setLoading] = React.useState(false);
+
+  // Secciones visibles en la hoja (se apilan verticalmente sin colapsarse entre sí)
+  const [extraVisibleSections, setExtraVisibleSections] = React.useState<string[]>([]);
+  const [hiddenSuggestedSections, setHiddenSuggestedSections] = React.useState<string[]>([]);
 
   // Selección acumulada por tipo para poder mezclar Lab + Imágenes en un solo clic
   const [selectedByType, setSelectedByType] = React.useState<Record<string, string[]>>({});
@@ -81,6 +87,9 @@ export function HospitalAncillaryOrderBuilder({
   const [customByType, setCustomByType] = React.useState<Record<string, CustomExamItem[]>>({});
   const [customInput, setCustomInput] = React.useState('');
   const [customFasting, setCustomFasting] = React.useState(false);
+
+  // Controla qué combinación de (tipo + diagnósticos) ya fue pre-marcada automáticamente
+  const autoAppliedKeyRef = React.useRef<string>('');
 
   // Nota breve opcional para Laboratorio
   const [labNote, setLabNote] = React.useState('');
@@ -124,45 +133,105 @@ export function HospitalAncillaryOrderBuilder({
     [cieRecommendations.panelCodes],
   );
 
-  const allStudiesInType = React.useMemo(
-    () => sections.flatMap((s) => s.studies),
-    [sections],
-  );
-
-  const recommendedStudies = React.useMemo(() => {
-    if (recommendedStudyCodeSet.size === 0) return [];
-    return allStudiesInType.filter((st) => recommendedStudyCodeSet.has(st.code));
-  }, [allStudiesInType, recommendedStudyCodeSet]);
-
   const recommendedPanels = React.useMemo(() => {
     if (recommendedPanelCodeSet.size === 0) return [];
     return panels.filter((p) => recommendedPanelCodeSet.has(p.code));
   }, [panels, recommendedPanelCodeSet]);
 
-  // Al cambiar de tipo o llegar las secciones, seleccionar por defecto "Sugeridos CIE-10"
-  // si hay sugerencias, o la primera categoría (nunca apilar todas verticalmente).
+  // Secciones que contienen al menos un examen sugerido por el diagnóstico CIE-10
+  const suggestedSectionCodes = React.useMemo(() => {
+    if (recommendedStudyCodeSet.size === 0) return [];
+    return sections
+      .filter((sec) => sec.studies.some((st) => recommendedStudyCodeSet.has(st.code)))
+      .map((sec) => sec.section);
+  }, [sections, recommendedStudyCodeSet]);
+
+  // Pre-marcar automáticamente los exámenes sugeridos según CIE-10 cuando aparecen los diagnósticos
+  const diagSignature = React.useMemo(
+    () => `${ancillaryType}|${diagnoses.map((d) => d.code).sort().join(',')}`,
+    [ancillaryType, diagnoses],
+  );
+
   React.useEffect(() => {
-    if (sections.length === 0) return;
-    if (activeTab === SUGGESTED_TAB) {
-      if (recommendedStudies.length === 0 && recommendedPanels.length === 0 && diagnoses.length === 0) {
-        setActiveTab(sections[0]!.section);
-      }
-      return;
+    if (debouncedSearch.trim().length > 0) return;
+    if (sections.length === 0 || recommendedStudyCodeSet.size === 0) return;
+    if (autoAppliedKeyRef.current === diagSignature) return;
+
+    // Seleccionar los primeros exámenes principales sugeridos (máx. 4 para no sobrecargar,
+    // o los del primer perfil sugerido si existe)
+    const allStudies = sections.flatMap((s) => s.studies);
+    const primaryPanel = recommendedPanels[0];
+    const autoIds = primaryPanel
+      ? primaryPanel.studyIds
+      : allStudies
+          .filter((st) => recommendedStudyCodeSet.has(st.code))
+          .slice(0, 4)
+          .map((st) => st.id);
+
+    if (autoIds.length > 0) {
+      autoAppliedKeyRef.current = diagSignature;
+      setSelectedByType((prev) => {
+        const cur = new Set(prev[ancillaryType] ?? []);
+        autoIds.forEach((id) => cur.add(id));
+        return { ...prev, [ancillaryType]: Array.from(cur) };
+      });
     }
-    const stillExists = sections.some((s) => s.section === activeTab);
-    if (!stillExists) {
-      setActiveTab(
-        recommendedStudies.length > 0 || recommendedPanels.length > 0
-          ? SUGGESTED_TAB
-          : sections[0]!.section,
-      );
-    }
-  }, [sections, activeTab, recommendedStudies.length, recommendedPanels.length, diagnoses.length]);
+  }, [
+    ancillaryType,
+    debouncedSearch,
+    diagSignature,
+    recommendedPanels,
+    recommendedStudyCodeSet,
+    sections,
+  ]);
 
   const currentSelectedIds = React.useMemo(
     () => new Set(selectedByType[ancillaryType] ?? []),
     [selectedByType, ancillaryType],
   );
+
+  // Hoja visible: secciones sugeridas por CIE-10 (o básicas si no hay CIE-10)
+  // + secciones donde ya hay algo marcado + secciones agregadas abajo manualmente
+  const visibleSections = React.useMemo(() => {
+    if (debouncedSearch.trim().length > 0) return sections;
+
+    const baseCodes =
+      suggestedSectionCodes.length > 0
+        ? suggestedSectionCodes.filter((c) => !hiddenSuggestedSections.includes(c))
+        : (DEFAULT_OPEN_SECTIONS_BY_TYPE[ancillaryType] ??
+            sections.slice(0, 2).map((s) => s.section));
+
+    const openOrder: string[] = [];
+    const pushUnique = (code: string) => {
+      if (!openOrder.includes(code)) openOrder.push(code);
+    };
+
+    baseCodes.forEach(pushUnique);
+    for (const sec of sections) {
+      if (sec.studies.some((st) => currentSelectedIds.has(st.id))) {
+        pushUnique(sec.section);
+      }
+    }
+    extraVisibleSections.forEach(pushUnique);
+
+    const byCode = new Map(sections.map((s) => [s.section, s]));
+    return openOrder
+      .map((code) => byCode.get(code))
+      .filter((s): s is AncillaryStudySection => Boolean(s));
+  }, [
+    ancillaryType,
+    currentSelectedIds,
+    debouncedSearch,
+    extraVisibleSections,
+    hiddenSuggestedSections,
+    sections,
+    suggestedSectionCodes,
+  ]);
+
+  const remainingSections = React.useMemo(() => {
+    const visibleSet = new Set(visibleSections.map((s) => s.section));
+    return sections.filter((s) => !visibleSet.has(s.section));
+  }, [sections, visibleSections]);
 
   const allSelectedItems = React.useMemo(() => {
     const list: Array<{ type: string; id: string; item: AncillaryStudyCatalogItem }> = [];
@@ -202,6 +271,20 @@ export function HospitalAncillaryOrderBuilder({
       }
       return { ...prev, [ancillaryType]: Array.from(cur) };
     });
+  }
+
+  function addSectionToSheet(sectionCode: string): void {
+    setHiddenSuggestedSections((prev) => prev.filter((c) => c !== sectionCode));
+    setExtraVisibleSections((prev) => (prev.includes(sectionCode) ? prev : [...prev, sectionCode]));
+  }
+
+  function removeSectionFromSheet(sectionCode: string): void {
+    setExtraVisibleSections((prev) => prev.filter((c) => c !== sectionCode));
+    if (suggestedSectionCodes.includes(sectionCode)) {
+      setHiddenSuggestedSections((prev) =>
+        prev.includes(sectionCode) ? prev : [...prev, sectionCode],
+      );
+    }
   }
 
   function handleAddCustom(): void {
@@ -268,21 +351,18 @@ export function HospitalAncillaryOrderBuilder({
     setSearch('');
   }
 
-  const isSearching = debouncedSearch.trim().length > 0;
-  const activeSectionObj = React.useMemo(
-    () => sections.find((s) => s.section === activeTab) ?? null,
-    [sections, activeTab],
-  );
-
   function renderStudyRow(st: AncillaryStudyCatalogItem) {
     const checked = currentSelectedIds.has(st.id);
+    const isSuggested = recommendedStudyCodeSet.has(st.code);
     return (
       <label
         key={st.id}
         className={`flex cursor-pointer items-start gap-2 rounded-md border px-2.5 py-2 text-xs transition-colors ${
           checked
-            ? 'border-teal-400 bg-teal-50/90 text-teal-950'
-            : 'border-border bg-white hover:bg-muted/40'
+            ? 'border-teal-500 bg-teal-50/90 text-teal-950'
+            : isSuggested
+              ? 'border-amber-300 bg-amber-50/40 hover:bg-amber-50'
+              : 'border-border bg-white hover:bg-muted/40'
         }`}
       >
         <input
@@ -294,6 +374,11 @@ export function HospitalAncillaryOrderBuilder({
         <div className="min-w-0 flex-1 space-y-0.5">
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="font-medium leading-tight text-foreground">{st.name}</span>
+            {isSuggested ? (
+              <span className="rounded bg-teal-100 px-1.5 py-0.5 text-[10px] font-semibold text-teal-900">
+                Sugerido CIE-10
+              </span>
+            ) : null}
             {st.requiresFasting ? (
               <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-900">
                 Ayuno obligatorio
@@ -334,7 +419,8 @@ export function HospitalAncillaryOrderBuilder({
                 onClick={() => {
                   setAncillaryType(t.id);
                   setSearch('');
-                  setActiveTab(SUGGESTED_TAB);
+                  setExtraVisibleSections([]);
+                  setHiddenSuggestedSections([]);
                 }}
                 className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium transition-colors ${
                   isAct
@@ -376,147 +462,117 @@ export function HospitalAncillaryOrderBuilder({
         placeholder="Buscar cualquier examen: hemograma, glucosa, orina, TSH, vitamina D, eco, rayos X..."
       />
 
-      {/* 3. PESTAÑAS HORIZONTALES DE CATEGORÍAS (SIN SATURACIÓN VERTICAL) */}
-      {!isSearching ? (
-        <div className="flex flex-wrap gap-1.5 border-b border-border pb-2">
-          <button
-            type="button"
-            onClick={() => setActiveTab(SUGGESTED_TAB)}
-            className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
-              activeTab === SUGGESTED_TAB
-                ? 'border-teal-600 bg-teal-600 text-white shadow-sm'
-                : 'border-teal-300 bg-teal-50 text-teal-900 hover:bg-teal-100'
-            }`}
-          >
-            <Sparkles className="h-3 w-3" />
-            Sugeridos CIE-10
-            {recommendedStudies.length > 0 ? ` (${recommendedStudies.length})` : ''}
-          </button>
-
-          {sections.map((sec) => {
-            const cnt = sec.studies.filter((s) => currentSelectedIds.has(s.id)).length;
-            const isAct = activeTab === sec.section;
+      {/* 3. PERFILES SUGERIDOS POR CIE-10 (1 CLIC) */}
+      {!debouncedSearch.trim() && recommendedPanels.length > 0 ? (
+        <div className="flex flex-wrap items-center gap-1.5 rounded-md border border-teal-200 bg-teal-50/50 px-2.5 py-2">
+          <span className="flex items-center gap-1 text-[11px] font-bold text-[#163F73]">
+            <Sparkles className="h-3.5 w-3.5 text-teal-600" />
+            Perfiles sugeridos para el diagnóstico:
+          </span>
+          {recommendedPanels.map((panel) => {
+            const allChecked =
+              panel.studyIds.length > 0 &&
+              panel.studyIds.every((id) => currentSelectedIds.has(id));
             return (
               <button
-                key={sec.section}
+                key={panel.id}
                 type="button"
-                onClick={() => setActiveTab(sec.section)}
-                className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors ${
-                  isAct
-                    ? 'border-[#163F73] bg-[#163F73] text-white shadow-sm'
-                    : 'border-border bg-white text-foreground hover:bg-muted'
+                title={panel.description ?? panel.studyNames.join(', ')}
+                onClick={() => applyPanel(panel)}
+                className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-colors ${
+                  allChecked
+                    ? 'border-teal-600 bg-teal-600 text-white'
+                    : 'border-amber-400 bg-amber-50 text-amber-900 hover:bg-amber-100'
                 }`}
               >
-                {sec.sectionLabel}
-                {cnt > 0 ? (
-                  <span
-                    className={`rounded-full px-1.5 text-[10px] font-bold ${
-                      isAct ? 'bg-teal-300 text-slate-950' : 'bg-teal-100 text-teal-900'
-                    }`}
-                  >
-                    {cnt}
-                  </span>
-                ) : null}
+                <CheckSquare className="h-3 w-3" />
+                {panel.name}
               </button>
             );
           })}
         </div>
       ) : null}
 
-      {/* 4. CONTENIDO DE LA CATEGORÍA ACTIVA (UNA SOLA SECCIÓN A LA VEZ -> CERO SATURACIÓN VERTICAL) */}
-      {isSearching ? (
-        <div className="space-y-2">
-          {sections.map((sec) => (
+      {/* 4. HOJA ABIERTA VERTICAL CON SECCIONES RELEVANTES (YA PRE-MARCADAS SEGÚN CIE-10) */}
+      <div className="space-y-2.5">
+        {visibleSections.map((sec) => {
+          const checkedInSec = sec.studies.filter((s) => currentSelectedIds.has(s.id)).length;
+          // Ordenar dentro de cada sección poniendo primero los sugeridos por CIE-10
+          const orderedStudies = [...sec.studies].sort((a, b) => {
+            const aSug = recommendedStudyCodeSet.has(a.code) ? 0 : 1;
+            const bSug = recommendedStudyCodeSet.has(b.code) ? 0 : 1;
+            return aSug - bSug;
+          });
+          const canRemoveSection = !debouncedSearch.trim() && checkedInSec === 0 && visibleSections.length > 1;
+          return (
             <div key={sec.section} className="rounded-md border border-border bg-background p-2.5">
-              <p className="mb-1.5 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
-                {sec.sectionLabel}
-              </p>
+              <div className="mb-2 flex items-center justify-between gap-2">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-[#163F73]">
+                  {sec.sectionLabel}
+                  {checkedInSec > 0 ? (
+                    <span className="ml-1.5 rounded-full bg-teal-100 px-1.5 py-0.5 text-[10px] font-bold text-teal-900">
+                      {checkedInSec} marcado{checkedInSec === 1 ? '' : 's'}
+                    </span>
+                  ) : null}
+                </p>
+                {canRemoveSection ? (
+                  <button
+                    type="button"
+                    onClick={() => removeSectionFromSheet(sec.section)}
+                    className="text-[10px] text-muted-foreground hover:text-foreground"
+                    title="Ocultar esta categoría de la hoja"
+                  >
+                    Ocultar ×
+                  </button>
+                ) : null}
+              </div>
               <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
-                {sec.studies.map((st) => renderStudyRow(st))}
+                {orderedStudies.map((st) => renderStudyRow(st))}
               </div>
             </div>
-          ))}
-          {!loading && sections.length === 0 ? (
-            <p className="py-3 text-center text-xs text-muted-foreground">
-              Sin resultados en catálogo. Puede escribirlo manualmente abajo.
-            </p>
-          ) : null}
-        </div>
-      ) : activeTab === SUGGESTED_TAB ? (
-        <div className="space-y-2 rounded-lg border border-teal-200 bg-teal-50/40 p-2.5">
-          <div className="flex flex-wrap items-center justify-between gap-1">
-            <span className="flex items-center gap-1.5 text-xs font-bold text-[#163F73]">
-              <Sparkles className="h-3.5 w-3.5 text-teal-600" />
-              Exámenes sugeridos según Diagnóstico CIE-10
-            </span>
-            {cieRecommendations.matchedLabels.length > 0 ? (
-              <span className="text-[10px] font-medium text-teal-800">
-                {cieRecommendations.matchedLabels.slice(0, 2).join(' · ')}
-              </span>
-            ) : null}
-          </div>
+          );
+        })}
 
-          {diagnoses.length === 0 ? (
-            <p className="text-[11px] text-muted-foreground">
-              Coloque un diagnóstico CIE-10 arriba para ver automáticamente las pruebas indicadas, o
-              elija cualquier categoría de las pestañas de arriba (Hematología, Bioquímica, Orina,
-              etc.).
-            </p>
-          ) : recommendedStudies.length === 0 && recommendedPanels.length === 0 ? (
-            <p className="text-[11px] text-muted-foreground">
-              No hay pruebas de{' '}
-              <strong>{ANCILLARY_TYPES.find((t) => t.id === ancillaryType)?.label}</strong>{' '}
-              asociadas directamente a este CIE-10. Seleccione una categoría arriba (ej. Hematología,
-              Bioquímica, Orina) si necesita pedir algún examen.
-            </p>
-          ) : (
-            <div className="space-y-2">
-              {recommendedPanels.length > 0 ? (
-                <div className="flex flex-wrap gap-1.5">
-                  {recommendedPanels.map((panel) => {
-                    const allChecked =
-                      panel.studyIds.length > 0 &&
-                      panel.studyIds.every((id) => currentSelectedIds.has(id));
-                    return (
-                      <button
-                        key={panel.id}
-                        type="button"
-                        title={panel.description ?? panel.studyNames.join(', ')}
-                        onClick={() => applyPanel(panel)}
-                        className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors ${
-                          allChecked
-                            ? 'border-teal-600 bg-teal-600 text-white'
-                            : 'border-amber-400 bg-amber-50 text-amber-900 hover:bg-amber-100'
-                        }`}
-                      >
-                        <CheckSquare className="h-3 w-3" />
-                        Perfil: {panel.name}
-                      </button>
-                    );
-                  })}
-                </div>
-              ) : null}
-
-              {recommendedStudies.length > 0 ? (
-                <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
-                  {recommendedStudies.map((st) => renderStudyRow(st))}
-                </div>
-              ) : null}
-            </div>
-          )}
-        </div>
-      ) : activeSectionObj ? (
-        <div className="rounded-md border border-border bg-background p-2.5">
-          <p className="mb-2 text-[11px] font-bold uppercase tracking-wider text-[#163F73]">
-            {activeSectionObj.sectionLabel} ({activeSectionObj.studies.length} exámenes)
+        {!loading && visibleSections.length === 0 ? (
+          <p className="py-3 text-center text-xs text-muted-foreground">
+            Sin resultados en catálogo. Puede agregar una categoría abajo o escribir el examen
+            manualmente.
           </p>
-          <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
-            {activeSectionObj.studies.map((st) => renderStudyRow(st))}
+        ) : null}
+      </div>
+
+      {/* 5. AGREGAR OTRAS CATEGORÍAS DEBAJO EN LA MISMA HOJA (SIN COLAPSAR LAS ANTERIORES) */}
+      {!debouncedSearch.trim() && remainingSections.length > 0 ? (
+        <div className="rounded-md border border-border bg-white p-2.5">
+          <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+            <span className="text-[11px] font-semibold text-muted-foreground">
+              + Agregar otra categoría a esta hoja:
+            </span>
+            <button
+              type="button"
+              onClick={() => setExtraVisibleSections(sections.map((s) => s.section))}
+              className="text-[11px] font-medium text-primary hover:underline"
+            >
+              Mostrar todas ({sections.length})
+            </button>
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {remainingSections.map((sec) => (
+              <button
+                key={sec.section}
+                type="button"
+                onClick={() => addSectionToSheet(sec.section)}
+                className="inline-flex items-center gap-1 rounded-full border border-border bg-muted/40 px-2.5 py-1 text-[11px] font-medium text-foreground transition-colors hover:border-primary hover:bg-primary/10"
+              >
+                <Plus className="h-3 w-3 text-primary" />
+                {sec.sectionLabel}
+              </button>
+            ))}
           </div>
         </div>
       ) : null}
 
-      {/* 5. EXAMEN EN BLANCO / LIBRE (POR SI NO ESTÁ EN LA BASE DE DATOS) */}
+      {/* 6. EXAMEN EN BLANCO / LIBRE (POR SI NO ESTÁ EN LA BASE DE DATOS) */}
       <div className="rounded-md border border-dashed border-border bg-white p-2">
         <Label className="text-[11px] font-semibold text-muted-foreground">
           ¿No encuentra el examen? Escríbalo manualmente:
@@ -556,7 +612,7 @@ export function HospitalAncillaryOrderBuilder({
         </div>
       </div>
 
-      {/* 6. RESUMEN DE EXÁMENES SELECCIONADOS (CON INDICACIÓN INDIVIDUAL DE AYUNO) */}
+      {/* 7. RESUMEN DE EXÁMENES SELECCIONADOS (CON INDICACIÓN INDIVIDUAL DE AYUNO) */}
       {totalSelected > 0 ? (
         <div className="rounded-md border border-teal-300 bg-teal-50/60 p-2.5">
           <div className="mb-1.5 flex items-center justify-between">
@@ -645,7 +701,7 @@ export function HospitalAncillaryOrderBuilder({
         </div>
       ) : null}
 
-      {/* 7. NOTA OPCIONAL BREVE */}
+      {/* 8. NOTA OPCIONAL BREVE */}
       <div>
         <Input
           className="h-8 bg-white text-xs"
