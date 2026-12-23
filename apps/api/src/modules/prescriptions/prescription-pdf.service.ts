@@ -36,6 +36,17 @@ export interface PrescriptionPdfInput {
     signatureText: string | null;
     signatureImageBuffer?: Buffer | null;
   };
+  vitalSigns?: {
+    weightKg: number | null;
+    heightCm: number | null;
+    bmi: number | null;
+    systolicBpMmhg: number | null;
+    diastolicBpMmhg: number | null;
+    heartRateBpm: number | null;
+    respiratoryRateRpm: number | null;
+    temperatureCelsius: number | null;
+    oxygenSaturationPct: number | null;
+  } | null;
   diagnoses: Array<{ code: string; description: string; typeLabel: string }>;
   items: Array<{
     sortOrder: number;
@@ -726,6 +737,73 @@ export class PrescriptionPdfService {
       }
 
       doc.y = infoTop + panelH + 10;
+
+      // ===== 2.5. SIGNOS VITALES Y ANTROPOMETRÍA (PESO Y TALLA DESTACADOS) =====
+      {
+        const vs = input.vitalSigns;
+        const weightStr = vs?.weightKg != null ? `${vs.weightKg} kg` : '___ kg';
+        const heightStr = vs?.heightCm != null ? `${vs.heightCm} cm` : '___ cm';
+        const bpStr =
+          vs?.systolicBpMmhg != null && vs?.diastolicBpMmhg != null
+            ? `${vs.systolicBpMmhg}/${vs.diastolicBpMmhg} mmHg`
+            : '—';
+        const hrStr = vs?.heartRateBpm != null ? `${vs.heartRateBpm} lpm` : '—';
+        const rrStr = vs?.respiratoryRateRpm != null ? `${vs.respiratoryRateRpm} rpm` : '—';
+        const tempStr = vs?.temperatureCelsius != null ? `${vs.temperatureCelsius} °C` : '—';
+        const spo2Str = vs?.oxygenSaturationPct != null ? `${vs.oxygenSaturationPct} %` : '—';
+        const bmiStr = vs?.bmi != null ? `${vs.bmi}` : '—';
+
+        ensureSpace(56);
+        doc.y = drawSectionHeader(
+          doc,
+          startX,
+          doc.y,
+          pageWidth,
+          'SIGNOS VITALES Y ANTROPOMETRÍA',
+        );
+
+        const vsTop = doc.y;
+        const boxH = 28;
+        const cols: Array<{ label: string; value: string; highlight?: boolean }> = [
+          { label: 'PESO', value: weightStr, highlight: true },
+          { label: 'TALLA', value: heightStr, highlight: true },
+          { label: 'IMC', value: bmiStr },
+          { label: 'PA', value: bpStr },
+          { label: 'FC', value: hrStr },
+          { label: 'FR', value: rrStr },
+          { label: 'TEMP', value: tempStr },
+          { label: 'SpO₂', value: spo2Str },
+        ];
+        const colGap = 4;
+        const colW = (pageWidth - colGap * (cols.length - 1)) / cols.length;
+
+        cols.forEach((col, idx) => {
+          const cx = startX + idx * (colW + colGap);
+          doc
+            .roundedRect(cx, vsTop, colW, boxH, 3.5)
+            .fillColor(col.highlight ? BRAND_TEAL_SOFT : SURFACE_TINT)
+            .fill();
+          doc
+            .roundedRect(cx, vsTop, colW, boxH, 3.5)
+            .lineWidth(col.highlight ? 0.9 : 0.6)
+            .strokeColor(col.highlight ? BRAND_TEAL : BORDER_COLOR)
+            .stroke();
+
+          doc
+            .fillColor(col.highlight ? BRAND_TEAL : TEXT_MUTED)
+            .font('Helvetica-Bold')
+            .fontSize(6.2)
+            .text(col.label, cx + 2, vsTop + 4, { width: colW - 4, align: 'center' });
+
+          doc
+            .fillColor(col.highlight ? BRAND_NAVY : TEXT_PRIMARY)
+            .font('Helvetica-Bold')
+            .fontSize(col.highlight ? 8.2 : 7.4)
+            .text(col.value, cx + 2, vsTop + 14, { width: colW - 4, align: 'center' });
+        });
+
+        doc.y = vsTop + boxH + 10;
+      }
 
       // ===== 3. DIAGNÓSTICOS (CIE-10) =====
       if (input.diagnoses.length > 0) {

@@ -2,6 +2,7 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
   CashMovementType,
   IdentityDocumentType,
+  ReceiptDocumentType,
   ServiceType,
   SettlementStatus,
   TaxAffectationType,
@@ -457,6 +458,15 @@ export class PayObligationDto {
   @IsString()
   @MaxLength(100)
   idempotencyKey?: string;
+
+  @ApiPropertyOptional({
+    enum: ReceiptDocumentType,
+    default: ReceiptDocumentType.NOTA_VENTA,
+    description: 'Tipo de comprobante interno: NOTA_VENTA, BOLETA o FACTURA',
+  })
+  @IsOptional()
+  @IsEnum(ReceiptDocumentType)
+  receiptType?: ReceiptDocumentType;
 
   @ApiProperty({
     type: [PaymentLegDto],

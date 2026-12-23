@@ -65,4 +65,38 @@ export class UpdateSystemConfigDto {
   @IsString()
   @MaxLength(150)
   clinicEmail?: string;
+
+  @ApiPropertyOptional({
+    example: 'BCP Ahorros Soles: 285-XXXXXXXX-0-XX · CCI: 002-285-XXXXXXXXXXXX-XX · Yape/Plin: 984000000',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  clinicBankAccounts?: string;
+
+  @ApiPropertyOptional({
+    example: 'Nota de Venta interna. Puede solicitar canje por comprobante electrónico en admisión.',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  clinicReceiptFooter?: string;
+
+  @ApiPropertyOptional({ example: 'NV01' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(10)
+  receiptSeriesNotaVenta?: string;
+
+  @ApiPropertyOptional({ example: 'B001' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(10)
+  receiptSeriesBoleta?: string;
+
+  @ApiPropertyOptional({ example: 'F001' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(10)
+  receiptSeriesFactura?: string;
 }

@@ -16,6 +16,11 @@ const CONFIG_KEYS = [
   'clinic_phone',
   'clinic_whatsapp',
   'clinic_email',
+  'clinic_bank_accounts',
+  'clinic_receipt_footer',
+  'receipt_series_nota_venta',
+  'receipt_series_boleta',
+  'receipt_series_factura',
   'regional_timezone',
   'regional_currency',
   'regional_locale',
@@ -32,6 +37,11 @@ export interface SystemConfigResponse {
   clinicPhone: string | null;
   clinicWhatsapp: string | null;
   clinicEmail: string | null;
+  clinicBankAccounts: string | null;
+  clinicReceiptFooter: string | null;
+  receiptSeriesNotaVenta: string;
+  receiptSeriesBoleta: string;
+  receiptSeriesFactura: string;
   regionalTimezone: string;
   regionalCurrency: string;
   regionalLocale: string;
@@ -74,6 +84,13 @@ export class SystemConfigService {
       clinicPhone: map.get('clinic_phone')?.value || null,
       clinicWhatsapp: map.get('clinic_whatsapp')?.value || null,
       clinicEmail: map.get('clinic_email')?.value || null,
+      clinicBankAccounts: map.get('clinic_bank_accounts')?.value || null,
+      clinicReceiptFooter:
+        map.get('clinic_receipt_footer')?.value ||
+        'Documento interno de control de caja. Solicite su canje por comprobante electrónico si lo requiere.',
+      receiptSeriesNotaVenta: map.get('receipt_series_nota_venta')?.value || 'NV01',
+      receiptSeriesBoleta: map.get('receipt_series_boleta')?.value || 'B001',
+      receiptSeriesFactura: map.get('receipt_series_factura')?.value || 'F001',
       regionalTimezone: map.get('regional_timezone')?.value ?? 'America/Lima',
       regionalCurrency: map.get('regional_currency')?.value ?? 'PEN',
       regionalLocale: map.get('regional_locale')?.value ?? 'es-PE',
@@ -134,6 +151,31 @@ export class SystemConfigService {
         key: 'clinic_email',
         value: (dto.clinicEmail ?? '').trim(),
         description: 'Correo electrónico institucional de contacto',
+      },
+      {
+        key: 'clinic_bank_accounts',
+        value: (dto.clinicBankAccounts ?? previous.clinicBankAccounts ?? '').trim(),
+        description: 'Cuentas bancarias (BCP, CCI, Yape/Plin) impresas al pie de comprobantes',
+      },
+      {
+        key: 'clinic_receipt_footer',
+        value: (dto.clinicReceiptFooter ?? previous.clinicReceiptFooter ?? '').trim(),
+        description: 'Política o aviso legal impreso al pie de comprobantes de caja',
+      },
+      {
+        key: 'receipt_series_nota_venta',
+        value: (dto.receiptSeriesNotaVenta ?? previous.receiptSeriesNotaVenta).trim().toUpperCase() || 'NV01',
+        description: 'Serie interna para Nota de Venta',
+      },
+      {
+        key: 'receipt_series_boleta',
+        value: (dto.receiptSeriesBoleta ?? previous.receiptSeriesBoleta).trim().toUpperCase() || 'B001',
+        description: 'Serie interna para Boleta de Venta',
+      },
+      {
+        key: 'receipt_series_factura',
+        value: (dto.receiptSeriesFactura ?? previous.receiptSeriesFactura).trim().toUpperCase() || 'F001',
+        description: 'Serie interna para Factura',
       },
     ];
 

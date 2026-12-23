@@ -557,6 +557,16 @@ export class DocumentsService {
   }
 
   async listDocuments(query: QueryDocumentsDto, actor: AuthenticatedPrincipal) {
+    const isDoctorOnly =
+      !actor.roles.includes('ADMIN') &&
+      !actor.roles.includes('RECEPCION') &&
+      !actor.roles.includes('AUXILIAR') &&
+      actor.roles.includes('MEDICO');
+
+    if (isDoctorOnly && !actor.doctorId) {
+      return [];
+    }
+
     const where: Prisma.ClinicalDocumentWhereInput = {
       deletedAt: null,
       status: { not: DocumentStatus.REVOKED },
@@ -570,6 +580,23 @@ export class DocumentsService {
         : {}),
       ...(query.ancillaryResultId
         ? { relations: { some: { ancillaryResultId: query.ancillaryResultId } } }
+        : {}),
+      ...(isDoctorOnly
+        ? {
+            OR: [
+              { createdByUserId: actor.userId },
+              { issuedByUserId: actor.userId },
+              {
+                patient: {
+                  OR: [
+                    { appointments: { some: { doctorId: actor.doctorId!, deletedAt: null } } },
+                    { consultations: { some: { doctorId: actor.doctorId!, deletedAt: null } } },
+                    { prescriptions: { some: { doctorId: actor.doctorId!, deletedAt: null } } },
+                  ],
+                },
+              },
+            ],
+          }
         : {}),
     };
 

@@ -8,9 +8,10 @@ import {
   Post,
   Query,
   Req,
+  Res,
 } from '@nestjs/common';
 import { ApiCookieAuth, ApiOperation, ApiSecurity, ApiTags } from '@nestjs/swagger';
-import type { Request } from 'express';
+import type { Request, Response } from 'express';
 import type { AuthenticatedPrincipal } from '../../common/security/authenticated-principal.interface';
 import {
   CurrentUser,
@@ -23,6 +24,7 @@ import {
   ChangeAppointmentStatusDto,
   CheckInAppointmentDto,
   CreateAppointmentDto,
+  CreateWalkInAttentionDto,
   QueryAppointmentsDto,
   QueryDailyAppointmentsDto,
   QueryWeeklyAppointmentsDto,
@@ -40,22 +42,31 @@ export class AppointmentsController {
   @ApiOperation({
     summary: 'Listar citas médicas con filtros por fecha, rango, médico, especialidad y estado',
   })
-  async listAppointments(@Query() query: QueryAppointmentsDto) {
-    return this.appointmentsService.listAppointments(query);
+  async listAppointments(
+    @Query() query: QueryAppointmentsDto,
+    @CurrentUser() actor: AuthenticatedPrincipal,
+  ) {
+    return this.appointmentsService.listAppointments(query, actor);
   }
 
   @Get('daily')
   @RequirePermissions('appointments.read')
   @ApiOperation({ summary: 'Consultar citas del día (calendario diario y resumen por estado)' })
-  async getDailyAppointments(@Query() query: QueryDailyAppointmentsDto) {
-    return this.appointmentsService.getDailyAppointments(query);
+  async getDailyAppointments(
+    @Query() query: QueryDailyAppointmentsDto,
+    @CurrentUser() actor: AuthenticatedPrincipal,
+  ) {
+    return this.appointmentsService.getDailyAppointments(query, actor);
   }
 
   @Get('weekly')
   @RequirePermissions('appointments.read')
   @ApiOperation({ summary: 'Consultar citas de la semana (calendario semanal lunes a domingo)' })
-  async getWeeklyAppointments(@Query() query: QueryWeeklyAppointmentsDto) {
-    return this.appointmentsService.getWeeklyAppointments(query);
+  async getWeeklyAppointments(
+    @Query() query: QueryWeeklyAppointmentsDto,
+    @CurrentUser() actor: AuthenticatedPrincipal,
+  ) {
+    return this.appointmentsService.getWeeklyAppointments(query, actor);
   }
 
   @Get('by-doctor/:doctorId')
@@ -64,8 +75,9 @@ export class AppointmentsController {
   async getByDoctor(
     @Param('doctorId', new ParseUUIDPipe()) doctorId: string,
     @Query() query: QueryAppointmentsDto,
+    @CurrentUser() actor: AuthenticatedPrincipal,
   ) {
-    return this.appointmentsService.getAppointmentsByDoctor(doctorId, query);
+    return this.appointmentsService.getAppointmentsByDoctor(doctorId, query, actor);
   }
 
   @Get('by-specialty/:specialtyId')
@@ -74,8 +86,9 @@ export class AppointmentsController {
   async getBySpecialty(
     @Param('specialtyId', new ParseUUIDPipe()) specialtyId: string,
     @Query() query: QueryAppointmentsDto,
+    @CurrentUser() actor: AuthenticatedPrincipal,
   ) {
-    return this.appointmentsService.getAppointmentsBySpecialty(specialtyId, query);
+    return this.appointmentsService.getAppointmentsBySpecialty(specialtyId, query, actor);
   }
 
   @Get(':id')
@@ -83,8 +96,11 @@ export class AppointmentsController {
   @ApiOperation({
     summary: 'Consultar detalle completo de una cita, auditoría, historial de estados y wa.me',
   })
-  async getById(@Param('id', new ParseUUIDPipe()) id: string) {
-    return this.appointmentsService.getAppointmentById(id);
+  async getById(
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @CurrentUser() actor: AuthenticatedPrincipal,
+  ) {
+    return this.appointmentsService.getAppointmentById(id, actor);
   }
 
   @Get(':id/whatsapp-reminder')
@@ -93,8 +109,43 @@ export class AppointmentsController {
     summary:
       'Preparar enlace manual wa.me de recordatorio por WhatsApp (sin envío automático simulado)',
   })
-  async getWhatsappReminder(@Param('id', new ParseUUIDPipe()) id: string) {
-    return this.appointmentsService.getWhatsappReminder(id);
+  async getWhatsappReminder(
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @CurrentUser() actor: AuthenticatedPrincipal,
+  ) {
+    return this.appointmentsService.getWhatsappReminder(id, actor);
+  }
+
+  @Post('walk-in')
+  @RequirePermissions('appointments.manage')
+  @ApiSecurity('csrf-token')
+  @ApiOperation({
+    summary:
+      'Atención rápida en 1 clic (walk-in): registra paciente si es nuevo, genera atención sin horario rígido, hace check-in inmediato y habilita PDF de HC en blanco',
+  })
+  async createWalkInAttention(
+    @Body() dto: CreateWalkInAttentionDto,
+    @CurrentUser() actor: AuthenticatedPrincipal,
+    @Req() request: Request,
+  ) {
+    return this.appointmentsService.createWalkInAttention(dto, actor, request);
+  }
+
+  @Get(':id/blank-record-pdf')
+  @RequireAnyPermission('appointments.read', 'queue.manage', 'patients.read')
+  @ApiOperation({
+    summary:
+      'Generar PDF A4 de Historia Clínica en blanco (logo + 4 datos mínimos: Paciente, Especialidad, DNI y Sexo)',
+  })
+  async getBlankRecordPdf(
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Res() res: Response,
+  ) {
+    const { buffer, filename } = await this.appointmentsService.generateBlankRecordPdf(id);
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `inline; filename="${filename}"`);
+    res.setHeader('Content-Length', String(buffer.length));
+    res.send(buffer);
   }
 
   @Post()

@@ -1,7 +1,14 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { AppointmentType, BookingChannel, QueuePriority } from '@prisma/client';
+import {
+  AppointmentType,
+  BiologicalSex,
+  BookingChannel,
+  IdentityDocumentType,
+  QueuePriority,
+} from '@prisma/client';
 import { Type } from 'class-transformer';
 import {
+  IsBoolean,
   IsDateString,
   IsEnum,
   IsInt,
@@ -13,6 +20,7 @@ import {
   MaxLength,
   Min,
   MinLength,
+  ValidateNested,
 } from 'class-validator';
 
 export class CreateAppointmentDto {
@@ -52,6 +60,98 @@ export class CreateAppointmentDto {
   bookingChannel?: BookingChannel;
 
   @ApiPropertyOptional({ example: 'Control de presión arterial' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  reason?: string;
+}
+
+export class WalkInNewPatientDto {
+  @ApiPropertyOptional({ enum: IdentityDocumentType, default: IdentityDocumentType.DNI })
+  @IsOptional()
+  @IsEnum(IdentityDocumentType)
+  identifierType?: IdentityDocumentType;
+
+  @ApiProperty({ example: '45678912' })
+  @IsString()
+  @IsNotEmpty()
+  @MinLength(6)
+  @MaxLength(20)
+  identifierNumber!: string;
+
+  @ApiProperty({ example: 'María Elena' })
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(100)
+  firstName!: string;
+
+  @ApiProperty({ example: 'Quispe' })
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(100)
+  lastName!: string;
+
+  @ApiPropertyOptional({ example: 'Huamán' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  secondLastName?: string;
+
+  @ApiPropertyOptional({ example: '1990-05-15' })
+  @IsOptional()
+  @IsString()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: 'birthDate debe tener formato YYYY-MM-DD' })
+  birthDate?: string;
+
+  @ApiProperty({ enum: BiologicalSex, example: BiologicalSex.FEMALE })
+  @IsEnum(BiologicalSex)
+  biologicalSex!: BiologicalSex;
+
+  @ApiPropertyOptional({ example: '984123456' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(30)
+  phone?: string;
+
+  @ApiPropertyOptional({ default: false })
+  @IsOptional()
+  @IsBoolean()
+  whatsappOptIn?: boolean;
+}
+
+export class CreateWalkInAttentionDto {
+  @ApiPropertyOptional({
+    format: 'uuid',
+    description: 'ID de paciente existente (si se omite, debe enviar newPatient)',
+  })
+  @IsOptional()
+  @IsUUID('4')
+  patientId?: string;
+
+  @ApiPropertyOptional({ type: WalkInNewPatientDto })
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => WalkInNewPatientDto)
+  newPatient?: WalkInNewPatientDto;
+
+  @ApiProperty({ format: 'uuid' })
+  @IsUUID('4')
+  specialtyId!: string;
+
+  @ApiPropertyOptional({
+    format: 'uuid',
+    description: 'Médico asignado (si se omite, se asigna automáticamente un médico activo de la especialidad)',
+  })
+  @IsOptional()
+  @IsUUID('4')
+  doctorId?: string;
+
+  @ApiPropertyOptional({ enum: QueuePriority, default: QueuePriority.NORMAL })
+  @IsOptional()
+  @IsEnum(QueuePriority)
+  priority?: QueuePriority;
+
+  @ApiPropertyOptional({ example: 'Atención ambulatoria sin cita previa' })
   @IsOptional()
   @IsString()
   @MaxLength(500)

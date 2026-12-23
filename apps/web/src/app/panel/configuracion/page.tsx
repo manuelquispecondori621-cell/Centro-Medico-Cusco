@@ -19,6 +19,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/u
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { PageHeader } from '@/components/ui/page-header';
+import { PasswordInput } from '@/components/ui/password-input';
 import { Select } from '@/components/ui/select';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { fetchApiReadiness } from '@/lib/api-client';
@@ -38,17 +39,16 @@ const configSchema = z.object({
   clinicPhone: z.string().trim().max(50).optional(),
   clinicWhatsapp: z.string().trim().max(50).optional(),
   clinicEmail: z.string().trim().max(150).optional(),
+  clinicBankAccounts: z.string().trim().max(500).optional(),
+  clinicReceiptFooter: z.string().trim().max(500).optional(),
+  receiptSeriesNotaVenta: z.string().trim().max(10).optional(),
+  receiptSeriesBoleta: z.string().trim().max(10).optional(),
+  receiptSeriesFactura: z.string().trim().max(10).optional(),
 });
 
 const ownPasswordSchema = z.object({
   currentPassword: z.string().min(1, 'Ingrese su contraseña actual'),
-  newPassword: z
-    .string()
-    .min(10, 'Mínimo 10 caracteres')
-    .regex(/[A-Z]/, 'Debe incluir mayúscula')
-    .regex(/[a-z]/, 'Debe incluir minúscula')
-    .regex(/[0-9]/, 'Debe incluir número')
-    .regex(/[^A-Za-z0-9]/, 'Debe incluir símbolo'),
+  newPassword: z.string().min(6, 'Mínimo 6 caracteres').max(128),
 });
 
 type ConfigValues = z.infer<typeof configSchema>;
@@ -129,6 +129,11 @@ export default function ConfigurationPage(): React.JSX.Element {
       clinicPhone: configQuery.data?.clinicPhone ?? '',
       clinicWhatsapp: configQuery.data?.clinicWhatsapp ?? '',
       clinicEmail: configQuery.data?.clinicEmail ?? '',
+      clinicBankAccounts: configQuery.data?.clinicBankAccounts ?? '',
+      clinicReceiptFooter: configQuery.data?.clinicReceiptFooter ?? '',
+      receiptSeriesNotaVenta: configQuery.data?.receiptSeriesNotaVenta ?? 'NV01',
+      receiptSeriesBoleta: configQuery.data?.receiptSeriesBoleta ?? 'B001',
+      receiptSeriesFactura: configQuery.data?.receiptSeriesFactura ?? 'F001',
     },
   });
 
@@ -463,6 +468,48 @@ export default function ConfigurationPage(): React.JSX.Element {
                         {...configForm.register('clinicEmail')}
                       />
                     </div>
+                    <div className="space-y-1 sm:col-span-2">
+                      <Label>Cuentas Bancarias / Yape / Plin (pie de comprobante)</Label>
+                      <Input
+                        disabled={!canManageConfig}
+                        placeholder="Ej. BCP Ahorros Soles: 285-XXXX · CCI: 002-285-XXXX · Yape/Plin: 984XXXXXX"
+                        {...configForm.register('clinicBankAccounts')}
+                      />
+                    </div>
+                    <div className="space-y-1 sm:col-span-2">
+                      <Label>Política / Aviso al pie del comprobante</Label>
+                      <Input
+                        disabled={!canManageConfig}
+                        placeholder="Nota de Venta interna. Solicite su canje por comprobante electrónico si lo requiere."
+                        {...configForm.register('clinicReceiptFooter')}
+                      />
+                    </div>
+                    <div className="grid gap-3 sm:col-span-2 sm:grid-cols-3">
+                      <div className="space-y-1">
+                        <Label>Serie Nota de Venta</Label>
+                        <Input
+                          disabled={!canManageConfig}
+                          placeholder="NV01"
+                          {...configForm.register('receiptSeriesNotaVenta')}
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <Label>Serie Boleta (interna)</Label>
+                        <Input
+                          disabled={!canManageConfig}
+                          placeholder="B001"
+                          {...configForm.register('receiptSeriesBoleta')}
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <Label>Serie Factura (interna)</Label>
+                        <Input
+                          disabled={!canManageConfig}
+                          placeholder="F001"
+                          {...configForm.register('receiptSeriesFactura')}
+                        />
+                      </div>
+                    </div>
                   </div>
                   {canManageConfig ? (
                     <Button type="submit" disabled={configForm.formState.isSubmitting}>
@@ -497,11 +544,11 @@ export default function ConfigurationPage(): React.JSX.Element {
               >
                 <div className="space-y-1">
                   <Label className="text-xs">Contraseña actual</Label>
-                  <Input type="password" {...passForm.register('currentPassword')} />
+                  <PasswordInput {...passForm.register('currentPassword')} />
                 </div>
                 <div className="space-y-1">
-                  <Label className="text-xs">Nueva contraseña segura</Label>
-                  <Input type="password" {...passForm.register('newPassword')} />
+                  <Label className="text-xs">Nueva contraseña (mín. 6 caracteres)</Label>
+                  <PasswordInput {...passForm.register('newPassword')} />
                   {passForm.formState.errors.newPassword ? (
                     <p className="text-xs text-red-600">
                       {passForm.formState.errors.newPassword.message}

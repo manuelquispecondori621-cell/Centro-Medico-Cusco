@@ -1,10 +1,9 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { IsNotEmpty, IsString, Matches, MaxLength, MinLength } from 'class-validator';
 
-export const STRONG_PASSWORD_REGEX = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9]).{10,128}$/;
+export const STRONG_PASSWORD_REGEX = /^.{6,128}$/;
 
-export const STRONG_PASSWORD_MESSAGE =
-  'La contraseña debe tener entre 10 y 128 caracteres e incluir mayúscula, minúscula, número y símbolo';
+export const STRONG_PASSWORD_MESSAGE = 'La contraseña debe tener al menos 6 caracteres';
 
 export class ChangePasswordDto {
   @ApiProperty()
@@ -15,7 +14,7 @@ export class ChangePasswordDto {
 
   @ApiProperty({ description: STRONG_PASSWORD_MESSAGE })
   @IsString()
-  @MinLength(10)
+  @MinLength(6, { message: STRONG_PASSWORD_MESSAGE })
   @MaxLength(128)
   @Matches(STRONG_PASSWORD_REGEX, { message: STRONG_PASSWORD_MESSAGE })
   newPassword!: string;

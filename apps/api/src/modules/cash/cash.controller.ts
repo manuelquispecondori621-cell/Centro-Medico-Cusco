@@ -55,6 +55,16 @@ export class CashController {
   // MÉTODOS DE PAGO, CAJAS Y TARIFARIO
   // ============================================================================
 
+  @Get('lookup-attention')
+  @RequireAnyPermission('payments.manage', 'cash.open_close', 'appointments.read')
+  @ApiOperation({
+    summary:
+      'Buscar paciente y atención por N° de atención (CIT-...), ticket de cola (T-001), HC o DNI para cobro rápido en caja',
+  })
+  async lookupAttention(@Query('code') code: string) {
+    return this.cashService.lookupAttentionForCash(code ?? '');
+  }
+
   @Get('payment-methods')
   @RequireAnyPermission('payments.manage', 'cash.open_close', 'settlements.manage')
   @ApiOperation({

@@ -10,7 +10,9 @@ import {
   CashRegisterStatus,
   PaymentStatus,
   Prisma,
+  ReceiptDocumentType,
   SettlementStatus,
+  TaxAffectationType,
 } from '@prisma/client';
 import { randomBytes } from 'node:crypto';
 import type { Request } from 'express';
@@ -83,6 +85,200 @@ export class CashService {
     private readonly prisma: PrismaService,
     private readonly auditService: AuditService,
   ) {}
+
+  // ============================================================================
+  // VÍNCULO ATENCIÓN <-> CAJA (BÚSQUEDA RÁPIDA POR N° ATENCIÓN / TICKET / HC / DNI)
+  // ============================================================================
+
+  async lookupAttentionForCash(rawCode: string) {
+    const code = rawCode.trim();
+    if (!code) {
+      throw new BadRequestException('Ingrese un número de atención, ticket, HC o DNI.');
+    }
+
+    const appointmentInclude = {
+      patient: {
+        include: {
+          identifiers: {
+            where: { deletedAt: null },
+            orderBy: [{ isPrimary: 'desc' as const }, { createdAt: 'asc' as const }],
+            take: 1,
+          },
+        },
+      },
+      specialty: { select: { id: true, code: true, name: true } },
+      doctor: {
+        select: {
+          id: true,
+          shortCode: true,
+          cmpNumber: true,
+          user: { select: { firstName: true, lastName: true, secondLastName: true } },
+        },
+      },
+      waitingQueueEntry: {
+        select: { id: true, ticketNumber: true, queueDate: true, status: true },
+      },
+    } satisfies Prisma.AppointmentInclude;
+
+    let matchedBy: 'APPOINTMENT_CODE' | 'TICKET_NUMBER' | 'MEDICAL_RECORD' | 'DOCUMENT_NUMBER' =
+      'APPOINTMENT_CODE';
+
+    // 1. Buscar por código de atención (CIT-...)
+    let appointment = await this.prisma.appointment.findFirst({
+      where: { appointmentCode: { equals: code, mode: 'insensitive' }, deletedAt: null },
+      include: appointmentInclude,
+    });
+
+    // 2. Buscar por ticket de cola de hoy (ej. T-001)
+    if (!appointment) {
+      appointment = await this.prisma.appointment.findFirst({
+        where: {
+          deletedAt: null,
+          waitingQueueEntry: { ticketNumber: { equals: code, mode: 'insensitive' } },
+        },
+        orderBy: { createdAt: 'desc' },
+        include: appointmentInclude,
+      });
+      if (appointment) matchedBy = 'TICKET_NUMBER';
+    }
+
+    let patient = appointment?.patient ?? null;
+
+    // 3. Buscar por N° de Historia Clínica (HC-...)
+    if (!patient) {
+      patient = await this.prisma.patient.findFirst({
+        where: { medicalRecordNumber: { equals: code, mode: 'insensitive' }, deletedAt: null },
+        include: {
+          identifiers: {
+            where: { deletedAt: null },
+            orderBy: [{ isPrimary: 'desc' }, { createdAt: 'asc' }],
+            take: 1,
+          },
+        },
+      });
+      if (patient) matchedBy = 'MEDICAL_RECORD';
+    }
+
+    // 4. Buscar por DNI / documento de identidad
+    if (!patient) {
+      const ident = await this.prisma.patientIdentifier.findFirst({
+        where: { identifierNumber: { equals: code, mode: 'insensitive' }, deletedAt: null },
+        include: {
+          patient: {
+            include: {
+              identifiers: {
+                where: { deletedAt: null },
+                orderBy: [{ isPrimary: 'desc' }, { createdAt: 'asc' }],
+                take: 1,
+              },
+            },
+          },
+        },
+      });
+      if (ident?.patient && !ident.patient.deletedAt) {
+        patient = ident.patient;
+        matchedBy = 'DOCUMENT_NUMBER';
+      }
+    }
+
+    if (!patient) {
+      throw new NotFoundException({
+        code: 'ATTENTION_OR_PATIENT_NOT_FOUND',
+        message: `No se encontró ninguna atención ni paciente con el código "${code}".`,
+      });
+    }
+
+    // Si encontramos al paciente por HC o DNI, traer su atención más reciente
+    if (!appointment) {
+      appointment = await this.prisma.appointment.findFirst({
+        where: { patientId: patient.id, deletedAt: null },
+        orderBy: { createdAt: 'desc' },
+        include: appointmentInclude,
+      });
+    }
+
+    // Servicio sugerido del tarifario según especialidad de la atención
+    const suggestedService = appointment
+      ? await this.prisma.serviceCatalog.findFirst({
+          where: {
+            specialtyId: appointment.specialtyId,
+            isActive: true,
+            deletedAt: null,
+          },
+          orderBy: { name: 'asc' },
+          select: {
+            id: true,
+            code: true,
+            name: true,
+            basePricePen: true,
+            taxAffectation: true,
+          },
+        })
+      : null;
+
+    const pendingObligations = await this.listObligations({
+      patientId: patient.id,
+    });
+
+    const primaryId = patient.identifiers[0] ?? null;
+    const fullName = [patient.firstName, patient.lastName, patient.secondLastName]
+      .filter(Boolean)
+      .join(' ');
+
+    return {
+      matchedBy,
+      patient: {
+        id: patient.id,
+        medicalRecordNumber: patient.medicalRecordNumber,
+        fullName,
+        firstName: patient.firstName,
+        lastName: patient.lastName,
+        secondLastName: patient.secondLastName,
+        biologicalSex: patient.biologicalSex,
+        phone: patient.phone,
+        primaryIdentifier: primaryId
+          ? {
+              identifierType: primaryId.identifierType,
+              identifierNumber: primaryId.identifierNumber,
+            }
+          : null,
+      },
+      appointment: appointment
+        ? {
+            id: appointment.id,
+            appointmentCode: appointment.appointmentCode,
+            ticketNumber: appointment.waitingQueueEntry?.ticketNumber ?? null,
+            startsAt: appointment.startsAt.toISOString(),
+            status: appointment.status,
+            specialty: appointment.specialty,
+            doctor: {
+              id: appointment.doctor.id,
+              shortCode: appointment.doctor.shortCode,
+              cmpNumber: appointment.doctor.cmpNumber,
+              fullName: [
+                appointment.doctor.user.firstName,
+                appointment.doctor.user.lastName,
+                appointment.doctor.user.secondLastName,
+              ]
+                .filter(Boolean)
+                .join(' '),
+            },
+          }
+        : null,
+      suggestedService: suggestedService
+        ? {
+            id: suggestedService.id,
+            code: suggestedService.code,
+            name: suggestedService.name,
+            basePricePen: suggestedService.basePricePen.toFixed(2),
+            taxAffectation: suggestedService.taxAffectation,
+          }
+        : null,
+      pendingObligations: pendingObligations.items.filter(
+        (o) => o.obligationStatus === 'PENDING' || o.obligationStatus === 'PARTIAL',
+      ),
+    };
+  }
 
   // ============================================================================
   // MÉTODOS DE PAGO Y CAJAS REGISTRADORAS
@@ -1333,6 +1529,32 @@ export class CashService {
         : 0n;
 
       const paymentGroupCode = parsedLegs.length > 1 ? buildCode('GRP') : null;
+      const receiptType = dto.receiptType ?? ReceiptDocumentType.NOTA_VENTA;
+      const seriesMetaKey =
+        receiptType === ReceiptDocumentType.FACTURA
+          ? 'receipt_series_factura'
+          : receiptType === ReceiptDocumentType.BOLETA
+            ? 'receipt_series_boleta'
+            : 'receipt_series_nota_venta';
+      const defaultSeries =
+        receiptType === ReceiptDocumentType.FACTURA
+          ? 'F001'
+          : receiptType === ReceiptDocumentType.BOLETA
+            ? 'B001'
+            : 'NV01';
+      const seriesRow = await tx.systemMetadata.findUnique({
+        where: { key: seriesMetaKey },
+        select: { value: true },
+      });
+      const receiptSeries = (seriesRow?.value || defaultSeries).trim().toUpperCase();
+
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(${LOCK_NS_CASH_REGISTER}::int, ${hashLockKey(`receipt:${receiptType}:${receiptSeries}`)}::int)`;
+      const lastCorrelativeAgg = await tx.payment.aggregate({
+        where: { receiptType, receiptSeries },
+        _max: { receiptCorrelative: true },
+      });
+      let nextCorrelative = (lastCorrelativeAgg._max.receiptCorrelative ?? 0) + 1;
+
       let cashInflowCents = 0n;
       let nonCashInflowCents = 0n;
       const createdPaymentIds: string[] = [];
@@ -1343,6 +1565,14 @@ export class CashService {
         const doctorFeeCents = performingDoctorId
           ? computeFeeCentsFromBps(leg.amountCents, doctorFeeBps)
           : 0n;
+        const isTaxedIgv = obligation.service.taxAffectation === TaxAffectationType.TAXED_IGV;
+        // Si es gravado con IGV 18% (incluido en precio), desglosar base imponible e IGV
+        const baseCents = isTaxedIgv
+          ? (leg.amountCents * 100n + 59n) / 118n
+          : leg.amountCents;
+        const taxCents = leg.amountCents - baseCents;
+        const assignedCorrelative = nextCorrelative;
+        nextCorrelative += 1;
 
         const payment = await tx.payment.create({
           data: {
@@ -1354,15 +1584,18 @@ export class CashService {
             cashClosureId: lockedClosure.id,
             paymentMethodId: method.id,
             status: PaymentStatus.COMPLETED,
-            subtotalPen: centsToDecimal(leg.amountCents),
+            subtotalPen: centsToDecimal(baseCents),
             discountPen: centsToDecimal(0n),
-            taxPen: centsToDecimal(0n),
+            taxPen: centsToDecimal(taxCents),
             totalAmountPen: centsToDecimal(leg.amountCents),
             refundedAmountPen: centsToDecimal(0n),
             externalReference: leg.externalReference,
             payerDocumentType: dto.payerDocumentType ?? null,
             payerDocumentNumber: dto.payerDocumentNumber?.trim() || null,
             payerName: dto.payerName?.trim() || null,
+            receiptType,
+            receiptSeries,
+            receiptCorrelative: assignedCorrelative,
             notes: dto.notes?.trim() || null,
             cashierUserId: actor.userId,
           },
@@ -1843,7 +2076,7 @@ export class CashService {
         cashierUser: { select: { id: true, username: true, firstName: true, lastName: true } },
         allocations: {
           include: {
-            service: { select: { id: true, code: true, name: true } },
+            service: { select: { id: true, code: true, name: true, taxAffectation: true } },
             appointmentService: { select: { id: true, obligationCode: true, originType: true } },
           },
         },
@@ -2308,10 +2541,18 @@ export class CashService {
     cashRegisterId: string;
     cashClosureId: string;
     status: PaymentStatus;
+    subtotalPen?: Prisma.Decimal;
+    discountPen?: Prisma.Decimal;
+    taxPen?: Prisma.Decimal;
     totalAmountPen: Prisma.Decimal;
     refundedAmountPen: Prisma.Decimal;
     currency: string;
     externalReference: string | null;
+    payerDocumentNumber?: string | null;
+    payerName?: string | null;
+    receiptType?: ReceiptDocumentType;
+    receiptSeries?: string | null;
+    receiptCorrelative?: number | null;
     paidAt: Date;
     voidedAt: Date | null;
     voidReason: string | null;
@@ -2324,15 +2565,22 @@ export class CashService {
       serviceId: string;
       appointmentServiceId: string | null;
       performingDoctorId: string | null;
+      quantity?: number;
       allocatedAmountPen: Prisma.Decimal;
       refundedAmountPen: Prisma.Decimal;
       doctorFeeAmountPen: Prisma.Decimal;
       refundedDoctorFeePen: Prisma.Decimal;
+      service?: { id: string; code: string; name: string; taxAffectation?: TaxAffectationType };
     }>;
   }) {
     const totalCents = parseMoneyToCents(p.totalAmountPen);
     const refundedCents = parseMoneyToCents(p.refundedAmountPen);
     const netCents = p.status === PaymentStatus.VOIDED ? 0n : totalCents - refundedCents;
+    const receiptType = p.receiptType ?? ReceiptDocumentType.NOTA_VENTA;
+    const receiptDisplayNumber =
+      p.receiptSeries && p.receiptCorrelative
+        ? `${p.receiptSeries}-${String(p.receiptCorrelative).padStart(6, '0')}`
+        : p.paymentNumber;
 
     return {
       id: p.id,
@@ -2346,11 +2594,20 @@ export class CashService {
       paymentMethodCode: p.paymentMethod.code,
       paymentMethodName: p.paymentMethod.name,
       isCashPhysical: p.paymentMethod.isCashPhysical,
+      subtotalPen: p.subtotalPen ? p.subtotalPen.toFixed(2) : p.totalAmountPen.toFixed(2),
+      discountPen: p.discountPen ? p.discountPen.toFixed(2) : '0.00',
+      taxPen: p.taxPen ? p.taxPen.toFixed(2) : '0.00',
       totalAmountPen: p.totalAmountPen.toFixed(2),
       refundedAmountPen: p.refundedAmountPen.toFixed(2),
       netAmountPen: centsToMoneyString(netCents),
       currency: p.currency,
       externalReference: p.externalReference,
+      payerDocumentNumber: p.payerDocumentNumber ?? null,
+      payerName: p.payerName ?? null,
+      receiptType,
+      receiptSeries: p.receiptSeries ?? null,
+      receiptCorrelative: p.receiptCorrelative ?? null,
+      receiptDisplayNumber,
       paidAt: p.paidAt.toISOString(),
       voidedAt: p.voidedAt?.toISOString() ?? null,
       voidReason: p.voidReason,
@@ -2360,6 +2617,10 @@ export class CashService {
       allocations: p.allocations.map((a) => ({
         id: a.id,
         serviceId: a.serviceId,
+        serviceCode: a.service?.code ?? null,
+        serviceName: a.service?.name ?? null,
+        taxAffectation: a.service?.taxAffectation ?? null,
+        quantity: a.quantity ?? 1,
         obligationId: a.appointmentServiceId,
         performingDoctorId: a.performingDoctorId,
         allocatedAmountPen: a.allocatedAmountPen.toFixed(2),

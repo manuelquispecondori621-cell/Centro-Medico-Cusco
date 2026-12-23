@@ -2,11 +2,13 @@
 
 import * as React from 'react';
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import { BarChart3, ReceiptText, Scale } from 'lucide-react';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { PageHeader } from '@/components/ui/page-header';
+import { Skeleton } from '@/components/ui/skeleton';
 import {
   type CashRegisterItem,
   type DoctorRecord,
@@ -25,7 +27,9 @@ import { TariffAndSettlementsTab } from './components/TariffAndSettlementsTab';
 
 type ActiveTab = 'checkout' | 'reports' | 'tariff';
 
-export default function CashPage(): React.JSX.Element {
+function CashPageContent(): React.JSX.Element {
+  const searchParams = useSearchParams();
+  const initialLookupCode = searchParams.get('code') ?? '';
   const meQuery = useQuery({
     queryKey: ['auth', 'me'],
     queryFn: async () => {
@@ -138,6 +142,7 @@ export default function CashPage(): React.JSX.Element {
 
       {activeTab === 'checkout' ? (
         <CheckoutWorkspace
+          initialLookupCode={initialLookupCode}
           activeClosureId={activeClosureId}
           paymentMethods={paymentMethods}
           tariff={tariff}
@@ -162,5 +167,20 @@ export default function CashPage(): React.JSX.Element {
         />
       ) : null}
     </div>
+  );
+}
+
+export default function CashPage(): React.JSX.Element {
+  return (
+    <React.Suspense
+      fallback={
+        <div className="space-y-4">
+          <Skeleton className="h-10 w-64" />
+          <Skeleton className="h-48 w-full" />
+        </div>
+      }
+    >
+      <CashPageContent />
+    </React.Suspense>
   );
 }

@@ -30,6 +30,21 @@ enum ProfessionalLicenseType {
   @@map("professional_license_type")
 }
 
+enum DoctorAvailabilityMode {
+  FIXED
+  ON_CALL
+
+  @@map("doctor_availability_mode")
+}
+
+enum ReceiptDocumentType {
+  NOTA_VENTA
+  BOLETA
+  FACTURA
+
+  @@map("receipt_document_type")
+}
+
 enum ScheduleExceptionType {
   BLOCKED
   VACATION
@@ -669,6 +684,7 @@ model Doctor {
   cmpNumber               String                  @unique @map("cmp_number") @db.VarChar(20)
   rneNumber               String?                 @map("rne_number") @db.VarChar(20)
   professionalLicenseType ProfessionalLicenseType @default(CMP) @map("professional_license_type")
+  availabilityMode        DoctorAvailabilityMode  @default(FIXED) @map("availability_mode")
   defaultSlotDurationMin  Int                     @default(20) @map("default_slot_duration_min")
   signatureFileId         String?                 @map("signature_file_id") @db.Uuid
   signatureText           String?                 @map("signature_text") @db.VarChar(255)
@@ -1775,6 +1791,9 @@ model Payment {
   payerDocumentType   IdentityDocumentType? @map("payer_document_type")
   payerDocumentNumber String?               @map("payer_document_number") @db.VarChar(40)
   payerName           String?               @map("payer_name") @db.VarChar(200)
+  receiptType         ReceiptDocumentType   @default(NOTA_VENTA) @map("receipt_type")
+  receiptSeries       String?               @map("receipt_series") @db.VarChar(10)
+  receiptCorrelative  Int?                  @map("receipt_correlative")
   notes               String?               @db.VarChar(500)
   paidAt              DateTime              @default(now()) @map("paid_at") @db.Timestamptz(6)
   voidedAt            DateTime?             @map("voided_at") @db.Timestamptz(6)

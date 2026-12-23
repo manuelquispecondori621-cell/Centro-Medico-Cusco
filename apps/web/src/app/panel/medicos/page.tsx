@@ -11,6 +11,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { PageHeader } from '@/components/ui/page-header';
+import { PasswordInput } from '@/components/ui/password-input';
 import { Select } from '@/components/ui/select';
 import {
   Table,
@@ -54,6 +55,7 @@ export default function DoctorsPage(): React.JSX.Element {
     shortCode: '',
     cmpNumber: '',
     rneNumber: '',
+    availabilityMode: 'FIXED' as 'FIXED' | 'ON_CALL',
     signatureText: '',
     specialtyId: '',
   });
@@ -124,6 +126,7 @@ export default function DoctorsPage(): React.JSX.Element {
     const baseClinicalPayload: Record<string, unknown> = {
       shortCode: form.shortCode.trim(),
       cmpNumber: form.cmpNumber.trim(),
+      availabilityMode: form.availabilityMode,
       ...(form.rneNumber.trim() ? { rneNumber: form.rneNumber.trim() } : {}),
       ...(form.signatureText.trim() ? { signatureText: form.signatureText.trim() } : {}),
       ...(form.specialtyId
@@ -169,9 +172,26 @@ export default function DoctorsPage(): React.JSX.Element {
       shortCode: '',
       cmpNumber: '',
       rneNumber: '',
+      availabilityMode: 'FIXED',
       signatureText: '',
       specialtyId: '',
     });
+    await loadData();
+  }
+
+  async function handleToggleAvailabilityMode(doctor: DoctorRecord): Promise<void> {
+    setError(null);
+    const nextMode = doctor.availabilityMode === 'ON_CALL' ? 'FIXED' : 'ON_CALL';
+    const res = await clinicalApi.updateDoctor(doctor.id, { availabilityMode: nextMode });
+    if (!res.ok) {
+      setError(res.error ?? 'No se pudo cambiar la modalidad del médico');
+      return;
+    }
+    setNotice(
+      `Modalidad de ${doctor.fullName} cambiada a ${
+        nextMode === 'ON_CALL' ? 'Por llamada (bajo coordinación)' : 'Fijo / Permanente'
+      }`,
+    );
     await loadData();
   }
 
@@ -269,11 +289,11 @@ export default function DoctorsPage(): React.JSX.Element {
                     />
                   </div>
                   <div className="space-y-1">
-                    <Label>Contraseña temporal segura</Label>
-                    <Input
-                      type="password"
+                    <Label>Contraseña temporal (mín. 6 caracteres)</Label>
+                    <PasswordInput
                       value={form.temporaryPassword}
                       onChange={(e) => setForm({ ...form, temporaryPassword: e.target.value })}
+                      placeholder="Mínimo 6 caracteres"
                       required
                     />
                   </div>
@@ -345,6 +365,21 @@ export default function DoctorsPage(): React.JSX.Element {
                 />
               </div>
               <div className="space-y-1">
+                <Label>Modalidad de atención</Label>
+                <Select
+                  value={form.availabilityMode}
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      availabilityMode: e.target.value as 'FIXED' | 'ON_CALL',
+                    })
+                  }
+                >
+                  <option value="FIXED">Fijo / Permanente en clínica</option>
+                  <option value="ON_CALL">Por llamada (bajo coordinación)</option>
+                </Select>
+              </div>
+              <div className="space-y-1">
                 <Label>Especialidad principal</Label>
                 <Select
                   value={form.specialtyId}
@@ -392,6 +427,7 @@ export default function DoctorsPage(): React.JSX.Element {
             <TableHead>Nombre Completo</TableHead>
             <TableHead>CMP / RNE</TableHead>
             <TableHead>Especialidades</TableHead>
+            <TableHead>Modalidad</TableHead>
             <TableHead>Contacto</TableHead>
             <TableHead>Estado</TableHead>
             {canManageDoctors ? <TableHead>Acción</TableHead> : null}
@@ -439,6 +475,11 @@ export default function DoctorsPage(): React.JSX.Element {
                     ))}
                   </div>
                 </TableCell>
+                <TableCell>
+                  <Badge variant={d.availabilityMode === 'ON_CALL' ? 'warning' : 'outline'}>
+                    {d.availabilityMode === 'ON_CALL' ? 'Por llamada' : 'Fijo / Permanente'}
+                  </Badge>
+                </TableCell>
                 <TableCell className="text-xs">
                   <div>{d.contact.email}</div>
                   <div>{d.contact.phone ?? '—'}</div>
@@ -450,9 +491,18 @@ export default function DoctorsPage(): React.JSX.Element {
                 </TableCell>
                 {canManageDoctors ? (
                   <TableCell>
-                    <Button size="sm" variant="outline" onClick={() => void handleToggleStatus(d)}>
-                      {d.isActive ? 'Desactivar' : 'Activar'}
-                    </Button>
+                    <div className="flex flex-wrap gap-1.5">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => void handleToggleAvailabilityMode(d)}
+                      >
+                        {d.availabilityMode === 'ON_CALL' ? 'Pasar a Fijo' : 'Pasar a Por llamada'}
+                      </Button>
+                      <Button size="sm" variant="outline" onClick={() => void handleToggleStatus(d)}>
+                        {d.isActive ? 'Desactivar' : 'Activar'}
+                      </Button>
+                    </div>
                   </TableCell>
                 ) : null}
               </TableRow>

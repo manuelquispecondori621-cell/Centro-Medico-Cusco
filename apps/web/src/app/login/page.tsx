@@ -4,7 +4,7 @@ import * as React from 'react';
 import { useRouter } from 'next/navigation';
 import { zodResolver } from '@/lib/zod-form-resolver';
 import { useQueryClient } from '@tanstack/react-query';
-import { KeyRound, Lock, ShieldCheck, Stethoscope, Wallet } from 'lucide-react';
+import { KeyRound, Lock, RefreshCw, ShieldCheck, Stethoscope, Wallet } from 'lucide-react';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
 import { BrandLogo } from '@/components/brand';
@@ -15,6 +15,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { FormField } from '@/components/ui/form-field';
 import { Input } from '@/components/ui/input';
 import { Modal } from '@/components/ui/modal';
+import { PasswordInput } from '@/components/ui/password-input';
 import { PrimaryButton } from '@/components/ui/primary-button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { clinicalApi } from '@/lib/clinical-api';
@@ -22,16 +23,11 @@ import { clinicalApi } from '@/lib/clinical-api';
 const loginSchema = z.object({
   username: z.string().trim().min(2, 'Ingrese su nombre de usuario'),
   password: z.string().min(1, 'Ingrese su contraseña'),
+  captchaAnswer: z.string().trim().min(1, 'Responda la verificación anti-robot'),
   workstationName: z.string().trim().max(100).optional(),
 });
 
-const strongPasswordSchema = z
-  .string()
-  .min(10, 'Mínimo 10 caracteres')
-  .regex(/[A-Z]/, 'Debe incluir al menos una mayúscula')
-  .regex(/[a-z]/, 'Debe incluir al menos una minúscula')
-  .regex(/[0-9]/, 'Debe incluir al menos un número')
-  .regex(/[^A-Za-z0-9]/, 'Debe incluir al menos un símbolo');
+const strongPasswordSchema = z.string().min(6, 'Mínimo 6 caracteres').max(128);
 
 const changePasswordSchema = z
   .object({
@@ -66,6 +62,11 @@ export default function LoginPage(): React.JSX.Element {
   const [mustChange, setMustChange] = React.useState(false);
   const [currentPassword, setCurrentPassword] = React.useState('');
   const [error, setError] = React.useState<string | null>(null);
+  const [captcha, setCaptcha] = React.useState<{
+    captchaToken: string;
+    question: string;
+  } | null>(null);
+  const [loadingCaptcha, setLoadingCaptcha] = React.useState(false);
 
   const [recoveryOpen, setRecoveryOpen] = React.useState(false);
   const [recoveryFeedback, setRecoveryFeedback] = React.useState<{
@@ -75,8 +76,25 @@ export default function LoginPage(): React.JSX.Element {
 
   const loginForm = useForm<LoginValues>({
     resolver: zodResolver(loginSchema),
-    defaultValues: { username: '', password: '', workstationName: '' },
+    defaultValues: { username: '', password: '', captchaAnswer: '', workstationName: '' },
   });
+
+  const loadCaptcha = React.useCallback(async (): Promise<void> => {
+    setLoadingCaptcha(true);
+    const res = await clinicalApi.getLoginCaptcha();
+    setLoadingCaptcha(false);
+    if (res.ok && res.data) {
+      setCaptcha({
+        captchaToken: res.data.captchaToken,
+        question: res.data.question,
+      });
+      loginForm.setValue('captchaAnswer', '');
+    }
+  }, [loginForm]);
+
+  React.useEffect(() => {
+    void loadCaptcha();
+  }, [loadCaptcha]);
 
   const changeForm = useForm<ChangePasswordValues>({
     resolver: zodResolver(changePasswordSchema),
@@ -98,11 +116,14 @@ export default function LoginPage(): React.JSX.Element {
     const res = await clinicalApi.login({
       username: values.username.trim(),
       password: values.password,
+      captchaToken: captcha?.captchaToken,
+      captchaAnswer: values.captchaAnswer.trim(),
       ...(values.workstationName?.trim() ? { workstationName: values.workstationName.trim() } : {}),
     });
 
     if (!res.ok || !res.data) {
       setError(res.error ?? 'No se pudo iniciar sesión. Verifique sus credenciales.');
+      void loadCaptcha();
       return;
     }
 
@@ -302,13 +323,43 @@ export default function LoginPage(): React.JSX.Element {
                     required
                     error={loginForm.formState.errors.password?.message}
                   >
-                    <Input
+                    <PasswordInput
                       id="password"
-                      type="password"
                       autoComplete="current-password"
-                      placeholder="••••••••••••"
+                      placeholder="••••••••"
                       {...loginForm.register('password')}
                     />
+                  </FormField>
+
+                  <FormField
+                    label="Verificación anti-robot"
+                    htmlFor="captchaAnswer"
+                    required
+                    error={loginForm.formState.errors.captchaAnswer?.message}
+                  >
+                    <div className="flex items-center gap-2">
+                      <div className="flex h-10 shrink-0 items-center gap-2 rounded-md border border-[#163F73]/25 bg-[#F0F6FA] px-3 text-sm font-bold text-[#163F73]">
+                        <span>{captcha ? captcha.question : 'Cargando suma...'}</span>
+                        <button
+                          type="button"
+                          onClick={() => void loadCaptcha()}
+                          disabled={loadingCaptcha}
+                          title="Cambiar suma"
+                          className="text-[#138092] transition-colors hover:text-[#163F73]"
+                        >
+                          <RefreshCw
+                            className={`h-3.5 w-3.5 ${loadingCaptcha ? 'animate-spin' : ''}`}
+                          />
+                        </button>
+                      </div>
+                      <Input
+                        id="captchaAnswer"
+                        inputMode="numeric"
+                        autoComplete="off"
+                        placeholder="Respuesta"
+                        {...loginForm.register('captchaAnswer')}
+                      />
+                    </div>
                   </FormField>
 
                   <FormField label="Estación de trabajo (opcional)" htmlFor="workstation">
@@ -349,15 +400,14 @@ export default function LoginPage(): React.JSX.Element {
                   noValidate
                 >
                   <FormField
-                    label="Nueva contraseña segura"
+                    label="Nueva contraseña (mín. 6 caracteres)"
                     htmlFor="newPassword"
                     required
                     error={changeForm.formState.errors.newPassword?.message}
                   >
-                    <Input
+                    <PasswordInput
                       id="newPassword"
-                      type="password"
-                      placeholder="Mín. 10 caracteres, mayúscula, minúscula, número y símbolo"
+                      placeholder="Mínimo 6 caracteres"
                       {...changeForm.register('newPassword')}
                     />
                   </FormField>
@@ -368,9 +418,8 @@ export default function LoginPage(): React.JSX.Element {
                     required
                     error={changeForm.formState.errors.confirmPassword?.message}
                   >
-                    <Input
+                    <PasswordInput
                       id="confirmPassword"
-                      type="password"
                       placeholder="Repita la nueva contraseña"
                       {...changeForm.register('confirmPassword')}
                     />
@@ -473,14 +522,14 @@ export default function LoginPage(): React.JSX.Element {
                   <Input id="comp-code" {...compRecoveryForm.register('recoveryCode')} />
                 </FormField>
                 <FormField
-                  label="Nueva contraseña"
+                  label="Nueva contraseña (mín. 6 caracteres)"
                   htmlFor="comp-pass"
                   required
                   error={compRecoveryForm.formState.errors.newPassword?.message}
                 >
-                  <Input
+                  <PasswordInput
                     id="comp-pass"
-                    type="password"
+                    placeholder="Mínimo 6 caracteres"
                     {...compRecoveryForm.register('newPassword')}
                   />
                 </FormField>

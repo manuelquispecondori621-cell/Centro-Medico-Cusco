@@ -4,7 +4,13 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { AuditOutcome, Prisma, ProfessionalLicenseType, UserStatus } from '@prisma/client';
+import {
+  AuditOutcome,
+  DoctorAvailabilityMode,
+  Prisma,
+  ProfessionalLicenseType,
+  UserStatus,
+} from '@prisma/client';
 import type { Request } from 'express';
 import type { AuthenticatedPrincipal } from '../../common/security/authenticated-principal.interface';
 import { PrismaService } from '../../core/database/prisma.service';
@@ -63,6 +69,7 @@ export class DoctorsService {
       cmpNumber: doctor.cmpNumber,
       rneNumber: doctor.rneNumber,
       professionalLicenseType: doctor.professionalLicenseType,
+      availabilityMode: doctor.availabilityMode,
       defaultSlotDurationMin: doctor.defaultSlotDurationMin,
       signatureFileId: doctor.signatureFileId,
       signatureText: doctor.signatureText,
@@ -271,6 +278,7 @@ export class DoctorsService {
           cmpNumber,
           rneNumber: dto.rneNumber?.trim() ?? null,
           professionalLicenseType: dto.professionalLicenseType ?? ProfessionalLicenseType.CMP,
+          availabilityMode: dto.availabilityMode ?? DoctorAvailabilityMode.FIXED,
           defaultSlotDurationMin: dto.defaultSlotDurationMin ?? 20,
           signatureText: dto.signatureText?.trim() ?? null,
           isActive: true,
@@ -380,6 +388,9 @@ export class DoctorsService {
           ...(dto.rneNumber !== undefined ? { rneNumber: dto.rneNumber.trim() } : {}),
           ...(dto.professionalLicenseType !== undefined
             ? { professionalLicenseType: dto.professionalLicenseType }
+            : {}),
+          ...(dto.availabilityMode !== undefined
+            ? { availabilityMode: dto.availabilityMode }
             : {}),
           ...(dto.defaultSlotDurationMin !== undefined
             ? { defaultSlotDurationMin: dto.defaultSlotDurationMin }

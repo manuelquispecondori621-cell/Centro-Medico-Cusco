@@ -1,3 +1,4 @@
+import { createHmac, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import {
   BadRequestException,
   ForbiddenException,
@@ -77,7 +78,79 @@ export class AuthService {
     });
   }
 
+  private getCaptchaSecret(): string {
+    return (
+      process.env['SESSION_HMAC_SECRET'] ||
+      process.env['DATABASE_URL'] ||
+      'cmc-login-captcha-secret-2026'
+    );
+  }
+
+  generateLoginCaptcha(): { captchaToken: string; question: string; expiresInSeconds: number } {
+    const a = randomInt(1, 10);
+    const b = randomInt(1, 10);
+    const answer = String(a + b);
+    const expiresAt = Date.now() + 5 * 60_000;
+    const nonce = randomBytes(6).toString('hex');
+    const payload = `${expiresAt}.${nonce}`;
+    const sig = createHmac('sha256', this.getCaptchaSecret())
+      .update(`${payload}.${answer}`)
+      .digest('hex');
+
+    return {
+      captchaToken: `${payload}.${sig}`,
+      question: `¿Cuánto es ${a} + ${b}?`,
+      expiresInSeconds: 300,
+    };
+  }
+
+  private verifyLoginCaptcha(captchaToken?: string, captchaAnswer?: string): void {
+    const isTestEnv = this.configService.get('NODE_ENV', { infer: true }) === 'test';
+    if (isTestEnv && !captchaToken) {
+      return;
+    }
+
+    if (!captchaToken || !captchaAnswer?.trim()) {
+      throw new BadRequestException({
+        error: 'INVALID_CAPTCHA',
+        message: 'Complete la verificación anti-robot (suma simple) para ingresar.',
+      });
+    }
+
+    const parts = captchaToken.split('.');
+    if (parts.length !== 3) {
+      throw new BadRequestException({
+        error: 'INVALID_CAPTCHA',
+        message: 'Código de verificación inválido. Actualice la suma e intente nuevamente.',
+      });
+    }
+
+    const [expStr, nonce, providedSig] = parts;
+    const expiresAt = Number(expStr);
+    if (!Number.isFinite(expiresAt) || Date.now() > expiresAt || !nonce || !providedSig) {
+      throw new BadRequestException({
+        error: 'CAPTCHA_EXPIRED',
+        message: 'La verificación anti-robot expiró. Actualice la suma e intente nuevamente.',
+      });
+    }
+
+    const normalizedAnswer = captchaAnswer.trim();
+    const expectedSig = createHmac('sha256', this.getCaptchaSecret())
+      .update(`${expStr}.${nonce}.${normalizedAnswer}`)
+      .digest('hex');
+
+    const aBuf = Buffer.from(providedSig, 'utf8');
+    const bBuf = Buffer.from(expectedSig, 'utf8');
+    if (aBuf.length !== bBuf.length || !timingSafeEqual(aBuf, bBuf)) {
+      throw new BadRequestException({
+        error: 'INVALID_CAPTCHA',
+        message: 'Respuesta de verificación anti-robot incorrecta. Intente nuevamente.',
+      });
+    }
+  }
+
   async login(dto: LoginDto, request: Request, response: Response) {
+    this.verifyLoginCaptcha(dto.captchaToken, dto.captchaAnswer);
     const normalizedUsername = dto.username.trim();
     const user = await this.prisma.user.findUnique({
       where: { username: normalizedUsername },

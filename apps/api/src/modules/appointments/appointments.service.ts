@@ -1,7 +1,8 @@
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomInt } from 'node:crypto';
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -10,6 +11,8 @@ import {
   AppointmentType,
   AuditOutcome,
   BookingChannel,
+  DoctorAvailabilityMode,
+  IdentityDocumentType,
   Prisma,
   QueuePriority,
   ScheduleExceptionType,
@@ -20,6 +23,7 @@ import type { AuthenticatedPrincipal } from '../../common/security/authenticated
 import { PrismaService } from '../../core/database/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { parseIsoCalendarDate } from '../patients/age.util';
+import { normalizeAndValidateIdentifier } from '../patients/identifier.util';
 import { formatUtcTime, timeRangesOverlap, utcTimeToMinutes } from '../schedules/time.util';
 import {
   AGENDA_APPOINTMENT_STATUSES,
@@ -31,11 +35,13 @@ import {
   SLOT_RELEASING_DB_STATUSES,
   toAgendaStatus,
 } from './appointment-status.util';
+import { BlankRecordPdfService } from './blank-record-pdf.service';
 import type {
   CancelAppointmentDto,
   ChangeAppointmentStatusDto,
   CheckInAppointmentDto,
   CreateAppointmentDto,
+  CreateWalkInAttentionDto,
   QueryAppointmentsDto,
   QueryDailyAppointmentsDto,
   QueryWaitingQueueDto,
@@ -166,6 +172,7 @@ export class AppointmentsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly auditService: AuditService,
+    private readonly blankRecordPdfService: BlankRecordPdfService,
   ) {}
 
   private serializeAppointment(row: AppointmentRow) {
@@ -246,6 +253,7 @@ export class AppointmentsService {
       createdBy: serializeUserSummary(row.createdByUser),
       updatedBy: serializeUserSummary(row.updatedByUser),
       cancelledBy: serializeUserSummary(row.cancelledByUser),
+      blankRecordPdfUrl: `/api/v1/appointments/${row.id}/blank-record-pdf`,
       createdAt: row.createdAt.toISOString(),
       updatedAt: row.updatedAt.toISOString(),
     };
@@ -365,7 +373,7 @@ export class AppointmentsService {
     const [doctor, specialty, doctorSpecialty] = await Promise.all([
       tx.doctor.findFirst({
         where: { id: params.doctorId, deletedAt: null },
-        select: { id: true, isActive: true },
+        select: { id: true, isActive: true, availabilityMode: true },
       }),
       tx.specialty.findFirst({
         where: { id: params.specialtyId, deletedAt: null },
@@ -499,7 +507,7 @@ export class AppointmentsService {
         e.endsAt >= params.endsAt,
     );
 
-    if (!fitsRegularSchedule && !coveringExtraShift) {
+    if (!fitsRegularSchedule && !coveringExtraShift && doctor.availabilityMode !== DoctorAvailabilityMode.ON_CALL) {
       if (blockedByBreak) {
         throw new ConflictException({
           error: 'OUTSIDE_DOCTOR_SCHEDULE',
@@ -670,6 +678,306 @@ export class AppointmentsService {
     });
 
     return this.serializeAppointmentDetail(created);
+  }
+
+  // ==================== WALK-IN / ATENCIÓN RÁPIDA (1 CLIC) ====================
+
+  async createWalkInAttention(
+    dto: CreateWalkInAttentionDto,
+    actor: AuthenticatedPrincipal,
+    request: Request,
+  ) {
+    if (!dto.patientId && !dto.newPatient) {
+      throw new BadRequestException(
+        'Debe seleccionar un paciente existente (patientId) o ingresar los datos del nuevo paciente (newPatient)',
+      );
+    }
+
+    const now = new Date();
+    const limaNow = toLimaParts(now);
+
+    let created: AppointmentDetailRow;
+    try {
+      created = await this.prisma.$transaction(async (tx) => {
+        // 1. Resolver o crear paciente en un solo paso
+        let resolvedPatientId = dto.patientId ?? null;
+        if (!resolvedPatientId && dto.newPatient) {
+          const normalizedId = normalizeAndValidateIdentifier(
+            dto.newPatient.identifierType ?? IdentityDocumentType.DNI,
+            dto.newPatient.identifierNumber,
+          );
+
+          const existingIdentifier = await tx.patientIdentifier.findFirst({
+            where: {
+              identifierType: normalizedId.identifierType,
+              identifierNumber: normalizedId.identifierNumber,
+              deletedAt: null,
+            },
+            include: { patient: { select: { id: true, isActive: true, isDeceased: true } } },
+          });
+
+          if (existingIdentifier && existingIdentifier.patient.isActive && !existingIdentifier.patient.isDeceased) {
+            resolvedPatientId = existingIdentifier.patientId;
+          } else {
+            const birthDate = dto.newPatient.birthDate
+              ? parseIsoCalendarDate(dto.newPatient.birthDate)
+              : new Date('1990-01-01T00:00:00.000Z');
+
+            const year = now.getUTCFullYear();
+            let medicalRecordNumber = `HC-${year}-${String(randomInt(100000, 999999))}`;
+            for (let attempt = 0; attempt < 5; attempt += 1) {
+              const dup = await tx.patient.findUnique({
+                where: { medicalRecordNumber },
+                select: { id: true },
+              });
+              if (!dup) break;
+              medicalRecordNumber = `HC-${year}-${String(randomInt(100000, 999999))}`;
+            }
+
+            const newPatient = await tx.patient.create({
+              data: {
+                medicalRecordNumber,
+                firstName: dto.newPatient.firstName.trim(),
+                lastName: dto.newPatient.lastName.trim(),
+                secondLastName: dto.newPatient.secondLastName?.trim() || null,
+                birthDate,
+                biologicalSex: dto.newPatient.biologicalSex,
+                phone: dto.newPatient.phone?.trim() || null,
+                whatsappPhone: dto.newPatient.phone?.trim() || null,
+                whatsappOptIn: Boolean(dto.newPatient.whatsappOptIn),
+                isActive: true,
+                createdByUserId: actor.userId,
+                identifiers: {
+                  create: {
+                    identifierType: normalizedId.identifierType,
+                    identifierNumber: normalizedId.identifierNumber,
+                    isPrimary: true,
+                    createdByUserId: actor.userId,
+                  },
+                },
+              },
+            });
+            resolvedPatientId = newPatient.id;
+          }
+        }
+
+        if (!resolvedPatientId) {
+          throw new BadRequestException('No se pudo resolver el paciente para la atención rápida');
+        }
+
+        const patient = await tx.patient.findFirst({
+          where: { id: resolvedPatientId, deletedAt: null },
+          select: { id: true, isActive: true, isDeceased: true },
+        });
+        if (!patient || !patient.isActive || patient.isDeceased) {
+          throw new ConflictException({
+            error: 'INACTIVE_PATIENT',
+            message: 'El paciente seleccionado no existe, está inactivo o figura como fallecido',
+          });
+        }
+
+        // 2. Resolver especialidad y médico (prioriza médico fijo de la especialidad si no se especificó)
+        const specialty = await tx.specialty.findFirst({
+          where: { id: dto.specialtyId, isActive: true, deletedAt: null },
+          select: { id: true, name: true, defaultDurationMin: true },
+        });
+        if (!specialty) {
+          throw new ConflictException({
+            error: 'INACTIVE_SPECIALTY',
+            message: 'La especialidad seleccionada no existe o está inactiva',
+          });
+        }
+
+        let doctorId = dto.doctorId ?? null;
+        let slotDurationMin = specialty.defaultDurationMin || 20;
+
+        if (doctorId) {
+          const doc = await tx.doctor.findFirst({
+            where: { id: doctorId, isActive: true, deletedAt: null },
+            select: { id: true, defaultSlotDurationMin: true },
+          });
+          if (!doc) {
+            throw new ConflictException({
+              error: 'INACTIVE_DOCTOR',
+              message: 'El médico seleccionado no existe o está inactivo',
+            });
+          }
+          slotDurationMin = doc.defaultSlotDurationMin || slotDurationMin;
+        } else {
+          const candidates = await tx.doctor.findMany({
+            where: {
+              isActive: true,
+              deletedAt: null,
+              doctorSpecialties: { some: { specialtyId: specialty.id, isActive: true } },
+            },
+            select: { id: true, availabilityMode: true, defaultSlotDurationMin: true },
+            orderBy: [{ availabilityMode: 'asc' }, { createdAt: 'asc' }],
+          });
+          const fallbackAny =
+            candidates[0] ??
+            (await tx.doctor.findFirst({
+              where: { isActive: true, deletedAt: null },
+              select: { id: true, availabilityMode: true, defaultSlotDurationMin: true },
+              orderBy: [{ availabilityMode: 'asc' }, { createdAt: 'asc' }],
+            }));
+          if (!fallbackAny) {
+            throw new ConflictException({
+              error: 'NO_ACTIVE_DOCTOR',
+              message: 'No hay ningún médico activo registrado en el sistema para asignar la atención',
+            });
+          }
+          doctorId = fallbackAny.id;
+          slotDurationMin = fallbackAny.defaultSlotDurationMin || slotDurationMin;
+        }
+
+        // 3. Buscar un bloque libre inmediato para este médico (sin exigir horario rígido)
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${doctorId}))`;
+        const { start: dayStart, end: dayEnd } = getLimaDayBounds(limaNow.dateStr);
+        const todaysDoctorAppts = await tx.appointment.findMany({
+          where: {
+            doctorId,
+            deletedAt: null,
+            status: { notIn: SLOT_RELEASING_DB_STATUSES },
+            startsAt: { lt: dayEnd },
+            endsAt: { gt: dayStart },
+          },
+          select: { startsAt: true, endsAt: true },
+          orderBy: { startsAt: 'asc' },
+        });
+
+        const durationMs = Math.max(10, Math.min(slotDurationMin, 60)) * 60_000;
+        let candidateStart = new Date(Math.floor(now.getTime() / 60_000) * 60_000);
+        let candidateEnd = new Date(candidateStart.getTime() + durationMs);
+
+        for (let guard = 0; guard < 60; guard += 1) {
+          const conflict = todaysDoctorAppts.find(
+            (ap) => ap.startsAt < candidateEnd && ap.endsAt > candidateStart,
+          );
+          if (!conflict) break;
+          candidateStart = new Date(conflict.endsAt.getTime());
+          candidateEnd = new Date(candidateStart.getTime() + durationMs);
+        }
+
+        // 4. Crear cita directamente en CHECKED_IN + ingresar a cola de espera (triaje/consulta)
+        const appointment = await tx.appointment.create({
+          data: {
+            appointmentCode: generateAppointmentCode(limaNow.dateStr),
+            patientId: resolvedPatientId,
+            doctorId,
+            specialtyId: specialty.id,
+            consultingRoomId: null,
+            startsAt: candidateStart,
+            endsAt: candidateEnd,
+            appointmentType: AppointmentType.FIRST_VISIT,
+            bookingChannel: BookingChannel.FRONT_DESK,
+            status: AppointmentStatus.CHECKED_IN,
+            reason: dto.reason?.trim() || 'Atención rápida en recepción (sin reserva previa)',
+            createdByUserId: actor.userId,
+          },
+        });
+
+        await tx.appointmentStatusHistory.create({
+          data: {
+            appointmentId: appointment.id,
+            previousStatus: null,
+            newStatus: AppointmentStatus.CHECKED_IN,
+            reason: 'Atención rápida (walk-in) registrada en recepción',
+            changedByUserId: actor.userId,
+          },
+        });
+
+        const queueDate = parseIsoCalendarDate(limaNow.dateStr);
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`waiting_queue:${limaNow.dateStr}`}))`;
+        const countForDay = await tx.waitingQueueEntry.count({ where: { queueDate } });
+        const ticketNumber = `T-${String(countForDay + 1).padStart(3, '0')}`;
+
+        await tx.waitingQueueEntry.create({
+          data: {
+            appointmentId: appointment.id,
+            consultingRoomId: null,
+            ticketNumber,
+            queueDate,
+            priority: dto.priority ?? QueuePriority.NORMAL,
+            status: WaitingQueueStatus.WAITING,
+            checkedInAt: now,
+            createdByUserId: actor.userId,
+          },
+        });
+
+        return tx.appointment.findUniqueOrThrow({
+          where: { id: appointment.id },
+          include: APPOINTMENT_DETAIL_INCLUDE,
+        });
+      });
+    } catch (err) {
+      this.rethrowPostgresConcurrencyError(err);
+    }
+
+    await this.auditService.record({
+      actorUserId: actor.userId,
+      sessionId: actor.sessionId,
+      action: 'WALK_IN_ATTENTION_CREATED',
+      entityName: 'appointments',
+      entityId: created.id,
+      outcome: AuditOutcome.SUCCESS,
+      request,
+      newValues: {
+        appointmentCode: created.appointmentCode,
+        patientId: created.patientId,
+        specialtyId: created.specialtyId,
+        doctorId: created.doctorId,
+        ticketNumber: created.waitingQueueEntry?.ticketNumber ?? null,
+      },
+    });
+
+    return this.serializeAppointmentDetail(created);
+  }
+
+  // ==================== HOJA DE HISTORIA CLÍNICA EN BLANCO (PDF) ====================
+
+  async generateBlankRecordPdf(id: string): Promise<{ buffer: Buffer; filename: string }> {
+    const appt = await this.prisma.appointment.findFirst({
+      where: { id, deletedAt: null },
+      include: {
+        patient: {
+          include: {
+            identifiers: {
+              where: { deletedAt: null },
+              orderBy: [{ isPrimary: 'desc' }, { createdAt: 'asc' }],
+              take: 1,
+            },
+          },
+        },
+        specialty: { select: { name: true } },
+      },
+    });
+
+    if (!appt) {
+      throw new NotFoundException('Atención / cita no encontrada');
+    }
+
+    const clinicNameRow = await this.prisma.systemMetadata.findUnique({
+      where: { key: 'clinic_name' },
+      select: { value: true },
+    });
+
+    const primaryId = appt.patient.identifiers[0] ?? null;
+    const documentLabel = primaryId
+      ? `${primaryId.identifierType}: ${primaryId.identifierNumber}`
+      : 'Sin documento';
+
+    const buffer = await this.blankRecordPdfService.generatePdfBuffer({
+      clinicName: clinicNameRow?.value || 'Centro Médico Cusco',
+      patientFullName: formatPersonName(appt.patient),
+      specialtyName: appt.specialty.name,
+      documentLabel,
+      biologicalSex: appt.patient.biologicalSex,
+    });
+
+    return {
+      buffer,
+      filename: `HC-Blanco-${appt.appointmentCode}.pdf`,
+    };
   }
 
   // ==================== UPDATE / RESCHEDULE APPOINTMENT ====================
@@ -1069,10 +1377,31 @@ export class AppointmentsService {
 
   // ==================== QUERIES: LIST, DAILY, WEEKLY, BY DOCTOR, BY SPECIALTY ====================
 
-  async listAppointments(query: QueryAppointmentsDto) {
+  private isDoctorOnlyScope(actor?: AuthenticatedPrincipal): boolean {
+    if (!actor) return false;
+    return (
+      !actor.roles.includes('ADMIN') &&
+      !actor.roles.includes('RECEPCION') &&
+      !actor.roles.includes('AUXILIAR') &&
+      actor.roles.includes('MEDICO')
+    );
+  }
+
+  async listAppointments(query: QueryAppointmentsDto, actor?: AuthenticatedPrincipal) {
+    const doctorOnly = this.isDoctorOnlyScope(actor);
+    if (doctorOnly && !actor?.doctorId) {
+      return {
+        items: [],
+        summary: this.summarizeByStatus([]),
+        availableStatuses: AGENDA_APPOINTMENT_STATUSES,
+      };
+    }
+
+    const effectiveDoctorId = doctorOnly ? actor!.doctorId! : query.doctorId;
+
     const where: Prisma.AppointmentWhereInput = {
       deletedAt: null,
-      ...(query.doctorId ? { doctorId: query.doctorId } : {}),
+      ...(effectiveDoctorId ? { doctorId: effectiveDoctorId } : {}),
       ...(query.specialtyId ? { specialtyId: query.specialtyId } : {}),
       ...(query.patientId ? { patientId: query.patientId } : {}),
     };
@@ -1123,14 +1452,17 @@ export class AppointmentsService {
     };
   }
 
-  async getDailyAppointments(query: QueryDailyAppointmentsDto) {
+  async getDailyAppointments(query: QueryDailyAppointmentsDto, actor?: AuthenticatedPrincipal) {
     const date = query.date ?? getTodayLimaDateStr();
-    const result = await this.listAppointments({
-      date,
-      doctorId: query.doctorId,
-      specialtyId: query.specialtyId,
-      status: query.status,
-    });
+    const result = await this.listAppointments(
+      {
+        date,
+        doctorId: query.doctorId,
+        specialtyId: query.specialtyId,
+        status: query.status,
+      },
+      actor,
+    );
 
     const holiday = await this.prisma.clinicHoliday.findFirst({
       where: { holidayDate: parseIsoCalendarDate(date), isActive: true },
@@ -1146,19 +1478,22 @@ export class AppointmentsService {
     };
   }
 
-  async getWeeklyAppointments(query: QueryWeeklyAppointmentsDto) {
+  async getWeeklyAppointments(query: QueryWeeklyAppointmentsDto, actor?: AuthenticatedPrincipal) {
     const anchor = query.weekStart ?? getTodayLimaDateStr();
     const weekStart = getMondayOfIsoWeek(anchor);
     const weekEnd = addDaysToIsoDate(weekStart, 6);
 
     const [result, holidays] = await Promise.all([
-      this.listAppointments({
-        dateFrom: weekStart,
-        dateTo: weekEnd,
-        doctorId: query.doctorId,
-        specialtyId: query.specialtyId,
-        status: query.status,
-      }),
+      this.listAppointments(
+        {
+          dateFrom: weekStart,
+          dateTo: weekEnd,
+          doctorId: query.doctorId,
+          specialtyId: query.specialtyId,
+          status: query.status,
+        },
+        actor,
+      ),
       this.prisma.clinicHoliday.findMany({
         where: {
           isActive: true,
@@ -1197,7 +1532,17 @@ export class AppointmentsService {
     };
   }
 
-  async getAppointmentsByDoctor(doctorId: string, query: QueryAppointmentsDto) {
+  async getAppointmentsByDoctor(
+    doctorId: string,
+    query: QueryAppointmentsDto,
+    actor?: AuthenticatedPrincipal,
+  ) {
+    if (this.isDoctorOnlyScope(actor) && actor?.doctorId !== doctorId) {
+      throw new ForbiddenException({
+        error: 'DOCTOR_APPOINTMENT_SCOPE_DENIED',
+        message: 'Solo puede consultar las citas asignadas a su propio perfil médico.',
+      });
+    }
     const doctor = await this.prisma.doctor.findFirst({
       where: { id: doctorId, deletedAt: null },
       select: { id: true },
@@ -1205,10 +1550,14 @@ export class AppointmentsService {
     if (!doctor) {
       throw new NotFoundException('Médico no encontrado');
     }
-    return this.listAppointments({ ...query, doctorId });
+    return this.listAppointments({ ...query, doctorId }, actor);
   }
 
-  async getAppointmentsBySpecialty(specialtyId: string, query: QueryAppointmentsDto) {
+  async getAppointmentsBySpecialty(
+    specialtyId: string,
+    query: QueryAppointmentsDto,
+    actor?: AuthenticatedPrincipal,
+  ) {
     const specialty = await this.prisma.specialty.findFirst({
       where: { id: specialtyId, deletedAt: null },
       select: { id: true },
@@ -1216,10 +1565,10 @@ export class AppointmentsService {
     if (!specialty) {
       throw new NotFoundException('Especialidad no encontrada');
     }
-    return this.listAppointments({ ...query, specialtyId });
+    return this.listAppointments({ ...query, specialtyId }, actor);
   }
 
-  async getAppointmentById(id: string) {
+  async getAppointmentById(id: string, actor?: AuthenticatedPrincipal) {
     const row = await this.prisma.appointment.findFirst({
       where: { id, deletedAt: null },
       include: APPOINTMENT_DETAIL_INCLUDE,
@@ -1227,11 +1576,17 @@ export class AppointmentsService {
     if (!row) {
       throw new NotFoundException('Cita no encontrada');
     }
+    if (this.isDoctorOnlyScope(actor) && row.doctorId !== actor?.doctorId) {
+      throw new ForbiddenException({
+        error: 'DOCTOR_APPOINTMENT_SCOPE_DENIED',
+        message: 'Solo puede consultar las citas asignadas a su propio perfil médico.',
+      });
+    }
     return this.serializeAppointmentDetail(row);
   }
 
-  async getWhatsappReminder(id: string) {
-    const detail = await this.getAppointmentById(id);
+  async getWhatsappReminder(id: string, actor?: AuthenticatedPrincipal) {
+    const detail = await this.getAppointmentById(id, actor);
     return {
       appointmentId: detail.id,
       appointmentCode: detail.appointmentCode,
@@ -1242,9 +1597,20 @@ export class AppointmentsService {
 
   // ==================== WAITING QUEUE MANAGEMENT ====================
 
-  async listWaitingQueue(query: QueryWaitingQueueDto) {
+  async listWaitingQueue(query: QueryWaitingQueueDto, actor?: AuthenticatedPrincipal) {
     const dateStr = query.date ?? getTodayLimaDateStr();
     const queueDate = parseIsoCalendarDate(dateStr);
+    const doctorOnly = this.isDoctorOnlyScope(actor);
+
+    if (doctorOnly && !actor?.doctorId) {
+      return {
+        date: dateStr,
+        summary: { total: 0, waiting: 0, inAttention: 0, completed: 0 },
+        items: [],
+      };
+    }
+
+    const effectiveDoctorId = doctorOnly ? actor!.doctorId! : query.doctorId;
 
     const rows = await this.prisma.waitingQueueEntry.findMany({
       where: {
@@ -1252,7 +1618,7 @@ export class AppointmentsService {
         ...(query.consultingRoomId ? { consultingRoomId: query.consultingRoomId } : {}),
         appointment: {
           deletedAt: null,
-          ...(query.doctorId ? { doctorId: query.doctorId } : {}),
+          ...(effectiveDoctorId ? { doctorId: effectiveDoctorId } : {}),
           ...(query.specialtyId ? { specialtyId: query.specialtyId } : {}),
         },
       },

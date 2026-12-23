@@ -93,6 +93,7 @@ export interface DoctorRecord {
   cmpNumber: string;
   rneNumber: string | null;
   professionalLicenseType: string;
+  availabilityMode?: 'FIXED' | 'ON_CALL';
   defaultSlotDurationMin: number;
   signatureText: string | null;
   isActive: boolean;
@@ -168,6 +169,7 @@ export interface HolidayRecord {
 export interface DailyAvailabilityResponse {
   date: string;
   dayOfWeek: number;
+  availabilityMode?: 'FIXED' | 'ON_CALL';
   isHoliday: boolean;
   holidayName: string | null;
   slots: Array<{
@@ -918,7 +920,16 @@ export interface PatientClinicalHistoryResponse {
 }
 
 export const clinicalApi = {
-  login: (payload: { username: string; password: string; workstationName?: string }) =>
+  getLoginCaptcha: () =>
+    apiFetch<{ captchaToken: string; question: string; expiresInSeconds: number }>('/auth/captcha'),
+
+  login: (payload: {
+    username: string;
+    password: string;
+    workstationName?: string;
+    captchaToken?: string;
+    captchaAnswer?: string;
+  }) =>
     apiFetch<{ user: AuthUserProfile; session: { id: string; expiresAt: string } }>('/auth/login', {
       init: { method: 'POST', body: JSON.stringify(payload) },
     }),
@@ -1114,6 +1125,13 @@ export const clinicalApi = {
     apiFetch<AppointmentRecord>('/appointments', {
       init: { method: 'POST', body: JSON.stringify(payload) },
     }),
+
+  createWalkInAttention: (payload: Record<string, unknown>) =>
+    apiFetch<AppointmentRecord>('/appointments/walk-in', {
+      init: { method: 'POST', body: JSON.stringify(payload) },
+    }),
+
+  downloadBlankRecordPdf: (id: string) => apiFetchBlob(`/appointments/${id}/blank-record-pdf`),
 
   updateAppointment: (id: string, payload: Record<string, unknown>) =>
     apiFetch<AppointmentRecord>(`/appointments/${id}`, {
@@ -1436,6 +1454,11 @@ export const clinicalApi = {
       init: { method: 'POST', body: JSON.stringify(payload) },
     }),
 
+  lookupAttentionForCash: (code: string) =>
+    apiFetch<CashAttentionLookupResult>(
+      `/cash/lookup-attention?code=${encodeURIComponent(code.trim())}`,
+    ),
+
   listObligations: (params?: URLSearchParams) =>
     apiFetch<{ items: FinancialObligationItem[] }>(
       `/cash/obligations${params && params.toString() ? `?${params.toString()}` : ''}`,
@@ -1471,6 +1494,9 @@ export const clinicalApi = {
     payload: {
       cashClosureId?: string;
       idempotencyKey?: string;
+      receiptType?: 'NOTA_VENTA' | 'BOLETA' | 'FACTURA';
+      payerDocumentNumber?: string;
+      payerName?: string;
       legs: Array<{
         paymentMethodCode: string;
         amountPen: string;
@@ -1834,6 +1860,11 @@ export interface SystemConfigRecord {
   clinicPhone: string | null;
   clinicWhatsapp: string | null;
   clinicEmail: string | null;
+  clinicBankAccounts?: string | null;
+  clinicReceiptFooter?: string | null;
+  receiptSeriesNotaVenta?: string;
+  receiptSeriesBoleta?: string;
+  receiptSeriesFactura?: string;
   regionalTimezone: string;
   regionalCurrency: string;
   regionalLocale: string;
@@ -1978,6 +2009,38 @@ export interface FinancialObligationItem {
   }>;
 }
 
+export interface CashAttentionLookupResult {
+  matchedBy: 'APPOINTMENT_CODE' | 'TICKET_NUMBER' | 'MEDICAL_RECORD' | 'DOCUMENT_NUMBER';
+  patient: {
+    id: string;
+    medicalRecordNumber: string;
+    fullName: string;
+    firstName: string;
+    lastName: string;
+    secondLastName: string | null;
+    biologicalSex: string;
+    phone: string | null;
+    primaryIdentifier: { identifierType: string; identifierNumber: string } | null;
+  };
+  appointment: {
+    id: string;
+    appointmentCode: string;
+    ticketNumber: string | null;
+    startsAt: string;
+    status: string;
+    specialty: { id: string; code: string; name: string };
+    doctor: { id: string; shortCode: string; cmpNumber: string; fullName: string };
+  } | null;
+  suggestedService: {
+    id: string;
+    code: string;
+    name: string;
+    basePricePen: string;
+    taxAffectation: string;
+  } | null;
+  pendingObligations: FinancialObligationItem[];
+}
+
 export interface PaymentRecordItem {
   id: string;
   paymentNumber: string;
@@ -1990,11 +2053,20 @@ export interface PaymentRecordItem {
   paymentMethodCode: string;
   paymentMethodName: string;
   isCashPhysical: boolean;
+  subtotalPen?: string;
+  discountPen?: string;
+  taxPen?: string;
   totalAmountPen: string;
   refundedAmountPen: string;
   netAmountPen: string;
   currency: string;
   externalReference: string | null;
+  payerDocumentNumber?: string | null;
+  payerName?: string | null;
+  receiptType?: 'NOTA_VENTA' | 'BOLETA' | 'FACTURA';
+  receiptSeries?: string | null;
+  receiptCorrelative?: number | null;
+  receiptDisplayNumber?: string;
   paidAt: string;
   voidedAt: string | null;
   voidReason: string | null;
@@ -2003,6 +2075,15 @@ export interface PaymentRecordItem {
   notes: string | null;
   patient?: { id: string; medicalRecordNumber: string; firstName: string; lastName: string };
   cashier?: { id: string; username: string; firstName: string; lastName: string };
+  allocations?: Array<{
+    id: string;
+    serviceId: string;
+    serviceCode?: string | null;
+    serviceName?: string | null;
+    taxAffectation?: string | null;
+    quantity?: number;
+    allocatedAmountPen: string;
+  }>;
 }
 
 export interface DoctorSettlementItem {

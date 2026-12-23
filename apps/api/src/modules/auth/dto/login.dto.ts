@@ -5,14 +5,14 @@ export class LoginDto {
   @ApiProperty({ example: 'admin' })
   @IsString()
   @IsNotEmpty()
-  @MinLength(3)
+  @MinLength(2)
   @MaxLength(60)
   username!: string;
 
-  @ApiProperty({ example: 'ChangeMeOnFirstLogin!2026' })
+  @ApiProperty({ example: 'cusco123' })
   @IsString()
   @IsNotEmpty()
-  @MinLength(8)
+  @MinLength(6)
   @MaxLength(128)
   password!: string;
 
@@ -21,4 +21,16 @@ export class LoginDto {
   @IsString()
   @MaxLength(100)
   workstationName?: string;
+
+  @ApiPropertyOptional({ description: 'Token HMAC devuelto por GET /api/v1/auth/captcha' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(300)
+  captchaToken?: string;
+
+  @ApiPropertyOptional({ example: '9', description: 'Respuesta numérica al reto anti-robot' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(20)
+  captchaAnswer?: string;
 }

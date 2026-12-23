@@ -272,7 +272,11 @@ export function getAuthorizedNavGroups(permissions: string[]): NavGroupConfig[] 
   // Para médicos no-admin, Diagnósticos CIE-10 y Recetas ya viven integrados en la Cabina del Médico;
   // ocultarlos del sidebar reduce ruido visual sin bloquear el acceso por URL directa.
   const isClinicianOnly = !isAdmin && permissions.includes('consultations.write');
-  const hiddenForClinician = new Set(['/panel/diagnosticos', '/panel/recetas']);
+  const hiddenForClinician = new Set([
+    '/panel/diagnosticos',
+    '/panel/recetas',
+    '/panel/cola-espera',
+  ]);
 
   return PANEL_NAV_GROUPS.map((group) => {
     const allowedItems = group.items

@@ -5,6 +5,7 @@ export interface CalculatedAge {
   months: number;
   days: number;
   label: string;
+  detailedLabel: string;
 }
 
 const LIMA_DATE_FORMATTER = new Intl.DateTimeFormat('en-CA', {
@@ -76,5 +77,7 @@ export function calculateAgeInLima(birthDate: Date, referenceDate = new Date()):
     label = `${days} día${days === 1 ? '' : 's'}`;
   }
 
-  return { years, months, days, label };
+  const detailedLabel = `${years} año${years === 1 ? '' : 's'}, ${months} mes${months === 1 ? '' : 'es'}, ${days} día${days === 1 ? '' : 's'}`;
+
+  return { years, months, days, label, detailedLabel };
 }

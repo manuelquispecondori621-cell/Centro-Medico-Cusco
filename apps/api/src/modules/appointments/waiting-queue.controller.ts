@@ -21,8 +21,11 @@ export class WaitingQueueController {
   @ApiOperation({
     summary: 'Consultar cola de espera del día ordenada por prioridad y hora de llegada',
   })
-  async listWaitingQueue(@Query() query: QueryWaitingQueueDto) {
-    return this.appointmentsService.listWaitingQueue(query);
+  async listWaitingQueue(
+    @Query() query: QueryWaitingQueueDto,
+    @CurrentUser() actor: AuthenticatedPrincipal,
+  ) {
+    return this.appointmentsService.listWaitingQueue(query, actor);
   }
 
   @Patch(':id')

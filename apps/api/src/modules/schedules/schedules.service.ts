@@ -921,7 +921,19 @@ export class SchedulesService {
     const dayStartLima = new Date(`${query.date}T00:00:00-05:00`);
     const dayEndLima = new Date(`${query.date}T23:59:59-05:00`);
 
-    const [holiday, schedules, exceptions, appointments] = await Promise.all([
+    const [doctor, holiday, schedules, exceptions, appointments] = await Promise.all([
+      this.prisma.doctor.findFirst({
+        where: { id: query.doctorId, deletedAt: null },
+        select: {
+          id: true,
+          availabilityMode: true,
+          defaultSlotDurationMin: true,
+          doctorSpecialties: {
+            where: { isActive: true },
+            include: { specialty: { select: { id: true, name: true } } },
+          },
+        },
+      }),
       this.prisma.clinicHoliday.findFirst({
         where: { holidayDate: targetDate, isActive: true },
       }),
@@ -967,6 +979,7 @@ export class SchedulesService {
       return {
         date: query.date,
         dayOfWeek,
+        availabilityMode: doctor?.availabilityMode ?? 'FIXED',
         isHoliday: true,
         holidayName: holiday.name,
         slots: [],
@@ -1033,9 +1046,61 @@ export class SchedulesService {
       }
     }
 
+    // Especialistas por llamada (ON_CALL) sin grilla fija: generar bloques flexibles 08:00–20:00
+    if (schedules.length === 0 && doctor?.availabilityMode === 'ON_CALL') {
+      const matchedSpec =
+        doctor.doctorSpecialties.find((ds) =>
+          query.specialtyId ? ds.specialtyId === query.specialtyId : ds.isPrimary,
+        ) ?? doctor.doctorSpecialties[0];
+
+      if (matchedSpec) {
+        const windows = generateSlotWindows({
+          startMin: 8 * 60,
+          endMin: 20 * 60,
+          breakStartMin: null,
+          breakEndMin: null,
+          slotDurationMin: doctor.defaultSlotDurationMin || 20,
+        });
+
+        for (const win of windows) {
+          const startStr = minutesToTimeString(win.startMin);
+          const endStr = minutesToTimeString(win.endMin);
+          const slotStart = new Date(`${query.date}T${startStr}:00-05:00`);
+          const slotEnd = new Date(`${query.date}T${endStr}:00-05:00`);
+
+          const matchedException = blockingExceptions.find(
+            (ex) => ex.startsAt < slotEnd && ex.endsAt > slotStart,
+          );
+          const matchedAppt = appointments.find(
+            (ap) => ap.startsAt < slotEnd && ap.endsAt > slotStart,
+          );
+
+          const blockedReason = matchedException
+            ? `${matchedException.exceptionType}: ${matchedException.reason}`
+            : matchedAppt
+              ? 'BOOKED'
+              : null;
+
+          slots.push({
+            startTime: startStr,
+            endTime: endStr,
+            startsAt: slotStart.toISOString(),
+            endsAt: slotEnd.toISOString(),
+            specialtyId: matchedSpec.specialtyId,
+            specialtyName: matchedSpec.specialty.name,
+            consultingRoomId: null,
+            consultingRoomCode: null,
+            available: blockedReason === null,
+            blockedReason,
+          });
+        }
+      }
+    }
+
     return {
       date: query.date,
       dayOfWeek,
+      availabilityMode: doctor?.availabilityMode ?? 'FIXED',
       isHoliday: false,
       holidayName: null,
       slots,

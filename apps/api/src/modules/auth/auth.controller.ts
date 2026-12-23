@@ -33,6 +33,14 @@ import { AdminIssueRecoveryDto, CompleteRecoveryDto, RequestRecoveryDto } from '
 export class AuthController {
   constructor(private readonly authService: AuthService) {}
 
+  @Get('captcha')
+  @Public()
+  @SkipCsrf()
+  @ApiOperation({ summary: 'Generar captcha matemático simple para verificar que no es un robot' })
+  getLoginCaptcha() {
+    return this.authService.generateLoginCaptcha();
+  }
+
   @Post('login')
   @Public()
   @SkipCsrf()

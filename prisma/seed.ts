@@ -572,6 +572,46 @@ export async function runSeed(prisma: PrismaClient): Promise<void> {
     });
   }
 
+  // Cargar catálogo real completo de medicamentos/productos (Excel Botica Cusco — ~1,028 ítems)
+  const boticaMedsPath = path.join(__dirname, 'seed-data', 'medications-botica-cusco.json');
+  if (fs.existsSync(boticaMedsPath)) {
+    const boticaMeds = JSON.parse(fs.readFileSync(boticaMedsPath, 'utf8')) as Array<{
+      code: string;
+      genericName: string;
+      commercialName: string | null;
+      presentation: string | null;
+      concentration: string;
+      pharmaceuticalForm: string;
+      administrationRoute: string;
+      therapeuticClass: string | null;
+      isControlled: boolean;
+      requiresPrescription: boolean;
+      barcode: string | null;
+    }>;
+    const batchSize = 250;
+    for (let i = 0; i < boticaMeds.length; i += batchSize) {
+      const slice = boticaMeds.slice(i, i + batchSize);
+      await prisma.medication.createMany({
+        data: slice.map((m) => ({
+          code: m.code.slice(0, 40),
+          genericName: m.genericName.slice(0, 200),
+          commercialName: m.commercialName ? m.commercialName.slice(0, 200) : null,
+          presentation: m.presentation ? m.presentation.slice(0, 150) : null,
+          concentration: m.concentration.slice(0, 100),
+          pharmaceuticalForm: m.pharmaceuticalForm.slice(0, 100),
+          administrationRoute: m.administrationRoute.slice(0, 80),
+          therapeuticClass: m.therapeuticClass ? m.therapeuticClass.slice(0, 120) : null,
+          isControlled: Boolean(m.isControlled),
+          requiresPrescription: Boolean(m.requiresPrescription),
+          barcode: m.barcode ? m.barcode.slice(0, 40) : null,
+          isActive: true,
+          createdByUserId: adminUser.id,
+        })),
+        skipDuplicates: true,
+      });
+    }
+  }
+
   // Mapa rápido por nombre genérico (minúsculas sin tildes) para enlazar grupos con medicamentos base
   const allMeds = await prisma.medication.findMany({
     where: { deletedAt: null },

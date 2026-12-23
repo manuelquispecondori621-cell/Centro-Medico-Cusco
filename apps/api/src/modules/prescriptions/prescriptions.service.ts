@@ -58,6 +58,10 @@ const PRESCRIPTION_INCLUDE = {
         orderBy: [{ isPrimary: 'desc' as const }, { createdAt: 'asc' as const }],
         include: { cie10: { select: { code: true, description: true } } },
       },
+      vitalSigns: {
+        orderBy: { recordedAt: 'desc' as const },
+        take: 1,
+      },
     },
   },
   items: { orderBy: { sortOrder: 'asc' as const } },
@@ -245,6 +249,8 @@ export class PrescriptionsService {
       }
     }
 
+    const latestVital = row.consultation.vitalSigns[0] ?? null;
+
     return this.pdfService.generatePdfBuffer({
       clinic,
       prescriptionNumber: row.prescriptionNumber,
@@ -273,6 +279,25 @@ export class PrescriptionsService {
         signatureText: row.doctor.signatureText,
         signatureImageBuffer,
       },
+      vitalSigns: latestVital
+        ? {
+            weightKg: latestVital.weightKg !== null ? Number(latestVital.weightKg) : null,
+            heightCm: latestVital.heightCm !== null ? Number(latestVital.heightCm) : null,
+            bmi: latestVital.bmi !== null ? Number(latestVital.bmi) : null,
+            systolicBpMmhg: latestVital.systolicBpMmhg,
+            diastolicBpMmhg: latestVital.diastolicBpMmhg,
+            heartRateBpm: latestVital.heartRateBpm,
+            respiratoryRateRpm: latestVital.respiratoryRateRpm,
+            temperatureCelsius:
+              latestVital.temperatureCelsius !== null
+                ? Number(latestVital.temperatureCelsius)
+                : null,
+            oxygenSaturationPct:
+              latestVital.oxygenSaturationPct !== null
+                ? Number(latestVital.oxygenSaturationPct)
+                : null,
+          }
+        : null,
       diagnoses: row.consultation.diagnoses.map((d) => ({
         code: d.cie10.code,
         description: d.cie10.description,

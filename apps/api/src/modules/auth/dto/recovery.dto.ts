@@ -74,7 +74,7 @@ export class CompleteRecoveryDto {
 
   @ApiProperty({ description: STRONG_PASSWORD_MESSAGE })
   @IsString()
-  @MinLength(10)
+  @MinLength(6, { message: STRONG_PASSWORD_MESSAGE })
   @MaxLength(128)
   @Matches(STRONG_PASSWORD_REGEX, { message: STRONG_PASSWORD_MESSAGE })
   newPassword!: string;

@@ -5,7 +5,16 @@ import Link from 'next/link';
 import { zodResolver } from '@/lib/zod-form-resolver';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ColumnDef } from '@tanstack/react-table';
-import { CalendarPlus, MessageCircle, RefreshCw, UserCheck, UserPlus, Wallet } from 'lucide-react';
+import {
+  CalendarPlus,
+  MessageCircle,
+  Printer,
+  RefreshCw,
+  UserCheck,
+  UserPlus,
+  Wallet,
+  Zap,
+} from 'lucide-react';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
 import { Alert } from '@/components/ui/alert';
@@ -59,6 +68,24 @@ export default function ReceptionPage(): React.JSX.Element {
 
   const [newPatientOpen, setNewPatientOpen] = React.useState(false);
   const [bookingOpen, setBookingOpen] = React.useState(false);
+  const [walkInOpen, setWalkInOpen] = React.useState(false);
+  const [walkInMode, setWalkInMode] = React.useState<'new' | 'existing'>('new');
+  const [walkInPatient, setWalkInPatient] = React.useState<PatientRecord | null>(null);
+  const [walkInDni, setWalkInDni] = React.useState('');
+  const [walkInFirstName, setWalkInFirstName] = React.useState('');
+  const [walkInLastName, setWalkInLastName] = React.useState('');
+  const [walkInSecondLastName, setWalkInSecondLastName] = React.useState('');
+  const [walkInSex, setWalkInSex] = React.useState<'FEMALE' | 'MALE' | 'INTERSEX' | 'UNDETERMINED'>(
+    'FEMALE',
+  );
+  const [walkInBirthDate, setWalkInBirthDate] = React.useState('');
+  const [walkInPhone, setWalkInPhone] = React.useState('');
+  const [walkInSpecialtyId, setWalkInSpecialtyId] = React.useState('');
+  const [walkInDoctorId, setWalkInDoctorId] = React.useState('');
+  const [walkInPriority, setWalkInPriority] = React.useState<'NORMAL' | 'PREFERENTIAL' | 'URGENT'>(
+    'NORMAL',
+  );
+  const [submittingWalkIn, setSubmittingWalkIn] = React.useState(false);
   const [waModal, setWaModal] = React.useState<{
     appointment: AppointmentRecord;
     info: WhatsappReminderInfo;
@@ -134,6 +161,117 @@ export default function ReceptionPage(): React.JSX.Element {
     if (!bookingSpecialtyId) return all;
     return all.filter((d) => d.specialties.some((s) => s.specialtyId === bookingSpecialtyId));
   }, [doctorsQuery.data, bookingSpecialtyId]);
+
+  const walkInDoctors = React.useMemo(() => {
+    const all = doctorsQuery.data ?? [];
+    if (!walkInSpecialtyId) return all;
+    return all.filter((d) => d.specialties.some((s) => s.specialtyId === walkInSpecialtyId));
+  }, [doctorsQuery.data, walkInSpecialtyId]);
+
+  // Preseleccionar Medicina General por defecto al abrir Atención Rápida
+  React.useEffect(() => {
+    if (!walkInOpen || walkInSpecialtyId || !specialtiesQuery.data?.length) return;
+    const medGen = specialtiesQuery.data.find(
+      (s) => s.code === 'MED-GEN' || s.name.toLowerCase().includes('medicina general'),
+    );
+    if (medGen) setWalkInSpecialtyId(medGen.id);
+  }, [walkInOpen, walkInSpecialtyId, specialtiesQuery.data]);
+
+  const handleOpenBlankRecordPdf = React.useCallback(async (appointmentId: string) => {
+    setFeedback(null);
+    const res = await clinicalApi.downloadBlankRecordPdf(appointmentId);
+    if (!res.ok || !res.data) {
+      setFeedback({
+        variant: 'error',
+        text: res.error ?? 'No se pudo generar el PDF de Historia Clínica en blanco.',
+      });
+      return;
+    }
+    const url = URL.createObjectURL(res.data);
+    window.open(url, '_blank', 'noopener,noreferrer');
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  }, []);
+
+  async function handleCreateWalkIn(e: React.FormEvent): Promise<void> {
+    e.preventDefault();
+    if (!walkInSpecialtyId) {
+      setFeedback({ variant: 'error', text: 'Seleccione la especialidad solicitada.' });
+      return;
+    }
+    if (walkInMode === 'existing' && !walkInPatient) {
+      setFeedback({ variant: 'error', text: 'Seleccione un paciente existente.' });
+      return;
+    }
+    if (
+      walkInMode === 'new' &&
+      (!walkInDni.trim() || !walkInFirstName.trim() || !walkInLastName.trim())
+    ) {
+      setFeedback({
+        variant: 'error',
+        text: 'Ingrese DNI, nombres y apellido paterno del paciente.',
+      });
+      return;
+    }
+
+    setSubmittingWalkIn(true);
+    setFeedback(null);
+
+    const payload: Record<string, unknown> = {
+      specialtyId: walkInSpecialtyId,
+      priority: walkInPriority,
+      ...(walkInDoctorId ? { doctorId: walkInDoctorId } : {}),
+      ...(walkInMode === 'existing' && walkInPatient
+        ? { patientId: walkInPatient.id }
+        : {
+            newPatient: {
+              identifierType: 'DNI',
+              identifierNumber: walkInDni.trim(),
+              firstName: walkInFirstName.trim(),
+              lastName: walkInLastName.trim(),
+              ...(walkInSecondLastName.trim()
+                ? { secondLastName: walkInSecondLastName.trim() }
+                : {}),
+              biologicalSex: walkInSex,
+              ...(walkInBirthDate ? { birthDate: walkInBirthDate } : {}),
+              ...(walkInPhone.trim() ? { phone: walkInPhone.trim() } : {}),
+            },
+          }),
+    };
+
+    const res = await clinicalApi.createWalkInAttention(payload);
+    setSubmittingWalkIn(false);
+
+    if (!res.ok || !res.data) {
+      setFeedback({
+        variant: 'error',
+        text: res.error ?? 'No se pudo registrar la atención rápida.',
+      });
+      return;
+    }
+
+    const created = res.data;
+    setWalkInOpen(false);
+    setWalkInPatient(null);
+    setWalkInDni('');
+    setWalkInFirstName('');
+    setWalkInLastName('');
+    setWalkInSecondLastName('');
+    setWalkInBirthDate('');
+    setWalkInPhone('');
+    setWalkInDoctorId('');
+
+    setFeedback({
+      variant: 'success',
+      text: `Atención ${created.appointmentCode} (${created.waitingQueue?.ticketNumber ?? 'En espera'}) creada para ${created.patient.fullName}. Abriendo Hoja de HC en blanco...`,
+    });
+
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ['reception', 'daily'] }),
+      queryClient.invalidateQueries({ queryKey: ['waiting-queue'] }),
+    ]);
+
+    void handleOpenBlankRecordPdf(created.id);
+  }
 
   const handleCheckIn = React.useCallback(
     async (appt: AppointmentRecord): Promise<void> => {
@@ -291,12 +429,21 @@ export default function ReceptionPage(): React.JSX.Element {
                 Llegada
               </Button>
             ) : null}
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => void handleOpenBlankRecordPdf(row.original.id)}
+              title="Imprimir hoja de Historia Clínica en blanco (Logo + 4 datos)"
+            >
+              <Printer className="h-3.5 w-3.5" />
+              HC en blanco
+            </Button>
             <Button size="sm" variant="outline" onClick={() => handleWhatsapp(row.original)}>
               <MessageCircle className="h-3.5 w-3.5" />
               WhatsApp
             </Button>
             <Button size="sm" variant="ghost" asChild>
-              <Link href="/panel/caja">
+              <Link href={`/panel/caja?code=${encodeURIComponent(row.original.appointmentCode)}`}>
                 <Wallet className="h-3.5 w-3.5" />
                 Caja
               </Link>
@@ -305,7 +452,7 @@ export default function ReceptionPage(): React.JSX.Element {
         ),
       },
     ],
-    [handleCheckIn],
+    [handleCheckIn, handleOpenBlankRecordPdf],
   );
 
   return (
@@ -330,9 +477,17 @@ export default function ReceptionPage(): React.JSX.Element {
               <UserPlus className="h-4 w-4" />
               Nuevo Paciente
             </Button>
-            <Button size="sm" onClick={() => setBookingOpen(true)}>
+            <Button variant="outline" size="sm" onClick={() => setBookingOpen(true)}>
               <CalendarPlus className="h-4 w-4" />
               Reservar Cita
+            </Button>
+            <Button
+              size="sm"
+              className="bg-[#163F73] text-white hover:bg-[#0E2C52]"
+              onClick={() => setWalkInOpen(true)}
+            >
+              <Zap className="h-4 w-4" />
+              Atención Rápida / Imprimir HC en blanco
             </Button>
           </>
         }
@@ -582,6 +737,175 @@ export default function ReceptionPage(): React.JSX.Element {
               </Button>
               <Button type="submit" disabled={submittingBooking || !bookingSlot}>
                 {submittingBooking ? 'Reservando...' : 'Confirmar Reserva'}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Walk-In / Atención Rápida 1-clic Modal */}
+      <Dialog open={walkInOpen} onOpenChange={setWalkInOpen}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Atención Rápida / Imprimir HC en blanco</DialogTitle>
+            <DialogDescription>
+              Sin reserva previa: registra al paciente, genera número de atención y ticket de
+              triaje, y abre la hoja de Historia Clínica en blanco lista para imprimir.
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={(e) => void handleCreateWalkIn(e)} className="space-y-3">
+            <div className="flex gap-2">
+              <Button
+                type="button"
+                size="sm"
+                variant={walkInMode === 'new' ? 'default' : 'outline'}
+                onClick={() => setWalkInMode('new')}
+              >
+                Paciente Nuevo (por DNI)
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant={walkInMode === 'existing' ? 'default' : 'outline'}
+                onClick={() => setWalkInMode('existing')}
+              >
+                Paciente Ya Registrado
+              </Button>
+            </div>
+
+            {walkInMode === 'existing' ? (
+              <PatientQuickPicker selectedPatient={walkInPatient} onSelect={setWalkInPatient} />
+            ) : (
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="space-y-1">
+                  <Label className="text-xs">DNI *</Label>
+                  <Input
+                    value={walkInDni}
+                    onChange={(e) => setWalkInDni(e.target.value)}
+                    placeholder="8 dígitos"
+                    required
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-xs">Sexo *</Label>
+                  <Select
+                    value={walkInSex}
+                    onChange={(e) =>
+                      setWalkInSex(
+                        e.target.value as 'FEMALE' | 'MALE' | 'INTERSEX' | 'UNDETERMINED',
+                      )
+                    }
+                  >
+                    <option value="FEMALE">Femenino</option>
+                    <option value="MALE">Masculino</option>
+                    <option value="INTERSEX">Intersexual</option>
+                    <option value="UNDETERMINED">No determinado</option>
+                  </Select>
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-xs">Nombres *</Label>
+                  <Input
+                    value={walkInFirstName}
+                    onChange={(e) => setWalkInFirstName(e.target.value)}
+                    placeholder="Ej. María Elena"
+                    required
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-xs">Apellido Paterno *</Label>
+                  <Input
+                    value={walkInLastName}
+                    onChange={(e) => setWalkInLastName(e.target.value)}
+                    placeholder="Ej. Quispe"
+                    required
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-xs">Apellido Materno (opcional)</Label>
+                  <Input
+                    value={walkInSecondLastName}
+                    onChange={(e) => setWalkInSecondLastName(e.target.value)}
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-xs">Teléfono / Celular (opcional)</Label>
+                  <Input
+                    value={walkInPhone}
+                    onChange={(e) => setWalkInPhone(e.target.value)}
+                    placeholder="984..."
+                  />
+                </div>
+                <div className="space-y-1 sm:col-span-2">
+                  <Label className="text-xs">Fecha de nacimiento (opcional)</Label>
+                  <Input
+                    type="date"
+                    value={walkInBirthDate}
+                    onChange={(e) => setWalkInBirthDate(e.target.value)}
+                  />
+                </div>
+              </div>
+            )}
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="space-y-1">
+                <Label className="text-xs">Especialidad *</Label>
+                <Select
+                  value={walkInSpecialtyId}
+                  onChange={(e) => {
+                    setWalkInSpecialtyId(e.target.value);
+                    setWalkInDoctorId('');
+                  }}
+                  required
+                >
+                  <option value="">Seleccione especialidad...</option>
+                  {(specialtiesQuery.data ?? []).map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs">Médico (automático si se omite)</Label>
+                <Select
+                  value={walkInDoctorId}
+                  onChange={(e) => setWalkInDoctorId(e.target.value)}
+                >
+                  <option value="">Asignación automática (médico fijo / disponible)</option>
+                  {walkInDoctors.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.fullName} {d.availabilityMode === 'ON_CALL' ? '(Por llamada)' : '(Fijo)'}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+            </div>
+
+            <div className="space-y-1">
+              <Label className="text-xs">Prioridad de triaje / cola</Label>
+              <Select
+                value={walkInPriority}
+                onChange={(e) =>
+                  setWalkInPriority(e.target.value as 'NORMAL' | 'PREFERENTIAL' | 'URGENT')
+                }
+              >
+                <option value="NORMAL">Normal</option>
+                <option value="PREFERENTIAL">Preferencial (gestante / adulto mayor / niño)</option>
+                <option value="URGENT">Urgente (Tópico / Emergencia)</option>
+              </Select>
+            </div>
+
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setWalkInOpen(false)}>
+                Cancelar
+              </Button>
+              <Button
+                type="submit"
+                disabled={submittingWalkIn}
+                className="bg-[#163F73] text-white hover:bg-[#0E2C52]"
+              >
+                <Printer className="h-4 w-4" />
+                {submittingWalkIn ? 'Generando...' : 'Registrar e Imprimir HC en blanco'}
               </Button>
             </DialogFooter>
           </form>

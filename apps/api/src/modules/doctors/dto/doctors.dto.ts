@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { ProfessionalLicenseType } from '@prisma/client';
+import { DoctorAvailabilityMode, ProfessionalLicenseType } from '@prisma/client';
 import { Transform, Type } from 'class-transformer';
 import {
   IsArray,
@@ -56,7 +56,7 @@ export class CreateDoctorDto {
   @ApiPropertyOptional({ description: STRONG_PASSWORD_MESSAGE })
   @IsOptional()
   @IsString()
-  @MinLength(10)
+  @MinLength(6, { message: STRONG_PASSWORD_MESSAGE })
   @MaxLength(128)
   @Matches(STRONG_PASSWORD_REGEX, { message: STRONG_PASSWORD_MESSAGE })
   temporaryPassword?: string;
@@ -121,6 +121,15 @@ export class CreateDoctorDto {
   @IsOptional()
   @IsEnum(ProfessionalLicenseType)
   professionalLicenseType?: ProfessionalLicenseType;
+
+  @ApiPropertyOptional({
+    enum: DoctorAvailabilityMode,
+    default: DoctorAvailabilityMode.FIXED,
+    description: 'FIXED = médico fijo/permanente, ON_CALL = especialista por llamada bajo coordinación',
+  })
+  @IsOptional()
+  @IsEnum(DoctorAvailabilityMode)
+  availabilityMode?: DoctorAvailabilityMode;
 
   @ApiPropertyOptional({ default: 20, minimum: 5, maximum: 240 })
   @IsOptional()
@@ -200,6 +209,11 @@ export class UpdateDoctorDto {
   @IsOptional()
   @IsEnum(ProfessionalLicenseType)
   professionalLicenseType?: ProfessionalLicenseType;
+
+  @ApiPropertyOptional({ enum: DoctorAvailabilityMode })
+  @IsOptional()
+  @IsEnum(DoctorAvailabilityMode)
+  availabilityMode?: DoctorAvailabilityMode;
 
   @ApiPropertyOptional({ minimum: 5, maximum: 240 })
   @IsOptional()

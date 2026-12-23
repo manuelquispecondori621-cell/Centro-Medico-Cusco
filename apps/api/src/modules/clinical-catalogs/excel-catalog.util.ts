@@ -108,9 +108,58 @@ function pickColumn(rowMap: Record<string, string>, aliases: string[]): string {
   return '';
 }
 
+function parseHtmlTableRows(
+  htmlText: string,
+): Array<{ rowNumber: number; map: Record<string, string> }> {
+  const trMatches = htmlText.match(/<tr\b[^>]*>[\s\S]*?<\/tr>/gi);
+  if (!trMatches || trMatches.length < 2) return [];
+
+  const extractCells = (trHtml: string): string[] => {
+    const cells: string[] = [];
+    const cellRegex = /<t[dh]\b[^>]*>([\s\S]*?)<\/t[dh]>/gi;
+    let m: RegExpExecArray | null;
+    while ((m = cellRegex.exec(trHtml)) !== null) {
+      const stripped = m[1]!
+        .replace(/<[^>]+>/g, ' ')
+        .replace(/&nbsp;/gi, ' ')
+        .replace(/&amp;/gi, '&')
+        .replace(/&lt;/gi, '<')
+        .replace(/&gt;/gi, '>')
+        .replace(/&quot;/gi, '"')
+        .replace(/\s+/g, ' ')
+        .trim();
+      cells.push(stripped);
+    }
+    return cells;
+  };
+
+  const headers = extractCells(trMatches[0]!).map(normalizeHeader);
+  const rows: Array<{ rowNumber: number; map: Record<string, string> }> = [];
+  for (let i = 1; i < trMatches.length; i += 1) {
+    const cells = extractCells(trMatches[i]!);
+    const map: Record<string, string> = {};
+    let hasAny = false;
+    headers.forEach((h, idx) => {
+      const val = (cells[idx] ?? '').trim();
+      if (val) hasAny = true;
+      if (h) map[h] = val;
+    });
+    if (hasAny) {
+      rows.push({ rowNumber: i + 1, map });
+    }
+  }
+  return rows;
+}
+
 async function readWorksheetRows(
   buffer: Buffer,
 ): Promise<Array<{ rowNumber: number; map: Record<string, string> }>> {
+  // Detectar exportación HTML-table (.xls de Súper Oso / promedicon.cash)
+  const headText = buffer.subarray(0, 512).toString('utf8').toLowerCase();
+  if (headText.includes('<table') || headText.includes('<tr') || headText.includes('<meta')) {
+    return parseHtmlTableRows(buffer.toString('utf8'));
+  }
+
   const workbook = new ExcelJS.Workbook();
   await workbook.xlsx.load(buffer as unknown as Parameters<ExcelJS.Xlsx['load']>[0]);
   const sheet = workbook.worksheets[0];
@@ -247,28 +296,42 @@ export async function parseMedicationsWorkbook(
   const errors: CatalogImportRowError[] = [];
 
   for (const item of rawRows) {
+    const rawCatCode = pickColumn(item.map, ['CODIGO_CATEGORIA']).toUpperCase();
+    const rawCatName = pickColumn(item.map, ['NOMBRE_CATEGORIA', 'CATEGORIA']).toUpperCase();
+    const rawCode = pickColumn(item.map, [
+      'CODIGO',
+      'CODE',
+      'CODIGO_DIGEMID',
+      'CODIGO_MED',
+      'CODIGO_PRODUCTO',
+    ]);
+    if (rawCatCode === 'TOTALES' || rawCode.toUpperCase() === 'TOTALES') {
+      continue;
+    }
+
     const genericName = pickColumn(item.map, [
       'MEDICAMENTO',
       'NOMBRE_GENERICO',
       'DCI',
       'GENERIC_NAME',
       'PRINCIPIO_ACTIVO',
+      'NOMBRE_PRODUCTO',
     ]);
     const commercialName =
       pickColumn(item.map, ['NOMBRE_COMERCIAL', 'COMERCIAL', 'MARCA', 'COMMERCIAL_NAME']) || null;
-    const presentation = pickColumn(item.map, ['PRESENTACION', 'PRESENTATION']) || null;
-    const concentration = pickColumn(item.map, ['CONCENTRACION', 'CONCENTRATION']);
-    const pharmaceuticalForm = pickColumn(item.map, [
-      'FORMA_FARMACEUTICA',
-      'FORMA',
-      'PHARMACEUTICAL_FORM',
-    ]);
+    const presentation =
+      pickColumn(item.map, ['PRESENTACION', 'PRESENTATION', 'DETALLE_MEMO']) || null;
+    const concentration =
+      pickColumn(item.map, ['CONCENTRACION', 'CONCENTRATION']) ||
+      (pickColumn(item.map, ['NOMBRE_PRODUCTO']) ? 'Estándar' : '');
+    const pharmaceuticalForm =
+      pickColumn(item.map, ['FORMA_FARMACEUTICA', 'FORMA', 'PHARMACEUTICAL_FORM']) ||
+      (pickColumn(item.map, ['NOMBRE_PRODUCTO']) ? 'Producto farmacéutico' : '');
     const administrationRoute =
       pickColumn(item.map, ['VIA', 'VIA_ADMINISTRACION', 'ADMINISTRATION_ROUTE']) || 'Oral';
-    const rawCode = pickColumn(item.map, ['CODIGO', 'CODE', 'CODIGO_DIGEMID', 'CODIGO_MED']);
     const isControlled = parseBooleanCell(
       pickColumn(item.map, ['CONTROLADO', 'IS_CONTROLLED']),
-      false,
+      rawCatName === 'MEDICAMENTOS CONTROLADOS',
     );
 
     if (!genericName) {

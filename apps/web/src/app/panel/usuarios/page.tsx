@@ -25,6 +25,7 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { PageHeader } from '@/components/ui/page-header';
+import { PasswordInput } from '@/components/ui/password-input';
 import { Select } from '@/components/ui/select';
 import { type AdminUserRecord, type UserSessionRecord, clinicalApi } from '@/lib/clinical-api';
 
@@ -35,13 +36,7 @@ const createUserSchema = z.object({
   lastName: z.string().trim().min(2, 'Ingrese apellido paterno'),
   secondLastName: z.string().trim().optional(),
   phone: z.string().trim().optional(),
-  temporaryPassword: z
-    .string()
-    .min(10, 'Mínimo 10 caracteres')
-    .regex(/[A-Z]/, 'Debe incluir mayúscula')
-    .regex(/[a-z]/, 'Debe incluir minúscula')
-    .regex(/[0-9]/, 'Debe incluir número')
-    .regex(/[^A-Za-z0-9]/, 'Debe incluir símbolo'),
+  temporaryPassword: z.string().min(6, 'Mínimo 6 caracteres').max(128),
 });
 
 type CreateUserValues = z.infer<typeof createUserSchema>;
@@ -448,11 +443,10 @@ export default function UsersPage(): React.JSX.Element {
                 <Input {...createForm.register('phone')} />
               </div>
               <div className="space-y-1 sm:col-span-2">
-                <Label>Contraseña temporal segura</Label>
-                <Input
-                  type="password"
+                <Label>Contraseña temporal (mín. 6 caracteres)</Label>
+                <PasswordInput
                   {...createForm.register('temporaryPassword')}
-                  placeholder="Mín. 10 caracteres, mayúscula, minúscula, número y símbolo"
+                  placeholder="Ej. cusco123 (mínimo 6 caracteres)"
                 />
                 {createForm.formState.errors.temporaryPassword ? (
                   <p className="text-xs text-red-600">

@@ -6,6 +6,8 @@ import { useQuery } from '@tanstack/react-query';
 import type { ColumnDef } from '@tanstack/react-table';
 import {
   AlertTriangle,
+  ChevronLeft,
+  ChevronRight,
   Download,
   Eye,
   FileHeart,
@@ -37,7 +39,9 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { EmptyState } from '@/components/ui/empty-state';
+import { Input } from '@/components/ui/input';
 import { PageHeader } from '@/components/ui/page-header';
+import { Select } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { type ConsultationDetailRecord, type PatientRecord, clinicalApi } from '@/lib/clinical-api';
 import { PatientQuickPicker } from '../agenda/components/PatientQuickPicker';
@@ -49,6 +53,8 @@ function ClinicalHistoryContent(): React.JSX.Element {
   const [selectedPatient, setSelectedPatient] = React.useState<PatientRecord | null>(null);
   const [inspectConsultation, setInspectConsultation] =
     React.useState<ConsultationDetailRecord | null>(null);
+  const [selectedAttentionIndex, setSelectedAttentionIndex] = React.useState(0);
+  const [attentionDateFilter, setAttentionDateFilter] = React.useState('');
   const [printReportOpen, setPrintReportOpen] = React.useState(false);
   const [actionError, setActionError] = React.useState<string | null>(null);
 
@@ -191,6 +197,24 @@ function ClinicalHistoryContent(): React.JSX.Element {
     ? history.antecedents.personal.length + history.antecedents.family.length
     : 0;
 
+  const filteredAttentions = React.useMemo(() => {
+    const list = history?.previousConsultations ?? [];
+    if (!attentionDateFilter.trim()) return list;
+    return list.filter((c) => c.startedAt.startsWith(attentionDateFilter.trim()));
+  }, [history?.previousConsultations, attentionDateFilter]);
+
+  const activeAttention =
+    filteredAttentions[Math.min(selectedAttentionIndex, Math.max(0, filteredAttentions.length - 1))] ??
+    null;
+
+  React.useEffect(() => {
+    setSelectedAttentionIndex(0);
+  }, [activePatientId, attentionDateFilter]);
+
+  const detailedAgeText = history
+    ? `${history.patient.calculatedAge.years} años, ${history.patient.calculatedAge.months} meses, ${history.patient.calculatedAge.days} días`
+    : '—';
+
   return (
     <div className="space-y-6">
       <PageHeader
@@ -235,8 +259,12 @@ function ClinicalHistoryContent(): React.JSX.Element {
                   <Badge variant="default">{history.patient.medicalRecordNumber}</Badge>
                 </div>
                 <CardDescription>
-                  {history.patient.calculatedAge.label} · Sexo: {history.patient.biologicalSex} ·
-                  Grupo sanguíneo: {history.patient.bloodType ?? 'No registrado'}
+                  Edad detallada: <strong>{detailedAgeText}</strong> · Sexo:{' '}
+                  {history.patient.biologicalSex} · Grupo sanguíneo:{' '}
+                  {history.patient.bloodType ?? 'No registrado'}
+                  {history.patient.primaryIdentifier
+                    ? ` · ${history.patient.primaryIdentifier.identifierType}: ${history.patient.primaryIdentifier.identifierNumber}`
+                    : ''}
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-2 text-xs text-muted-foreground">
@@ -330,6 +358,284 @@ function ClinicalHistoryContent(): React.JSX.Element {
                   </LineChart>
                 </ResponsiveContainer>
               </CardContent>
+            </Card>
+          ) : null}
+
+          {/* Visor de Acto Médico (Referencia SGSS EsSalud): navegación Anterior/Siguiente, fecha, acordeones y trazabilidad */}
+          {history.previousConsultations.length > 0 ? (
+            <Card className="border-[#163F73]/25">
+              <CardHeader className="space-y-3 border-b border-border bg-[#F7FAFC]/80 pb-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <CardTitle className="text-base text-[#163F73]">
+                      Visualizador de Atenciones del Acto Médico (Formato Clínico Estructurado)
+                    </CardTitle>
+                    <CardDescription>
+                      Navegue por número de atención o fecha con secciones clínicas colapsables y
+                      sello de auditoría por bloque.
+                    </CardDescription>
+                  </div>
+                  {activeAttention ? (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => void handleInspect(activeAttention.id)}
+                    >
+                      <Printer className="mr-1.5 h-3.5 w-3.5" />
+                      Informe / Imprimir
+                    </Button>
+                  ) : null}
+                </div>
+
+                {/* Barra de navegación SGSS: Anterior / Selector N° Atención / Siguiente / Filtro Fecha */}
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={selectedAttentionIndex <= 0}
+                    onClick={() => setSelectedAttentionIndex((i) => Math.max(0, i - 1))}
+                  >
+                    <ChevronLeft className="h-4 w-4" />
+                    Anterior
+                  </Button>
+                  <Select
+                    className="h-8 w-64 text-xs"
+                    value={String(
+                      Math.min(selectedAttentionIndex, Math.max(0, filteredAttentions.length - 1)),
+                    )}
+                    onChange={(e) => setSelectedAttentionIndex(Number(e.target.value))}
+                  >
+                    {filteredAttentions.length === 0 ? (
+                      <option value="0">Sin atenciones para esa fecha</option>
+                    ) : (
+                      filteredAttentions.map((c, idx) => (
+                        <option key={c.id} value={String(idx)}>
+                          #{filteredAttentions.length - idx} · {c.consultationCode} (
+                          {c.startedAt.slice(0, 10)}) — {c.specialty.name}
+                        </option>
+                      ))
+                    )}
+                  </Select>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={selectedAttentionIndex >= filteredAttentions.length - 1}
+                    onClick={() =>
+                      setSelectedAttentionIndex((i) =>
+                        Math.min(filteredAttentions.length - 1, i + 1),
+                      )
+                    }
+                  >
+                    Siguiente
+                    <ChevronRight className="h-4 w-4" />
+                  </Button>
+                  <div className="ml-auto flex items-center gap-1.5">
+                    <span className="text-xs text-muted-foreground">Fecha:</span>
+                    <Input
+                      type="date"
+                      className="h-8 w-36 text-xs"
+                      value={attentionDateFilter}
+                      onChange={(e) => setAttentionDateFilter(e.target.value)}
+                    />
+                    {attentionDateFilter ? (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => setAttentionDateFilter('')}
+                      >
+                        Todas
+                      </Button>
+                    ) : null}
+                  </div>
+                </div>
+              </CardHeader>
+
+              {activeAttention ? (
+                <CardContent className="space-y-3 pt-4 text-xs">
+                  {/* Cabecera administrativa del Acto de Salud */}
+                  <div className="grid gap-2 rounded-lg border border-border bg-muted/30 p-3 sm:grid-cols-4">
+                    <div>
+                      <p className="text-[10px] font-bold uppercase text-muted-foreground">
+                        ID Acto de Salud
+                      </p>
+                      <p className="font-mono font-semibold text-[#163F73]">
+                        {activeAttention.consultationCode}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-[10px] font-bold uppercase text-muted-foreground">
+                        Fecha y Hora
+                      </p>
+                      <p className="font-mono">
+                        {activeAttention.startedAt.slice(0, 16).replace('T', ' ')}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-[10px] font-bold uppercase text-muted-foreground">
+                        Área / Servicio
+                      </p>
+                      <p className="font-medium">
+                        Consulta Externa · {activeAttention.specialty.name}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-[10px] font-bold uppercase text-muted-foreground">
+                        Profesional Asistencial
+                      </p>
+                      <p className="font-medium">
+                        {activeAttention.doctor.fullName} (CMP {activeAttention.doctor.cmpNumber})
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Acordeones colapsables SGSS */}
+                  <details open className="rounded-lg border border-border bg-white p-3">
+                    <summary className="flex cursor-pointer items-center justify-between font-semibold text-[#163F73]">
+                      <span>1. Anamnesis / Motivo de Consulta</span>
+                      <span className="font-mono text-[10px] font-normal text-muted-foreground">
+                        Auditoría: {activeAttention.doctor.fullName} ·{' '}
+                        {activeAttention.startedAt.slice(0, 16).replace('T', ' ')}
+                      </span>
+                    </summary>
+                    <p className="mt-2 whitespace-pre-wrap text-foreground">
+                      {activeAttention.anamnesis ||
+                        activeAttention.soap.subjective ||
+                        activeAttention.chiefComplaint ||
+                        'Sin registro de anamnesis.'}
+                    </p>
+                  </details>
+
+                  <details open className="rounded-lg border border-border bg-white p-3">
+                    <summary className="flex cursor-pointer items-center justify-between font-semibold text-[#163F73]">
+                      <span>2. Signos Vitales y Antropometría</span>
+                      <span className="font-mono text-[10px] font-normal text-muted-foreground">
+                        {activeAttention.latestVitalSign
+                          ? `Registrado: ${activeAttention.latestVitalSign.recordedAt.slice(0, 16).replace('T', ' ')}`
+                          : 'Sin toma registrada'}
+                      </span>
+                    </summary>
+                    {activeAttention.latestVitalSign ? (
+                      <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
+                        <div className="rounded border bg-[#EDF7F8] p-2">
+                          <span className="text-[10px] text-muted-foreground">Peso:</span>{' '}
+                          <strong className="text-[#163F73]">
+                            {activeAttention.latestVitalSign.weightKg ?? '—'} kg
+                          </strong>
+                        </div>
+                        <div className="rounded border bg-[#EDF7F8] p-2">
+                          <span className="text-[10px] text-muted-foreground">Talla:</span>{' '}
+                          <strong className="text-[#163F73]">
+                            {activeAttention.latestVitalSign.heightCm ?? '—'} cm
+                          </strong>
+                        </div>
+                        <div className="rounded border bg-muted/20 p-2">
+                          <span className="text-[10px] text-muted-foreground">PA:</span>{' '}
+                          <strong>
+                            {activeAttention.latestVitalSign.systolicBpMmhg ?? '—'}/
+                            {activeAttention.latestVitalSign.diastolicBpMmhg ?? '—'} mmHg
+                          </strong>
+                        </div>
+                        <div className="rounded border bg-muted/20 p-2">
+                          <span className="text-[10px] text-muted-foreground">FC / Temp / SpO₂:</span>{' '}
+                          <strong>
+                            {activeAttention.latestVitalSign.heartRateBpm ?? '—'} lpm ·{' '}
+                            {activeAttention.latestVitalSign.temperatureCelsius ?? '—'} °C ·{' '}
+                            {activeAttention.latestVitalSign.oxygenSaturationPct ?? '—'}%
+                          </strong>
+                        </div>
+                      </div>
+                    ) : (
+                      <p className="mt-2 text-muted-foreground">
+                        No se registraron signos vitales en esta atención.
+                      </p>
+                    )}
+                  </details>
+
+                  <details open className="rounded-lg border border-border bg-white p-3">
+                    <summary className="flex cursor-pointer items-center justify-between font-semibold text-[#163F73]">
+                      <span>3. Examen Clínico y Nota de Evolución (SOAP)</span>
+                      <span className="font-mono text-[10px] font-normal text-muted-foreground">
+                        Estado: {activeAttention.isFinalized ? 'Firmado' : activeAttention.status}
+                        {activeAttention.signedAt
+                          ? ` · ${activeAttention.signedAt.slice(0, 16).replace('T', ' ')}`
+                          : ''}
+                      </span>
+                    </summary>
+                    <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                      <div className="rounded border p-2.5">
+                        <p className="text-[10px] font-bold uppercase text-muted-foreground">
+                          O) Objetivo / Examen Clínico
+                        </p>
+                        <p className="mt-1 whitespace-pre-wrap">
+                          {activeAttention.physicalExam || activeAttention.soap.objective || '—'}
+                        </p>
+                      </div>
+                      <div className="rounded border p-2.5">
+                        <p className="text-[10px] font-bold uppercase text-muted-foreground">
+                          A) Apreciación Clínica
+                        </p>
+                        <p className="mt-1 whitespace-pre-wrap">
+                          {activeAttention.assessment || activeAttention.soap.assessment || '—'}
+                        </p>
+                      </div>
+                    </div>
+                  </details>
+
+                  <details open className="rounded-lg border border-border bg-white p-3">
+                    <summary className="flex cursor-pointer items-center justify-between font-semibold text-[#163F73]">
+                      <span>4. Diagnósticos CIE-10 ({activeAttention.diagnoses.length})</span>
+                    </summary>
+                    {activeAttention.diagnoses.length === 0 ? (
+                      <p className="mt-2 text-muted-foreground">Sin diagnósticos registrados.</p>
+                    ) : (
+                      <div className="mt-2 overflow-hidden rounded border">
+                        <table className="w-full text-left text-xs">
+                          <thead className="bg-muted/50 text-[10px] uppercase">
+                            <tr>
+                              <th className="w-24 px-2.5 py-1.5">Código CIE-10</th>
+                              <th className="px-2.5 py-1.5">Descripción</th>
+                              <th className="w-28 px-2.5 py-1.5 text-right">Tipo</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {activeAttention.diagnoses.map((d) => (
+                              <tr key={d.id} className="border-t">
+                                <td className="px-2.5 py-1.5 font-mono font-bold text-[#163F73]">
+                                  {d.code}
+                                </td>
+                                <td className="px-2.5 py-1.5">{d.description}</td>
+                                <td className="px-2.5 py-1.5 text-right font-semibold uppercase">
+                                  {d.diagnosisTypeLabel}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </details>
+
+                  <details open className="rounded-lg border border-border bg-white p-3">
+                    <summary className="flex cursor-pointer items-center justify-between font-semibold text-[#163F73]">
+                      <span>5. Plan de Trabajo y Seguimiento</span>
+                    </summary>
+                    <p className="mt-2 whitespace-pre-wrap text-foreground">
+                      {activeAttention.clinicalPlan ||
+                        activeAttention.soap.plan ||
+                        'Sin plan de trabajo registrado.'}
+                    </p>
+                    {activeAttention.recommendations ? (
+                      <p className="mt-2 rounded bg-amber-50 p-2 text-amber-900">
+                        <strong>Recomendaciones / Signos de alarma:</strong>{' '}
+                        {activeAttention.recommendations}
+                      </p>
+                    ) : null}
+                  </details>
+                </CardContent>
+              ) : null}
             </Card>
           ) : null}
 

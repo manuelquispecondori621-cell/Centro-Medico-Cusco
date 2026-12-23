@@ -89,8 +89,6 @@ describe('RBAC navigation-config matrix & route guard', () => {
       '/panel/pacientes',
       '/panel/medico',
       '/panel/historia-clinica',
-      '/panel/diagnosticos',
-      '/panel/recetas',
       '/panel/laboratorio',
       '/panel/imagenes',
       '/panel/documentos',

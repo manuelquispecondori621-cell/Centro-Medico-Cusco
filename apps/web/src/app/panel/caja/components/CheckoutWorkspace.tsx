@@ -1,8 +1,7 @@
 'use client';
 
 import * as React from 'react';
-import { Plus, Printer, Receipt, RotateCcw, Trash2, XCircle } from 'lucide-react';
-import { PrintableDocumentModal } from '@/components/documents/PrintableDocumentModal';
+import { Plus, Printer, Receipt, RotateCcw, Search, Trash2, XCircle } from 'lucide-react';
 import { Alert } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -10,6 +9,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
+  type CashAttentionLookupResult,
   type DoctorRecord,
   type FinancialObligationItem,
   type PatientRecord,
@@ -19,6 +19,7 @@ import {
   clinicalApi,
 } from '@/lib/clinical-api';
 import { formatCentsPen, tryParseCents } from '../money-ui';
+import { ReceiptPrintModal } from './ReceiptPrintModal';
 
 interface PaymentLegDraft {
   id: string;
@@ -28,6 +29,7 @@ interface PaymentLegDraft {
 }
 
 interface Props {
+  initialLookupCode?: string;
   activeClosureId: string | null;
   paymentMethods: PaymentMethodItem[];
   tariff: TariffServiceItem[];
@@ -39,6 +41,7 @@ interface Props {
 }
 
 export function CheckoutWorkspace({
+  initialLookupCode = '',
   activeClosureId,
   paymentMethods,
   tariff,
@@ -48,6 +51,11 @@ export function CheckoutWorkspace({
   payments,
   onRefresh,
 }: Props): React.JSX.Element {
+  // Vínculo Atención <-> Caja: búsqueda rápida por N° de atención / Ticket / HC / DNI
+  const [lookupCode, setLookupCode] = React.useState(initialLookupCode);
+  const [lookupResult, setLookupResult] = React.useState<CashAttentionLookupResult | null>(null);
+  const [lookingUp, setLookingUp] = React.useState(false);
+
   // New direct sale / obligation form
   const [salePatientId, setSalePatientId] = React.useState('');
   const [saleServiceId, setSaleServiceId] = React.useState('');
@@ -58,6 +66,11 @@ export function CheckoutWorkspace({
 
   // Selected obligation for combined / partial payment
   const [selectedObligationId, setSelectedObligationId] = React.useState<string | null>(null);
+  const [receiptType, setReceiptType] = React.useState<'NOTA_VENTA' | 'BOLETA' | 'FACTURA'>(
+    'NOTA_VENTA',
+  );
+  const [payerDocNumber, setPayerDocNumber] = React.useState('');
+  const [payerName, setPayerName] = React.useState('');
   const [legs, setLegs] = React.useState<PaymentLegDraft[]>([
     { id: 'leg-1', paymentMethodCode: 'CASH', amountPen: '', externalReference: '' },
   ]);
@@ -145,6 +158,54 @@ export function CheckoutWorkspace({
     selectForPayment(res.data);
   }
 
+  const handleLookupAttention = React.useCallback(
+    async (rawCode?: string): Promise<void> => {
+      const code = (rawCode ?? lookupCode).trim();
+      if (!code) return;
+      setLookingUp(true);
+      setFeedback(null);
+      const res = await clinicalApi.lookupAttentionForCash(code);
+      setLookingUp(false);
+      if (!res.ok || !res.data) {
+        setLookupResult(null);
+        setFeedback({
+          variant: 'error',
+          text: res.error ?? `No se encontró atención ni paciente para "${code}".`,
+        });
+        return;
+      }
+      const data = res.data;
+      setLookupResult(data);
+      setSalePatientId(data.patient.id);
+      setPayerName(data.patient.fullName);
+      setPayerDocNumber(data.patient.primaryIdentifier?.identifierNumber ?? '');
+      if (data.appointment?.doctor?.id) {
+        setSaleDoctorId(data.appointment.doctor.id);
+      }
+      if (data.suggestedService?.id) {
+        setSaleServiceId(data.suggestedService.id);
+      }
+      if (data.pendingObligations.length > 0) {
+        selectForPayment(data.pendingObligations[0]!);
+      }
+      setFeedback({
+        variant: 'success',
+        text: `Datos cargados automáticamente: ${data.patient.fullName} (${data.patient.medicalRecordNumber})${
+          data.appointment ? ` · Atención ${data.appointment.appointmentCode}` : ''
+        }.`,
+      });
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [lookupCode, paymentMethods],
+  );
+
+  React.useEffect(() => {
+    if (initialLookupCode.trim()) {
+      void handleLookupAttention(initialLookupCode);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialLookupCode]);
+
   async function handlePayObligation(e: React.FormEvent): Promise<void> {
     e.preventDefault();
     if (!selectedObligation) return;
@@ -153,6 +214,9 @@ export function CheckoutWorkspace({
     const res = await clinicalApi.payObligation(selectedObligation.id, {
       cashClosureId: activeClosureId ?? undefined,
       idempotencyKey: idempotencyKey.trim() || undefined,
+      receiptType,
+      ...(payerDocNumber.trim() ? { payerDocumentNumber: payerDocNumber.trim() } : {}),
+      ...(payerName.trim() ? { payerName: payerName.trim() } : {}),
       legs: legs.map((l) => ({
         paymentMethodCode: l.paymentMethodCode,
         amountPen: l.amountPen.trim(),
@@ -176,6 +240,9 @@ export function CheckoutWorkspace({
     });
     if (res.data.obligation.obligationStatus === 'PAID') {
       setSelectedObligationId(null);
+    }
+    if (res.data.payments[0]) {
+      setPrintPayment(res.data.payments[0]);
     }
     await onRefresh();
   }
@@ -217,6 +284,74 @@ export function CheckoutWorkspace({
   return (
     <div className="space-y-4">
       {feedback ? <Alert variant={feedback.variant}>{feedback.text}</Alert> : null}
+
+      {/* Vínculo Atención <-> Caja: búsqueda en 1 paso por N° Atención, Ticket, HC o DNI */}
+      <Card className="border-[#163F73]/25 bg-[#F7FAFC]">
+        <CardHeader className="pb-2">
+          <CardTitle className="text-base text-[#163F73]">
+            Cobro Rápido por N° de Atención / Ticket / HC / DNI
+          </CardTitle>
+          <CardDescription>
+            Ingrese el código generado en recepción (ej. CIT-..., T-001, HC-... o DNI) para jalar
+            automáticamente los datos del paciente, médico y tarifa sugerida.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void handleLookupAttention();
+            }}
+            className="flex flex-wrap gap-2"
+          >
+            <Input
+              value={lookupCode}
+              onChange={(e) => setLookupCode(e.target.value)}
+              placeholder="Ej. CIT-20261223-A1B2C3, T-001, HC-2026-123456 o DNI..."
+              className="max-w-md bg-white font-mono text-sm"
+            />
+            <Button
+              type="submit"
+              disabled={lookingUp || !lookupCode.trim()}
+              className="bg-[#163F73] text-white hover:bg-[#0E2C52]"
+            >
+              <Search className="mr-1.5 h-4 w-4" />
+              {lookingUp ? 'Buscando...' : 'Jalar datos del paciente'}
+            </Button>
+          </form>
+
+          {lookupResult ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#B8DFE4] bg-white px-3.5 py-2.5 text-xs">
+              <div className="space-y-0.5">
+                <p className="font-bold text-[#142638]">
+                  {lookupResult.patient.fullName}{' '}
+                  <span className="font-mono font-normal text-[#163F73]">
+                    ({lookupResult.patient.medicalRecordNumber})
+                  </span>
+                </p>
+                <p className="text-[#536778]">
+                  {lookupResult.patient.primaryIdentifier
+                    ? `${lookupResult.patient.primaryIdentifier.identifierType}: ${lookupResult.patient.primaryIdentifier.identifierNumber}`
+                    : 'Sin documento'}{' '}
+                  {lookupResult.appointment
+                    ? `· Atención: ${lookupResult.appointment.appointmentCode}${
+                        lookupResult.appointment.ticketNumber
+                          ? ` (${lookupResult.appointment.ticketNumber})`
+                          : ''
+                      } · ${lookupResult.appointment.specialty.name} · ${lookupResult.appointment.doctor.fullName}`
+                    : ''}
+                </p>
+              </div>
+              {lookupResult.suggestedService ? (
+                <Badge variant="success">
+                  Tarifa sugerida: {lookupResult.suggestedService.name} — S/{' '}
+                  {lookupResult.suggestedService.basePricePen}
+                </Badge>
+              ) : null}
+            </div>
+          ) : null}
+        </CardContent>
+      </Card>
 
       <div className="grid gap-4 lg:grid-cols-2">
         {/* Crear venta directa / obligación */}
@@ -346,6 +481,44 @@ export function CheckoutWorkspace({
                     </span>
                   </div>
                   <Badge variant="warning">Saldo: S/ {selectedObligation.pendingAmountPen}</Badge>
+                </div>
+
+                {/* Tipo de Comprobante (Nota de Venta / Boleta / Factura) */}
+                <div className="grid gap-2 sm:grid-cols-3">
+                  <div className="space-y-1">
+                    <Label className="text-xs">Tipo de comprobante</Label>
+                    <select
+                      className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm"
+                      value={receiptType}
+                      onChange={(e) =>
+                        setReceiptType(e.target.value as 'NOTA_VENTA' | 'BOLETA' | 'FACTURA')
+                      }
+                    >
+                      <option value="NOTA_VENTA">Nota de Venta (Ticket 80mm / A4)</option>
+                      <option value="BOLETA">Boleta de Venta (Interna)</option>
+                      <option value="FACTURA">Factura (Interna con RUC)</option>
+                    </select>
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-xs">
+                      {receiptType === 'FACTURA' ? 'RUC Cliente' : 'DNI / Doc. (opcional)'}
+                    </Label>
+                    <Input
+                      value={payerDocNumber}
+                      onChange={(e) => setPayerDocNumber(e.target.value)}
+                      placeholder={receiptType === 'FACTURA' ? '11 dígitos RUC' : 'DNI paciente'}
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-xs">
+                      {receiptType === 'FACTURA' ? 'Razón Social' : 'Nombre en comprobante'}
+                    </Label>
+                    <Input
+                      value={payerName}
+                      onChange={(e) => setPayerName(e.target.value)}
+                      placeholder="Nombre o razón social"
+                    />
+                  </div>
                 </div>
 
                 <div className="space-y-2">
@@ -648,80 +821,7 @@ export function CheckoutWorkspace({
         </CardContent>
       </Card>
 
-      {printPayment ? (
-        <PrintableDocumentModal
-          open={Boolean(printPayment)}
-          onOpenChange={(o) => !o && setPrintPayment(null)}
-          documentTypeLabel="COMPROBANTE INTERNO DE PAGO"
-          documentCode={printPayment.paymentNumber}
-          issuedAtLabel={`Fecha de pago: ${printPayment.paidAt.slice(0, 16).replace('T', ' ')}`}
-          footerNote="Comprobante interno de control de caja — Centro Médico Cusco. No sustituye comprobante de pago electrónico SUNAT."
-        >
-          <div className="print-avoid-break grid gap-3 rounded-lg border border-[#D6E1E8] bg-[#F7FAFC] p-3.5 text-xs sm:grid-cols-2">
-            <div>
-              <p className="text-[10px] font-bold uppercase tracking-wider text-[#7A8D9C]">
-                Método de pago
-              </p>
-              <p className="mt-0.5 font-bold text-[#163F73]">{printPayment.paymentMethodName}</p>
-            </div>
-            <div>
-              <p className="text-[10px] font-bold uppercase tracking-wider text-[#7A8D9C]">
-                Estado del movimiento
-              </p>
-              <span className="mt-0.5 inline-block rounded border border-[#B8DFE4] bg-[#EDF7F8] px-2 py-0.5 text-[10.5px] font-bold uppercase tracking-wider text-[#163F73]">
-                {printPayment.status}
-              </span>
-            </div>
-            <div>
-              <p className="text-[10px] font-bold uppercase tracking-wider text-[#7A8D9C]">
-                Referencia externa
-              </p>
-              <p className="mt-0.5 font-mono text-[#142638]">
-                {printPayment.externalReference ?? '—'}
-              </p>
-            </div>
-            <div>
-              <p className="text-[10px] font-bold uppercase tracking-wider text-[#7A8D9C]">
-                Moneda
-              </p>
-              <p className="mt-0.5 font-semibold text-[#142638]">Soles Peruanos (PEN)</p>
-            </div>
-          </div>
-
-          <div className="print-avoid-break overflow-hidden rounded-lg border border-[#D6E1E8]">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-[#163F73] text-[10.5px] uppercase tracking-wider text-white">
-                <tr>
-                  <th className="px-3.5 py-2.5 font-bold">Concepto de Caja</th>
-                  <th className="px-3.5 py-2.5 text-right font-bold">Importe (PEN)</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr className="border-t border-[#E7EEF3]">
-                  <td className="px-3.5 py-2.5 text-[#142638]">Importe cobrado</td>
-                  <td className="px-3.5 py-2.5 text-right font-mono font-semibold text-[#142638] tabular-nums">
-                    S/ {printPayment.totalAmountPen}
-                  </td>
-                </tr>
-                <tr className="border-t border-[#E7EEF3]">
-                  <td className="px-3.5 py-2.5 text-[#536778]">Devoluciones aplicadas</td>
-                  <td className="px-3.5 py-2.5 text-right font-mono text-[#536778] tabular-nums">
-                    S/ {printPayment.refundedAmountPen}
-                  </td>
-                </tr>
-                <tr className="border-t-2 border-[#163F73] bg-[#EDF7F8]">
-                  <td className="px-3.5 py-3 text-xs font-bold uppercase tracking-wider text-[#163F73]">
-                    Importe Neto Recibido
-                  </td>
-                  <td className="px-3.5 py-3 text-right font-mono text-base font-bold text-[#163F73] tabular-nums">
-                    S/ {printPayment.netAmountPen}
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        </PrintableDocumentModal>
-      ) : null}
+      <ReceiptPrintModal payment={printPayment} onClose={() => setPrintPayment(null)} />
     </div>
   );
 }
