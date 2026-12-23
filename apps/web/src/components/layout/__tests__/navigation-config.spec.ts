@@ -87,6 +87,7 @@ describe('RBAC navigation-config matrix & route guard', () => {
     expect(hrefs).toEqual([
       '/panel/dashboard',
       '/panel/pacientes',
+      '/panel/triaje',
       '/panel/medico',
       '/panel/historia-clinica',
       '/panel/laboratorio',
@@ -157,6 +158,7 @@ describe('RBAC navigation-config matrix & route guard', () => {
       '/panel/dashboard',
       '/panel/cola-espera',
       '/panel/pacientes',
+      '/panel/triaje',
       '/panel/laboratorio',
       '/panel/imagenes',
       '/panel/documentos',

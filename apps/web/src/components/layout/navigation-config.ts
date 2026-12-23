@@ -11,6 +11,7 @@ import {
   FileHeart,
   FileText,
   FlaskConical,
+  HeartPulse,
   LayoutDashboard,
   type LucideIcon,
   ScanLine,
@@ -97,6 +98,14 @@ export const PANEL_NAV_GROUPS: NavGroupConfig[] = [
     id: 'clinica',
     label: 'Atención Clínica',
     items: [
+      {
+        href: '/panel/triaje',
+        label: 'Triaje',
+        icon: HeartPulse,
+        group: 'Atención Clínica',
+        keywords: ['triaje', 'signos vitales', 'peso', 'talla', 'temperatura', 'presión'],
+        requiredAnyPermissions: ['vital_signs.write'],
+      },
       {
         href: '/panel/medico',
         label: 'Consultorio médico',
