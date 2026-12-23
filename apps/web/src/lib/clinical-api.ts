@@ -921,7 +921,7 @@ export interface PatientClinicalHistoryResponse {
 
 export const clinicalApi = {
   getLoginCaptcha: () =>
-    apiFetch<{ captchaToken: string; question: string; expiresInSeconds: number }>('/auth/captcha'),
+    apiFetch<{ captchaToken: string; expiresInSeconds: number }>('/auth/captcha'),
 
   login: (payload: {
     username: string;

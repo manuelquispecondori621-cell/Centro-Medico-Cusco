@@ -28,9 +28,12 @@ export class LoginDto {
   @MaxLength(300)
   captchaToken?: string;
 
-  @ApiPropertyOptional({ example: '9', description: 'Respuesta numérica al reto anti-robot' })
+  @ApiPropertyOptional({
+    example: 'HUMAN_VERIFIED',
+    description: 'Confirmación de verificación humana ("No soy un robot")',
+  })
   @IsOptional()
   @IsString()
-  @MaxLength(20)
+  @MaxLength(60)
   captchaAnswer?: string;
 }

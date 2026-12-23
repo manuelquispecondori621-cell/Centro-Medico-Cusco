@@ -4,7 +4,7 @@ import * as React from 'react';
 import { useRouter } from 'next/navigation';
 import { zodResolver } from '@/lib/zod-form-resolver';
 import { useQueryClient } from '@tanstack/react-query';
-import { KeyRound, Lock, RefreshCw, ShieldCheck, Stethoscope, Wallet } from 'lucide-react';
+import { Check, KeyRound, Loader2, Lock, ShieldCheck, Stethoscope, Wallet } from 'lucide-react';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
 import { BrandLogo } from '@/components/brand';
@@ -23,7 +23,6 @@ import { clinicalApi } from '@/lib/clinical-api';
 const loginSchema = z.object({
   username: z.string().trim().min(2, 'Ingrese su nombre de usuario'),
   password: z.string().min(1, 'Ingrese su contraseña'),
-  captchaAnswer: z.string().trim().min(1, 'Responda la verificación anti-robot'),
   workstationName: z.string().trim().max(100).optional(),
 });
 
@@ -62,11 +61,11 @@ export default function LoginPage(): React.JSX.Element {
   const [mustChange, setMustChange] = React.useState(false);
   const [currentPassword, setCurrentPassword] = React.useState('');
   const [error, setError] = React.useState<string | null>(null);
-  const [captcha, setCaptcha] = React.useState<{
-    captchaToken: string;
-    question: string;
-  } | null>(null);
-  const [loadingCaptcha, setLoadingCaptcha] = React.useState(false);
+  const [captchaToken, setCaptchaToken] = React.useState<string | null>(null);
+  const [captchaStatus, setCaptchaStatus] = React.useState<'idle' | 'verifying' | 'verified'>(
+    'idle',
+  );
+  const [captchaError, setCaptchaError] = React.useState<string | null>(null);
 
   const [recoveryOpen, setRecoveryOpen] = React.useState(false);
   const [recoveryFeedback, setRecoveryFeedback] = React.useState<{
@@ -76,25 +75,30 @@ export default function LoginPage(): React.JSX.Element {
 
   const loginForm = useForm<LoginValues>({
     resolver: zodResolver(loginSchema),
-    defaultValues: { username: '', password: '', captchaAnswer: '', workstationName: '' },
+    defaultValues: { username: '', password: '', workstationName: '' },
   });
 
-  const loadCaptcha = React.useCallback(async (): Promise<void> => {
-    setLoadingCaptcha(true);
-    const res = await clinicalApi.getLoginCaptcha();
-    setLoadingCaptcha(false);
-    if (res.ok && res.data) {
-      setCaptcha({
-        captchaToken: res.data.captchaToken,
-        question: res.data.question,
-      });
-      loginForm.setValue('captchaAnswer', '');
+  async function handleVerifyHuman(): Promise<void> {
+    if (captchaStatus === 'verifying') return;
+    if (captchaStatus === 'verified') {
+      setCaptchaStatus('idle');
+      setCaptchaToken(null);
+      return;
     }
-  }, [loginForm]);
-
-  React.useEffect(() => {
-    void loadCaptcha();
-  }, [loadCaptcha]);
+    setCaptchaError(null);
+    setCaptchaStatus('verifying');
+    const [res] = await Promise.all([
+      clinicalApi.getLoginCaptcha(),
+      new Promise((resolve) => setTimeout(resolve, 420)),
+    ]);
+    if (res.ok && res.data?.captchaToken) {
+      setCaptchaToken(res.data.captchaToken);
+      setCaptchaStatus('verified');
+    } else {
+      setCaptchaStatus('idle');
+      setCaptchaError('No se pudo verificar. Intente nuevamente.');
+    }
+  }
 
   const changeForm = useForm<ChangePasswordValues>({
     resolver: zodResolver(changePasswordSchema),
@@ -113,17 +117,24 @@ export default function LoginPage(): React.JSX.Element {
 
   async function onLoginSubmit(values: LoginValues): Promise<void> {
     setError(null);
+    setCaptchaError(null);
+    if (captchaStatus !== 'verified' || !captchaToken) {
+      setCaptchaError('Marque la casilla "No soy un robot" para continuar.');
+      return;
+    }
+
     const res = await clinicalApi.login({
       username: values.username.trim(),
       password: values.password,
-      captchaToken: captcha?.captchaToken,
-      captchaAnswer: values.captchaAnswer.trim(),
+      captchaToken,
+      captchaAnswer: 'HUMAN_VERIFIED',
       ...(values.workstationName?.trim() ? { workstationName: values.workstationName.trim() } : {}),
     });
 
     if (!res.ok || !res.data) {
       setError(res.error ?? 'No se pudo iniciar sesión. Verifique sus credenciales.');
-      void loadCaptcha();
+      setCaptchaStatus('idle');
+      setCaptchaToken(null);
       return;
     }
 
@@ -331,36 +342,51 @@ export default function LoginPage(): React.JSX.Element {
                     />
                   </FormField>
 
-                  <FormField
-                    label="Verificación anti-robot"
-                    htmlFor="captchaAnswer"
-                    required
-                    error={loginForm.formState.errors.captchaAnswer?.message}
-                  >
-                    <div className="flex items-center gap-2">
-                      <div className="flex h-10 shrink-0 items-center gap-2 rounded-md border border-[#163F73]/25 bg-[#F0F6FA] px-3 text-sm font-bold text-[#163F73]">
-                        <span>{captcha ? captcha.question : 'Cargando suma...'}</span>
-                        <button
-                          type="button"
-                          onClick={() => void loadCaptcha()}
-                          disabled={loadingCaptcha}
-                          title="Cambiar suma"
-                          className="text-[#138092] transition-colors hover:text-[#163F73]"
+                  <div className="space-y-1.5">
+                    <button
+                      type="button"
+                      onClick={() => void handleVerifyHuman()}
+                      className={`flex w-full items-center justify-between rounded-lg border px-3.5 py-3 text-left transition-colors ${
+                        captchaStatus === 'verified'
+                          ? 'border-emerald-400 bg-emerald-50/70'
+                          : captchaError
+                            ? 'border-red-400 bg-red-50/40'
+                            : 'border-[#CBD5E1] bg-[#F8FAFC] hover:border-[#163F73]/50'
+                      }`}
+                    >
+                      <span className="flex items-center gap-3">
+                        <span
+                          className={`flex h-6 w-6 items-center justify-center rounded border-2 transition-colors ${
+                            captchaStatus === 'verified'
+                              ? 'border-emerald-600 bg-emerald-600 text-white'
+                              : 'border-[#94A3B8] bg-white'
+                          }`}
                         >
-                          <RefreshCw
-                            className={`h-3.5 w-3.5 ${loadingCaptcha ? 'animate-spin' : ''}`}
-                          />
-                        </button>
-                      </div>
-                      <Input
-                        id="captchaAnswer"
-                        inputMode="numeric"
-                        autoComplete="off"
-                        placeholder="Respuesta"
-                        {...loginForm.register('captchaAnswer')}
-                      />
-                    </div>
-                  </FormField>
+                          {captchaStatus === 'verifying' ? (
+                            <Loader2 className="h-4 w-4 animate-spin text-[#163F73]" />
+                          ) : captchaStatus === 'verified' ? (
+                            <Check className="h-4 w-4 stroke-[3]" />
+                          ) : null}
+                        </span>
+                        <span className="text-sm font-medium text-[#142638]">
+                          {captchaStatus === 'verifying'
+                            ? 'Verificando...'
+                            : 'No soy un robot'}
+                        </span>
+                      </span>
+                      <span className="flex flex-col items-center text-[10px] text-[#64748B]">
+                        <ShieldCheck
+                          className={`h-5 w-5 ${
+                            captchaStatus === 'verified' ? 'text-emerald-600' : 'text-[#138092]'
+                          }`}
+                        />
+                        <span>reCAPTCHA</span>
+                      </span>
+                    </button>
+                    {captchaError ? (
+                      <p className="text-xs font-medium text-red-600">{captchaError}</p>
+                    ) : null}
+                  </div>
 
                   <FormField label="Estación de trabajo (opcional)" htmlFor="workstation">
                     <Input

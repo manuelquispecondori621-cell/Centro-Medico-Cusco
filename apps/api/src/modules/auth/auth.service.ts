@@ -1,4 +1,4 @@
-import { createHmac, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import {
   BadRequestException,
   ForbiddenException,
@@ -86,20 +86,16 @@ export class AuthService {
     );
   }
 
-  generateLoginCaptcha(): { captchaToken: string; question: string; expiresInSeconds: number } {
-    const a = randomInt(1, 10);
-    const b = randomInt(1, 10);
-    const answer = String(a + b);
+  generateLoginCaptcha(): { captchaToken: string; expiresInSeconds: number } {
     const expiresAt = Date.now() + 5 * 60_000;
-    const nonce = randomBytes(6).toString('hex');
+    const nonce = randomBytes(12).toString('hex');
     const payload = `${expiresAt}.${nonce}`;
     const sig = createHmac('sha256', this.getCaptchaSecret())
-      .update(`${payload}.${answer}`)
+      .update(`${payload}.HUMAN_VERIFIED`)
       .digest('hex');
 
     return {
       captchaToken: `${payload}.${sig}`,
-      question: `¿Cuánto es ${a} + ${b}?`,
       expiresInSeconds: 300,
     };
   }
@@ -110,10 +106,10 @@ export class AuthService {
       return;
     }
 
-    if (!captchaToken || !captchaAnswer?.trim()) {
+    if (!captchaToken || captchaAnswer?.trim() !== 'HUMAN_VERIFIED') {
       throw new BadRequestException({
         error: 'INVALID_CAPTCHA',
-        message: 'Complete la verificación anti-robot (suma simple) para ingresar.',
+        message: 'Marque la casilla "No soy un robot" para ingresar.',
       });
     }
 
@@ -121,7 +117,7 @@ export class AuthService {
     if (parts.length !== 3) {
       throw new BadRequestException({
         error: 'INVALID_CAPTCHA',
-        message: 'Código de verificación inválido. Actualice la suma e intente nuevamente.',
+        message: 'Verificación anti-robot inválida. Vuelva a marcar la casilla.',
       });
     }
 
@@ -130,13 +126,12 @@ export class AuthService {
     if (!Number.isFinite(expiresAt) || Date.now() > expiresAt || !nonce || !providedSig) {
       throw new BadRequestException({
         error: 'CAPTCHA_EXPIRED',
-        message: 'La verificación anti-robot expiró. Actualice la suma e intente nuevamente.',
+        message: 'La verificación anti-robot expiró. Vuelva a marcar la casilla.',
       });
     }
 
-    const normalizedAnswer = captchaAnswer.trim();
     const expectedSig = createHmac('sha256', this.getCaptchaSecret())
-      .update(`${expStr}.${nonce}.${normalizedAnswer}`)
+      .update(`${expStr}.${nonce}.HUMAN_VERIFIED`)
       .digest('hex');
 
     const aBuf = Buffer.from(providedSig, 'utf8');
@@ -144,7 +139,7 @@ export class AuthService {
     if (aBuf.length !== bBuf.length || !timingSafeEqual(aBuf, bBuf)) {
       throw new BadRequestException({
         error: 'INVALID_CAPTCHA',
-        message: 'Respuesta de verificación anti-robot incorrecta. Intente nuevamente.',
+        message: 'Verificación anti-robot inválida. Vuelva a marcar la casilla.',
       });
     }
   }
