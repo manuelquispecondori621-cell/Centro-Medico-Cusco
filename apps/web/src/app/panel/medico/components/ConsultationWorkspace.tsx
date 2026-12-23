@@ -62,6 +62,7 @@ interface ConsultationWorkspaceProps {
   showQueue?: boolean;
   queueCount?: number;
   onToggleQueue?: () => void;
+  onReturnToQueue?: () => void;
   onUpdated: (updated: ConsultationDetailRecord) => void;
   onOpenPrescriptionPdf: (prescriptionId: string) => Promise<void>;
 }
@@ -162,6 +163,7 @@ export function ConsultationWorkspace({
   showQueue = false,
   queueCount = 0,
   onToggleQueue,
+  onReturnToQueue,
   onUpdated,
   onOpenPrescriptionPdf,
 }: ConsultationWorkspaceProps): React.JSX.Element {
@@ -546,25 +548,34 @@ export function ConsultationWorkspace({
       proto.warningSigns ? `Signos de alarma: ${proto.warningSigns}` : null,
     ]
       .filter(Boolean)
-      .join(' ');
+      .join('\n');
 
     setFields((f) => {
-      const pick = (cur: string, sug: string | null | undefined) =>
-        replaceExisting || !cur.trim() ? (sug ?? cur) : cur;
+      const merge = (cur: string, sug: string | null | undefined) => {
+        const cleanSug = (sug ?? '').trim();
+        if (!cleanSug) return cur;
+        if (replaceExisting || !cur.trim()) return cleanSug;
+        if (cur.includes(cleanSug)) return cur;
+        return `${cur.trim()}\n${cleanSug}`;
+      };
       return {
         ...f,
         chiefComplaint: f.chiefComplaint.trim() ? f.chiefComplaint : proto.chiefComplaintText,
-        illnessDuration: pick(f.illnessDuration, proto.illnessDuration),
-        anamnesis: pick(f.anamnesis, proto.anamnesis),
-        physicalExam: pick(f.physicalExam, proto.physicalExam),
-        assessment: pick(f.assessment, proto.assessment),
-        clinicalPlan: pick(f.clinicalPlan, proto.clinicalPlan),
-        recommendations: pick(f.recommendations, fullRecs),
-        nextControlDate: pick(f.nextControlDate, nextDate),
-        soapSubjective: pick(f.soapSubjective, proto.anamnesis),
-        soapObjective: pick(f.soapObjective, proto.physicalExam),
-        soapAssessment: pick(f.soapAssessment, proto.assessment),
-        soapPlan: pick(f.soapPlan, proto.clinicalPlan),
+        illnessDuration:
+          replaceExisting || !f.illnessDuration.trim()
+            ? (proto.illnessDuration ?? f.illnessDuration)
+            : f.illnessDuration,
+        anamnesis: merge(f.anamnesis, proto.anamnesis),
+        physicalExam: merge(f.physicalExam, proto.physicalExam),
+        assessment: merge(f.assessment, proto.assessment),
+        clinicalPlan: merge(f.clinicalPlan, proto.clinicalPlan),
+        recommendations: merge(f.recommendations, fullRecs),
+        nextControlDate:
+          replaceExisting || !f.nextControlDate.trim() ? nextDate || f.nextControlDate : f.nextControlDate,
+        soapSubjective: merge(f.soapSubjective, proto.anamnesis),
+        soapObjective: merge(f.soapObjective, proto.physicalExam),
+        soapAssessment: merge(f.soapAssessment, proto.assessment),
+        soapPlan: merge(f.soapPlan, proto.clinicalPlan),
       };
     });
 
@@ -599,9 +610,25 @@ export function ConsultationWorkspace({
     setShowProtocolPicker(false);
     setIsDirty(true);
     setNotice(
-      `Protocolo "${proto.name}" aplicado (${proto.suggestedDiagnoses.length} CIE-10). Revise los campos marcados con "___".`,
+      `Protocolo "${proto.name}" aplicado (${proto.suggestedDiagnoses.length} CIE-10 y plantilla SOAP). Ajuste según su paciente.`,
     );
     void clinicalApi.markProtocolUsed(proto.id);
+  }
+
+  async function handleSaveAndSendToLab(): Promise<void> {
+    setBusy(true);
+    setError(null);
+    const res = await clinicalApi.saveConsultationDraft(consultation.id, buildDraftPayload());
+    setBusy(false);
+    if (!res.ok || !res.data) {
+      setError(res.error ?? 'No se pudo guardar el borrador antes de volver a la cola');
+      return;
+    }
+    setIsDirty(false);
+    onUpdated(res.data);
+    if (onReturnToQueue) {
+      onReturnToQueue();
+    }
   }
 
   async function handleSaveAsProtocol(): Promise<void> {
@@ -1116,6 +1143,60 @@ export function ConsultationWorkspace({
             {notice ? <Alert variant="success">{notice}</Alert> : null}
           </div>
         ) : null}
+
+        {/* BANNER DE RESULTADOS DE LABORATORIO LISTOS (ARCHIVOS DE MÁQUINA) */}
+        {(consultation.ancillaryOrders ?? []).some(
+          (o) =>
+            o.trayStatus === 'COMPLETADA' ||
+            (o.attachments && o.attachments.length > 0) ||
+            (o.results && o.results.length > 0),
+        ) ? (
+          <div className="border-t border-emerald-300 bg-emerald-50/90 px-4 py-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs font-bold text-emerald-900">
+                <FlaskConical className="h-4 w-4 text-emerald-700" />
+                Resultados de Laboratorio / Imágenes disponibles para revisar:
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {(consultation.ancillaryOrders ?? []).flatMap((ord) => {
+                  const docs = [
+                    ...(ord.attachments ?? []),
+                    ...(ord.results ?? []).flatMap((r) => r.attachments ?? []),
+                  ];
+                  const uniqueDocs = Array.from(new Map(docs.map((d) => [d.id, d])).values());
+                  return uniqueDocs.map((doc) => (
+                    <Button
+                      key={doc.id}
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="h-7 border-emerald-400 bg-white text-xs text-emerald-900 hover:bg-emerald-100"
+                      onClick={async () => {
+                        const res = await clinicalApi.downloadDocument(doc.id);
+                        if (!res.ok || !res.data) return;
+                        const url = URL.createObjectURL(res.data);
+                        window.open(url, '_blank', 'noopener,noreferrer');
+                        setTimeout(() => URL.revokeObjectURL(url), 60_000);
+                      }}
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                      Ver {doc.originalFilename}
+                    </Button>
+                  ));
+                })}
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  className="h-7 text-xs text-emerald-900 underline"
+                  onClick={() => setRightTab('orders')}
+                >
+                  Ir a sección Lab
+                </Button>
+              </div>
+            </div>
+          </div>
+        ) : null}
       </div>
 
       {/* CUERPO PRINCIPAL DE UNA SOLA COLUMNA (DE ARRIBA HACIA ABAJO, CERO SATURACIÓN) */}
@@ -1462,40 +1543,56 @@ export function ConsultationWorkspace({
                     ) : null}
                   </div>
                   <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
-                    {visibleProtocols.map((proto) => (
-                      <div
-                        key={proto.id}
-                        className="flex items-center justify-between gap-2 rounded-md border border-amber-200 bg-background px-2 py-1.5 text-xs"
-                      >
-                        <div className="min-w-0 flex-1">
-                          <p className="truncate font-semibold text-foreground">{proto.name}</p>
-                          <p className="truncate text-[10px] text-muted-foreground">
-                            {proto.suggestedDiagnoses.map((d) => d.code).join(', ') || 'Sin CIE-10'}
-                          </p>
+                    {visibleProtocols.map((proto) => {
+                      const isApplied = appliedProtocol?.id === proto.id;
+                      return (
+                        <div
+                          key={proto.id}
+                          className={cn(
+                            'flex items-center justify-between gap-2 rounded-md border bg-background px-2 py-1.5 text-xs',
+                            isApplied ? 'border-emerald-400 bg-emerald-50/50' : 'border-amber-200',
+                          )}
+                        >
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate font-semibold text-foreground">{proto.name}</p>
+                            <p className="truncate text-[10px] text-muted-foreground">
+                              {proto.suggestedDiagnoses.map((d) => d.code).join(', ') || 'Sin CIE-10'}
+                            </p>
+                          </div>
+                          <div className="flex shrink-0 gap-1">
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant={isApplied ? 'secondary' : 'outline'}
+                              className={cn(
+                                'h-6 px-2 text-[11px]',
+                                isApplied && 'bg-emerald-600 text-white hover:bg-emerald-700',
+                              )}
+                              onClick={() => applyClinicalProtocol(proto, false)}
+                            >
+                              {isApplied ? '✓ Aplicado' : 'Aplicar'}
+                            </Button>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="ghost"
+                              className="h-6 px-1.5 text-[10px] text-muted-foreground"
+                              title="Reemplazar el texto actual con este protocolo"
+                              onClick={() => applyClinicalProtocol(proto, true)}
+                            >
+                              Reemp.
+                            </Button>
+                          </div>
                         </div>
-                        <div className="flex shrink-0 gap-1">
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            className="h-6 px-2 text-[11px]"
-                            onClick={() => applyClinicalProtocol(proto, false)}
-                          >
-                            Aplicar
-                          </Button>
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="ghost"
-                            className="h-6 px-1.5 text-[10px] text-muted-foreground"
-                            onClick={() => applyClinicalProtocol(proto, true)}
-                          >
-                            Reemp.
-                          </Button>
-                        </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
+                  {appliedProtocol ? (
+                    <div className="rounded-md border border-emerald-300 bg-emerald-50 px-2.5 py-1.5 text-[11px] font-medium text-emerald-900">
+                      ✓ Protocolo <strong>{appliedProtocol.name}</strong> aplicado en los cuadros
+                      SOAP y Diagnósticos CIE-10 de abajo. Revise y ajuste los datos del paciente.
+                    </div>
+                  ) : null}
                 </div>
               ) : null}
 
@@ -1601,10 +1698,11 @@ export function ConsultationWorkspace({
                 <div className="overflow-hidden rounded-lg border border-border bg-white">
                   <div className="border-b border-border bg-[#F0F7F9] px-3 py-1.5">
                     <span className="text-xs font-bold text-[#163F73]">
-                      3. A — Impresión Médica (Apreciación / Evaluación)
+                      3. A — Apreciación Clínica (resumen opcional)
                     </span>
                     <p className="text-[11px] text-muted-foreground">
-                      Resumen clínico del cuadro del paciente y sospecha diagnóstica principal.
+                      Opcional: breve criterio médico del caso. El diagnóstico oficial (Presuntivo
+                      o Definitivo) se coloca en el bloque de Diagnósticos CIE-10 de abajo.
                     </p>
                   </div>
                   <div className="p-2.5">
@@ -2245,9 +2343,35 @@ export function ConsultationWorkspace({
                     </ul>
                   ) : null}
 
+                  {!isFinalized &&
+                  onReturnToQueue &&
+                  (consultation.ancillaryOrders ?? []).some(
+                    (o) => o.trayStatus === 'PENDIENTE' || o.trayStatus === 'EN_PROCESO',
+                  ) ? (
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs">
+                      <div className="min-w-0 flex-1 text-amber-950">
+                        <strong>Paciente enviado a Laboratorio:</strong> puede guardar este borrador
+                        y volver a su cola para atender a otros pacientes mientras le sacan las
+                        pruebas. Cuando Laboratorio suba los resultados, aparecerá el aviso en su
+                        bandeja.
+                      </div>
+                      <Button
+                        type="button"
+                        size="sm"
+                        className="bg-amber-700 text-white hover:bg-amber-800"
+                        disabled={busy}
+                        onClick={() => void handleSaveAndSendToLab()}
+                      >
+                        <Users className="h-3.5 w-3.5" />
+                        Guardar y atender siguiente paciente
+                      </Button>
+                    </div>
+                  ) : null}
+
                   <HospitalAncillaryOrderBuilder
                     busy={busy}
                     patientSex={resolvedSex}
+                    diagnoses={diagnoses.map((d) => ({ code: d.code, description: d.description }))}
                     suggestedPanelCodes={appliedProtocol?.studyPanelCodes ?? []}
                     defaultIndication={
                       diagnoses[0]

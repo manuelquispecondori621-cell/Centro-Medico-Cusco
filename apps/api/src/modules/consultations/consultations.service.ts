@@ -612,7 +612,16 @@ export class ConsultationsService {
         consultingRoom: { select: { id: true, code: true, name: true } },
         waitingQueueEntry: true,
         consultation: {
-          select: { id: true, consultationCode: true, status: true, signedAt: true },
+          select: {
+            id: true,
+            consultationCode: true,
+            status: true,
+            signedAt: true,
+            ancillaryOrders: {
+              where: { deletedAt: null },
+              select: { id: true, status: true },
+            },
+          },
         },
       },
       orderBy: { startsAt: 'asc' },
@@ -681,6 +690,19 @@ export class ConsultationsService {
               signedAt: appt.consultation.signedAt?.toISOString() ?? null,
             }
           : null,
+        labSummary: (() => {
+          const orders = appt.consultation?.ancillaryOrders ?? [];
+          const active = orders.filter((o) => o.status !== 'CANCELLED');
+          const completedLabCount = active.filter(
+            (o) => o.status === 'REPORTED' || o.status === 'PARTIALLY_REPORTED',
+          ).length;
+          const pendingLabCount = active.length - completedLabCount;
+          return {
+            totalLabCount: active.length,
+            pendingLabCount,
+            completedLabCount,
+          };
+        })(),
       };
     });
 

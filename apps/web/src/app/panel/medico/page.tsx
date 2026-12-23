@@ -6,6 +6,7 @@ import {
   CalendarDays,
   Clock,
   FileSpreadsheet,
+  FlaskConical,
   RefreshCw,
   Stethoscope,
   Users,
@@ -238,6 +239,42 @@ export default function DoctorWorkbenchPage(): React.JSX.Element {
 
       {showCatalogs ? <CatalogImportModal onClose={() => setShowCatalogs(false)} /> : null}
 
+      {/* AVISO DESTACADO: PACIENTES QUE YA REGRESARON DE LABORATORIO CON RESULTADOS LISTOS */}
+      {workbench &&
+      !selectedConsultation &&
+      workbench.inConsultationAppointments.some(
+        (a) => (a.labSummary?.completedLabCount ?? 0) > 0,
+      ) ? (
+        <div className="rounded-lg border border-emerald-400 bg-emerald-50 p-3 text-xs">
+          <div className="mb-2 flex items-center gap-2 font-bold text-emerald-900">
+            <FlaskConical className="h-4 w-4 text-emerald-700" />
+            Resultados de Laboratorio listos para revisar y continuar consulta:
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {workbench.inConsultationAppointments
+              .filter((a) => (a.labSummary?.completedLabCount ?? 0) > 0)
+              .map((a) => (
+                <div
+                  key={a.appointmentId}
+                  className="flex items-center gap-2 rounded-md border border-emerald-300 bg-white px-2.5 py-1.5"
+                >
+                  <span className="font-semibold text-foreground">{a.patient.fullName}</span>
+                  <Badge variant="success" className="text-[10px]">
+                    {a.labSummary?.completedLabCount} resultado(s)
+                  </Badge>
+                  <Button
+                    size="sm"
+                    className="h-6 bg-emerald-700 px-2 text-[11px] text-white hover:bg-emerald-800"
+                    onClick={() => void handleOpenAppointment(a)}
+                  >
+                    Ver resultados y continuar
+                  </Button>
+                </div>
+              ))}
+          </div>
+        </div>
+      ) : null}
+
       {/* KPIs y cola del día (se colapsan automáticamente al abrir una consulta) */}
       {workbench && (!selectedConsultation || showQueue) ? (
         <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-5">
@@ -388,6 +425,24 @@ export default function DoctorWorkbenchPage(): React.JSX.Element {
                               Alergias ({item.patient.activeAllergiesCount})
                             </Badge>
                           ) : null}
+                          {(item.labSummary?.completedLabCount ?? 0) > 0 ? (
+                            <Badge
+                              variant="success"
+                              className="border-emerald-400 bg-emerald-100 text-emerald-900"
+                            >
+                              <FlaskConical className="mr-1 h-3 w-3" />
+                              Resultados Lab listos ({item.labSummary?.completedLabCount})
+                            </Badge>
+                          ) : null}
+                          {(item.labSummary?.pendingLabCount ?? 0) > 0 ? (
+                            <Badge
+                              variant="warning"
+                              className="border-amber-400 bg-amber-50 text-amber-900"
+                            >
+                              <FlaskConical className="mr-1 h-3 w-3" />
+                              Esperando Lab ({item.labSummary?.pendingLabCount})
+                            </Badge>
+                          ) : null}
                         </div>
                       </div>
                       <div className="flex justify-end gap-1.5 pt-1">
@@ -464,6 +519,12 @@ export default function DoctorWorkbenchPage(): React.JSX.Element {
                 showQueue={showQueue}
                 queueCount={workbench?.summary.waitingCount ?? 0}
                 onToggleQueue={() => setShowQueue((prev) => !prev)}
+                onReturnToQueue={() => {
+                  setSelectedConsultation(null);
+                  setShowQueue(true);
+                  setActiveTab('waiting');
+                  void loadWorkbench(date);
+                }}
                 onUpdated={(updated) => {
                   setSelectedConsultation(updated);
                   void loadWorkbench(date);

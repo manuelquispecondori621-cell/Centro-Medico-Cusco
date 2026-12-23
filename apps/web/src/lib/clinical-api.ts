@@ -760,6 +760,11 @@ export interface WorkbenchAppointmentItem {
     status: string;
     signedAt: string | null;
   } | null;
+  labSummary?: {
+    totalLabCount: number;
+    pendingLabCount: number;
+    completedLabCount: number;
+  };
 }
 
 export interface DoctorWorkbenchResponse {

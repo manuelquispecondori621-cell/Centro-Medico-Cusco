@@ -64,6 +64,7 @@ export function OrderDetailWorkspace({
 }: OrderDetailWorkspaceProps): React.JSX.Element {
   const [busy, setBusy] = React.useState(false);
   const [printOpen, setPrintOpen] = React.useState(false);
+  const [showManualReport, setShowManualReport] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [notice, setNotice] = React.useState<string | null>(null);
 
@@ -139,6 +140,53 @@ export function OrderDetailWorkspace({
     setStatusNotes('');
     setNotice(`Estado actualizado a ${res.data.trayStatus}`);
     onUpdated(res.data);
+  }
+
+  async function handleUploadMachineResult(e: React.ChangeEvent<HTMLInputElement>): Promise<void> {
+    const files = Array.from(e.target.files ?? []);
+    if (files.length === 0) return;
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+
+    const uploadRes = await clinicalApi.uploadOrderAttachments(
+      order.id,
+      files,
+      'Resultado de equipo',
+    );
+    e.target.value = '';
+    if (!uploadRes.ok || !uploadRes.data) {
+      setBusy(false);
+      setError(uploadRes.error ?? 'No se pudo subir el archivo de resultados');
+      return;
+    }
+
+    const uploadedIds = uploadRes.data.documents.map((d) => d.id);
+    const fileNames = files.map((f) => f.name).join(', ');
+
+    // Crear registro de resultado vinculado al archivo de la máquina
+    if (canWriteResults) {
+      await clinicalApi.createAncillaryResult(order.id, {
+        reportTitle: `Resultado de equipo — ${order.requestedStudyName}`,
+        reportContent: `Archivo(s) emitido(s) directamente por equipo de laboratorio: ${fileNames}`,
+        authorizeNow: Boolean(canValidate),
+        documentIds: uploadedIds,
+      });
+    }
+
+    // Marcar la orden como COMPLETADA para que el médico vea de inmediato "Resultados listos"
+    if (canChangeStatus && order.trayStatus !== 'COMPLETADA') {
+      await clinicalApi.changeAncillaryOrderStatus(order.id, {
+        status: 'COMPLETADA',
+        notes: `Resultado de equipo subido (${fileNames})`,
+      });
+    }
+
+    setBusy(false);
+    setNotice(
+      `✓ ${files.length} archivo(s) de resultado subido(s) y orden marcada como COMPLETADA. El médico ya puede verlo en su consultorio.`,
+    );
+    await refreshOrder();
   }
 
   async function handleUploadOrderFiles(e: React.ChangeEvent<HTMLInputElement>): Promise<void> {
@@ -427,6 +475,36 @@ export function OrderDetailWorkspace({
         </CardContent>
       </Card>
 
+      {/* ACCIÓN PRINCIPAL DE LABORATORIO: SUBIR DIRECTAMENTE EL ARCHIVO DE LA MÁQUINA (PDF / IMAGEN) */}
+      {canManageDocuments && order.trayStatus !== 'CANCELADA' ? (
+        <Card className="border-2 border-teal-500 bg-teal-50/40">
+          <CardContent className="flex flex-wrap items-center justify-between gap-3 p-4">
+            <div className="min-w-0 flex-1 space-y-0.5">
+              <p className="text-sm font-bold text-[#163F73]">
+                Subir resultado generado por la máquina (PDF o Imagen)
+              </p>
+              <p className="text-xs text-muted-foreground">
+                Suba directamente el archivo que arroja su equipo de laboratorio (PDF, JPG o PNG).
+                Al subirlo, la orden se marcará automáticamente como <strong>COMPLETADA</strong> y
+                aparecerá lista en la pantalla del médico.
+              </p>
+            </div>
+            <Label className="inline-flex cursor-pointer items-center gap-2 rounded-md bg-[#138092] px-4 py-2.5 text-xs font-semibold text-white shadow-sm hover:bg-[#0f6b7a]">
+              <Upload className="h-4 w-4" />
+              {busy ? 'Subiendo...' : 'Subir archivo de resultados'}
+              <input
+                type="file"
+                multiple
+                accept=".pdf,.jpg,.jpeg,.png"
+                className="hidden"
+                disabled={busy}
+                onChange={(e) => void handleUploadMachineResult(e)}
+              />
+            </Label>
+          </CardContent>
+        </Card>
+      ) : null}
+
       {/* ADJUNTOS MÚLTIPLES (MINIO PRIVADO) */}
       <Card>
         <CardHeader className="pb-2">
@@ -616,12 +694,22 @@ export function OrderDetailWorkspace({
             </div>
           ))}
 
-          {/* Formulario para nuevo informe */}
+          {/* Formulario opcional para digitar informe manual (colapsado por defecto) */}
           {canWriteResults && order.trayStatus !== 'CANCELADA' ? (
-            <form
-              onSubmit={(e) => void handleCreateResult(e)}
-              className="space-y-2.5 rounded-md border border-border p-3"
-            >
+            <div className="rounded-md border border-border">
+              <button
+                type="button"
+                onClick={() => setShowManualReport((v) => !v)}
+                className="flex w-full items-center justify-between px-3 py-2 text-xs font-semibold text-muted-foreground hover:text-foreground"
+              >
+                <span>¿Desea digitar valores o un informe escrito manualmente? (Opcional)</span>
+                <span>{showManualReport ? 'Ocultar ▲' : 'Mostrar ▼'}</span>
+              </button>
+              {showManualReport ? (
+                <form
+                  onSubmit={(e) => void handleCreateResult(e)}
+                  className="space-y-2.5 border-t border-border p-3"
+                >
               <p className="font-semibold text-foreground">Registrar informe de resultado</p>
               <div>
                 <Label className="text-xs">Título del informe *</Label>
@@ -785,6 +873,8 @@ export function OrderDetailWorkspace({
                 Guardar informe
               </Button>
             </form>
+              ) : null}
+            </div>
           ) : null}
         </CardContent>
       </Card>
