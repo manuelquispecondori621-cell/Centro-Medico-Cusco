@@ -43,8 +43,29 @@ export class ClinicalCatalogsService {
         .normalize('NFD')
         .replace(/[\u0300-\u036f]/g, '')
         .toLowerCase();
-      const tokens = normalized.split(/\s+/).filter((t) => t.length > 0);
-      const codePattern = `%${normalized}%`;
+      const cleaned = normalized.replace(/[^a-z0-9.\s]/g, ' ');
+      const stopwords = new Set([
+        'de',
+        'del',
+        'la',
+        'el',
+        'en',
+        'con',
+        'por',
+        'para',
+        'al',
+        'un',
+        'una',
+        'los',
+        'las',
+        'y',
+        'o',
+        'sin',
+      ]);
+      const rawTokens = cleaned.split(/\s+/).filter((t) => t.length > 0);
+      const meaningfulTokens = rawTokens.filter((t) => t.length >= 2 && !stopwords.has(t));
+      const tokens = meaningfulTokens.length > 0 ? meaningfulTokens : rawTokens;
+      const codePattern = `%${normalized.replace(/\s+/g, '')}%`;
       const descConditions = tokens.map(
         (token) =>
           Prisma.sql`translate(lower("description"), 'áéíóúü', 'aeiouu') LIKE ${`%${token}%`}`,
@@ -54,7 +75,7 @@ export class ClinicalCatalogsService {
           ? Prisma.sql`(${Prisma.join(descConditions, ' AND ')})`
           : Prisma.sql`TRUE`;
 
-      const matchingIds = await this.prisma.$queryRaw<Array<{ id: string }>>`
+      let matchingIds = await this.prisma.$queryRaw<Array<{ id: string }>>`
         SELECT "id"
         FROM "cie10_catalog"
         WHERE "is_active" = true
@@ -73,6 +94,29 @@ export class ClinicalCatalogsService {
           "code" ASC
         LIMIT ${query.limit}
       `;
+
+      // Si el médico escribió varios síntomas juntos (ej. "garganta tos fiebre") y ningún código
+      // contiene todas las palabras a la vez, buscar los que coincidan con la mayor cantidad de términos.
+      if (matchingIds.length === 0 && tokens.length > 1) {
+        const orDesc = Prisma.sql`(${Prisma.join(descConditions, ' OR ')})`;
+        const scoreExpr = Prisma.join(
+          tokens.map(
+            (token) =>
+              Prisma.sql`CASE WHEN translate(lower("description"), 'áéíóúü', 'aeiouu') LIKE ${`%${token}%`} THEN 1 ELSE 0 END`,
+          ),
+          ' + ',
+        );
+        matchingIds = await this.prisma.$queryRaw<Array<{ id: string }>>`
+          SELECT "id"
+          FROM "cie10_catalog"
+          WHERE "is_active" = true
+            ${onlySelectable ? Prisma.sql`AND "is_selectable" = true` : Prisma.empty}
+            ${chapter ? Prisma.sql`AND upper("chapter") = ${chapter}` : Prisma.empty}
+            AND ${orDesc}
+          ORDER BY (${scoreExpr}) DESC, "code" ASC
+          LIMIT ${query.limit}
+        `;
+      }
 
       const ids = matchingIds.map((r) => r.id);
       const found =
@@ -431,8 +475,40 @@ export class ClinicalCatalogsService {
 
   async searchProtocols(query: QueryProtocolsDto) {
     const rawQ = query.q?.trim() ?? '';
-    const normQ = this.normalizeText(rawQ);
-    const tokens = normQ.split(/\s+/).filter((t) => t.length >= 2);
+    const normQ = this.normalizeText(rawQ).replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
+    const stopwords = new Set([
+      'de',
+      'del',
+      'la',
+      'el',
+      'en',
+      'con',
+      'por',
+      'para',
+      'al',
+      'un',
+      'una',
+      'los',
+      'las',
+      'que',
+      'y',
+      'o',
+      'hace',
+      'dia',
+      'dias',
+      'tiene',
+      'presenta',
+      'paciente',
+      'desde',
+      'hace',
+      'muy',
+      'poco',
+      'mucho',
+    ]);
+    // Palabras demasiado genéricas que por sí solas no deben sugerir patologías ajenas (ej. "dolor" -> Lumbalgia)
+    const genericWords = new Set(['dolor', 'molestia', 'malestar', 'control', 'agudo', 'aguda']);
+    const tokens = normQ.split(/\s+/).filter((t) => t.length >= 3 && !stopwords.has(t));
+    const specificTokens = tokens.filter((t) => !genericWords.has(t));
 
     const all = await this.prisma.clinicalProtocol.findMany({
       where: { isActive: true, deletedAt: null },
@@ -442,27 +518,61 @@ export class ClinicalCatalogsService {
     const scored = all
       .map((p) => {
         if (!normQ) return { proto: p, score: 1 + p.usageCount * 0.01 };
-        const nameN = this.normalizeText(p.name);
-        const chiefN = this.normalizeText(p.chiefComplaintText);
-        const kwN = p.keywords.map((k) => this.normalizeText(k));
-        const bodyN = this.normalizeText(`${p.anamnesis ?? ''} ${p.assessment ?? ''}`);
+        const nameN = this.normalizeText(p.name).replace(/[^a-z0-9\s]/g, ' ');
+        const chiefN = this.normalizeText(p.chiefComplaintText).replace(/[^a-z0-9\s]/g, ' ');
+        const kwN = p.keywords.map((k) => this.normalizeText(k).replace(/[^a-z0-9\s]/g, ' '));
+        const bodyN = this.normalizeText(`${p.anamnesis ?? ''} ${p.assessment ?? ''}`).replace(
+          /[^a-z0-9\s]/g,
+          ' ',
+        );
 
         let score = 0;
-        if (chiefN.includes(normQ)) score += 12;
-        if (nameN.includes(normQ)) score += 10;
+        let specificHits = 0;
+
+        if (chiefN.includes(normQ)) {
+          score += 14;
+          specificHits += 1;
+        }
+        if (nameN.includes(normQ)) {
+          score += 12;
+          specificHits += 1;
+        }
+
         for (const k of kwN) {
-          if (k === normQ) score += 14;
-          else if (k.includes(normQ) || normQ.includes(k)) score += 8;
+          if (k === normQ) {
+            score += 16;
+            specificHits += 2;
+          } else if (k.length >= 4 && (normQ.includes(k) || (normQ.length >= 5 && k.includes(normQ)))) {
+            score += 10;
+            specificHits += 1;
+          }
         }
-        for (const tok of tokens) {
-          if (kwN.some((k) => k.includes(tok))) score += 5;
-          if (chiefN.includes(tok)) score += 4;
-          if (nameN.includes(tok)) score += 3;
-          if (bodyN.includes(tok)) score += 1;
+
+        for (const tok of specificTokens) {
+          const wordRe = new RegExp(`\\b${tok}`, 'i');
+          if (kwN.some((k) => wordRe.test(k))) {
+            score += 6;
+            specificHits += 1;
+          } else if (chiefN && wordRe.test(chiefN)) {
+            score += 5;
+            specificHits += 1;
+          } else if (wordRe.test(nameN)) {
+            score += 4;
+            specificHits += 1;
+          } else if (wordRe.test(bodyN)) {
+            score += 1.5;
+          }
         }
+
+        // Si el usuario escribió síntomas específicos (ej. "garganta", "tos", "fiebre"),
+        // descartar protocolos que no tuvieron NINGUNA coincidencia específica (evita falsos positivos como Lumbalgia).
+        if (specificTokens.length > 0 && specificHits === 0) {
+          return { proto: p, score: 0 };
+        }
+
         return { proto: p, score };
       })
-      .filter((x) => x.score > 0)
+      .filter((x) => x.score >= (normQ ? 4 : 0.1))
       .sort((a, b) => b.score - a.score || b.proto.usageCount - a.proto.usageCount)
       .slice(0, query.limit);
 

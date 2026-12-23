@@ -145,11 +145,10 @@ export function ConsultationWorkspace({
   const [notice, setNotice] = React.useState<string | null>(null);
   const [isDirty, setIsDirty] = React.useState(false);
 
-  // Panel inferior (Receta DCI vs Lab/Imágenes) y modo de escritura SGSS (texto libre amplio vs 4 cajas)
+  // Panel inferior (Receta DCI vs Lab/Imágenes)
   const [rightTab, setRightTab] = React.useState<'rx' | 'orders'>('rx');
   const [showVitalsEditor, setShowVitalsEditor] = React.useState(false);
   const [showClassicFields, setShowClassicFields] = React.useState(false);
-  const [soapViewMode, setSoapViewMode] = React.useState<'free' | 'boxes'>('free');
   const [activeSoapField, setActiveSoapField] = React.useState<SoapFieldKey>('soapSubjective');
 
   // Dictado por voz (Web Speech API es-PE)
@@ -775,14 +774,22 @@ export function ConsultationWorkspace({
         ? 'Masculino'
         : (resolvedSex ?? '—');
 
-  function insertSgssTemplate(kind: 'full' | 'quick'): void {
-    const template =
-      kind === 'full'
-        ? `Problemas:\n1. \n\nS) Subjetivo:\n\nO) Objetivo:\n- Estado general: LOTEP, hidratado\n- Pulmones: MV pasa bien en ACP\n- Abdomen: Blando, depresible, no doloroso\n\nA) Apreciación:\n\nExámenes auxiliares / Imágenes:\n\nPlan:\n- `
-        : `Motivo de evaluación:\n\nEXAMEN FÍSICO:\n\nIMAGEN / AUXILIARES:\n\nA) Apreciación:\n\nPLAN Y SIGNOS DE ALARMA:\n- `;
+  function insertNormalPhysicalExam(): void {
+    const baseText =
+      'Paciente despierto, LOTEP, afebril, normohidratado. Orofaringe sin exudados. Tórax simétrico, murmullo vesicular pasa bien en ambos campos pulmonares, sin ruidos agregados. Abdomen blando, depresible, no doloroso.';
     setFields((f) => ({
       ...f,
-      soapSubjective: f.soapSubjective.trim() ? `${f.soapSubjective}\n\n${template}` : template,
+      soapObjective: f.soapObjective.trim() ? `${f.soapObjective.trim()}\n${baseText}` : baseText,
+    }));
+    setIsDirty(true);
+  }
+
+  function insertStandardWarningSigns(): void {
+    const baseText =
+      'Signos de alarma explicados: acudir por emergencia ante fiebre persistente >38.5 °C, dificultad respiratoria, dolor intenso o empeoramiento del estado general.';
+    setFields((f) => ({
+      ...f,
+      soapPlan: f.soapPlan.trim() ? `${f.soapPlan.trim()}\n${baseText}` : baseText,
     }));
     setIsDirty(true);
   }
@@ -1410,85 +1417,45 @@ export function ConsultationWorkspace({
                 </div>
               ) : null}
 
-              {/* Selector de modo: Texto libre amplio (como hoja física / SGSS) o 4 cajas S/O/A/P */}
-              {!isFinalized ? (
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-[#F7FAFC] px-3 py-2">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      className="h-7 bg-white text-xs"
-                      onClick={() => insertSgssTemplate('full')}
-                    >
-                      + Plantilla SOAP completa
-                    </Button>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      className="h-7 bg-white text-xs"
-                      onClick={() => insertSgssTemplate('quick')}
-                    >
-                      + Nota rápida
-                    </Button>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant={dictating ? 'destructive' : 'outline'}
-                      className="h-7 bg-white text-xs"
-                      onClick={toggleVoiceDictation}
-                    >
-                      {dictating ? (
-                        <MicOff className="h-3.5 w-3.5" />
-                      ) : (
-                        <Mic className="h-3.5 w-3.5" />
-                      )}
-                      {dictating ? 'Detener voz' : 'Dictar'}
-                    </Button>
+              {/* 4 BLOQUES FIJOS Y GUIADOS (NO SE PUEDEN BORRAR LOS TÍTULOS, FÁCIL PARA CUALQUIER MÉDICO) */}
+              <div className="space-y-3">
+                {/* S — SUBJETIVO */}
+                <div className="overflow-hidden rounded-lg border border-border bg-white">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-[#F0F7F9] px-3 py-1.5">
+                    <div>
+                      <span className="text-xs font-bold text-[#163F73]">
+                        1. S — ¿Qué refiere el paciente? (Síntomas y evolución)
+                      </span>
+                      <p className="text-[11px] text-muted-foreground">
+                        Escriba lo que cuenta el paciente: qué siente, desde cuándo y cómo empezó.
+                      </p>
+                    </div>
+                    {!isFinalized ? (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant={dictating && activeSoapField === 'soapSubjective' ? 'destructive' : 'outline'}
+                        className="h-7 bg-white text-[11px]"
+                        onClick={() => {
+                          setActiveSoapField('soapSubjective');
+                          toggleVoiceDictation();
+                        }}
+                      >
+                        {dictating && activeSoapField === 'soapSubjective' ? (
+                          <MicOff className="h-3 w-3" />
+                        ) : (
+                          <Mic className="h-3 w-3" />
+                        )}
+                        Dictar
+                      </Button>
+                    ) : null}
                   </div>
-                  <button
-                    type="button"
-                    className="text-xs font-medium text-[#138092] underline hover:text-[#163F73]"
-                    onClick={() => setSoapViewMode((m) => (m === 'free' ? 'boxes' : 'free'))}
-                  >
-                    {soapViewMode === 'free'
-                      ? 'Cambiar a 4 cajas separadas (S / O / A / P)'
-                      : 'Volver a cuadro amplio único'}
-                  </button>
-                </div>
-              ) : null}
-
-              {soapViewMode === 'free' ? (
-                <div className="space-y-1.5">
-                  <Label className="text-xs font-bold uppercase tracking-wider text-[#163F73]">
-                    Nota de Evolución / Historia Clínica (texto libre SOAP)
-                  </Label>
-                  <Textarea
-                    rows={9}
-                    disabled={isFinalized}
-                    className="font-sans text-sm leading-relaxed"
-                    placeholder={
-                      'Escriba aquí la atención como en una historia física (o use "+ Plantilla SOAP completa"):\n\nS) Subjetivo...\nO) Objetivo / Examen físico...\nA) Apreciación...\nPlan: ...'
-                    }
-                    value={fields.soapSubjective}
-                    onFocus={() => setActiveSoapField('soapSubjective')}
-                    onChange={(e) => {
-                      setFields((f) => ({ ...f, soapSubjective: e.target.value }));
-                      setIsDirty(true);
-                    }}
-                  />
-                </div>
-              ) : (
-                <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
-                  <div>
-                    <Label className="text-xs font-semibold text-primary">
-                      S — Subjetivo / Anamnesis
-                    </Label>
+                  <div className="p-2.5">
                     <Textarea
                       rows={3}
                       disabled={isFinalized}
-                      placeholder="Relato del paciente, síntomas, antecedentes relevantes..."
+                      className="border-0 p-1 text-sm shadow-none focus-visible:ring-0"
+                      placeholder="Ej. Paciente refiere dolor de garganta, tos seca y sensación de alza térmica desde hace 2 días..."
                       value={fields.soapSubjective}
                       onFocus={() => setActiveSoapField('soapSubjective')}
                       onChange={(e) => {
@@ -1497,14 +1464,37 @@ export function ConsultationWorkspace({
                       }}
                     />
                   </div>
-                  <div>
-                    <Label className="text-xs font-semibold text-primary">
-                      O — Objetivo / Examen Físico
-                    </Label>
+                </div>
+
+                {/* O — OBJETIVO / EXAMEN FÍSICO */}
+                <div className="overflow-hidden rounded-lg border border-border bg-white">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-[#F0F7F9] px-3 py-1.5">
+                    <div>
+                      <span className="text-xs font-bold text-[#163F73]">
+                        2. O — ¿Qué encontró al revisarlo? (Examen Físico)
+                      </span>
+                      <p className="text-[11px] text-muted-foreground">
+                        Hallazgos al examen físico (los signos vitales de Triaje ya están guardados arriba).
+                      </p>
+                    </div>
+                    {!isFinalized ? (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        className="h-7 bg-white text-[11px]"
+                        onClick={insertNormalPhysicalExam}
+                      >
+                        + Examen físico normal
+                      </Button>
+                    ) : null}
+                  </div>
+                  <div className="p-2.5">
                     <Textarea
                       rows={3}
                       disabled={isFinalized}
-                      placeholder="Hallazgos al examen físico por sistemas..."
+                      className="border-0 p-1 text-sm shadow-none focus-visible:ring-0"
+                      placeholder="Ej. Orofaringe congestiva, amígdalas hipertróficas sin exudado. Pulmones: MV pasa bien en ACP..."
                       value={fields.soapObjective}
                       onFocus={() => setActiveSoapField('soapObjective')}
                       onChange={(e) => {
@@ -1513,14 +1503,24 @@ export function ConsultationWorkspace({
                       }}
                     />
                   </div>
-                  <div>
-                    <Label className="text-xs font-semibold text-primary">
-                      A — Análisis / Impresión Clínica
-                    </Label>
+                </div>
+
+                {/* A — APRECIACIÓN CLÍNICA */}
+                <div className="overflow-hidden rounded-lg border border-border bg-white">
+                  <div className="border-b border-border bg-[#F0F7F9] px-3 py-1.5">
+                    <span className="text-xs font-bold text-[#163F73]">
+                      3. A — Impresión Médica (Apreciación / Evaluación)
+                    </span>
+                    <p className="text-[11px] text-muted-foreground">
+                      Resumen clínico del cuadro del paciente y sospecha diagnóstica principal.
+                    </p>
+                  </div>
+                  <div className="p-2.5">
                     <Textarea
                       rows={2}
                       disabled={isFinalized}
-                      placeholder="Interpretación clínica, diagnósticos diferenciales..."
+                      className="border-0 p-1 text-sm shadow-none focus-visible:ring-0"
+                      placeholder="Ej. Cuadro compatible con infección respiratoria aguda alta de probable etiología viral..."
                       value={fields.soapAssessment}
                       onFocus={() => setActiveSoapField('soapAssessment')}
                       onChange={(e) => {
@@ -1529,14 +1529,37 @@ export function ConsultationWorkspace({
                       }}
                     />
                   </div>
-                  <div>
-                    <Label className="text-xs font-semibold text-primary">
-                      P — Plan Terapéutico y Seguimiento
-                    </Label>
+                </div>
+
+                {/* P — PLAN DE MANEJO */}
+                <div className="overflow-hidden rounded-lg border border-border bg-white">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-[#F0F7F9] px-3 py-1.5">
+                    <div>
+                      <span className="text-xs font-bold text-[#163F73]">
+                        4. P — Plan de Manejo y Signos de Alarma
+                      </span>
+                      <p className="text-[11px] text-muted-foreground">
+                        Conducta médica, reposo, dieta, cuándo regresar a control y signos de alarma.
+                      </p>
+                    </div>
+                    {!isFinalized ? (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        className="h-7 bg-white text-[11px]"
+                        onClick={insertStandardWarningSigns}
+                      >
+                        + Signos de alarma
+                      </Button>
+                    ) : null}
+                  </div>
+                  <div className="p-2.5">
                     <Textarea
                       rows={2}
                       disabled={isFinalized}
-                      placeholder="Conducta, tratamiento, exámenes solicitados, signos de alarma..."
+                      className="border-0 p-1 text-sm shadow-none focus-visible:ring-0"
+                      placeholder="Ej. Hidratación abundante, reposo relativo, tratamiento sintomático según receta..."
                       value={fields.soapPlan}
                       onFocus={() => setActiveSoapField('soapPlan')}
                       onChange={(e) => {
@@ -1546,7 +1569,7 @@ export function ConsultationWorkspace({
                     />
                   </div>
                 </div>
-              )}
+              </div>
 
               {/* Recomendaciones + Próximo control */}
               <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
