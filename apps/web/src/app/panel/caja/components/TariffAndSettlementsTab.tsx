@@ -1,7 +1,7 @@
 'use client';
 
 import * as React from 'react';
-import { CheckCircle2, Plus } from 'lucide-react';
+import { CheckCircle2, Pencil, Plus, Save, X } from 'lucide-react';
 import { Alert } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -39,6 +39,14 @@ export function TariffAndSettlementsTab({
   const [basePricePen, setBasePricePen] = React.useState('100.00');
   const [doctorFeePct, setDoctorFeePct] = React.useState('50.00');
 
+  // Edición en línea de un servicio del tarifario (solo Admin)
+  const [editingId, setEditingId] = React.useState<string | null>(null);
+  const [editName, setEditName] = React.useState('');
+  const [editPricePen, setEditPricePen] = React.useState('');
+  const [editFeePct, setEditFeePct] = React.useState('');
+
+  const canEditTariff = canManageSettlements && canManagePayments;
+
   const today = todayLimaIso();
   const [settleDoctorId, setSettleDoctorId] = React.useState('');
   const [periodStart, setPeriodStart] = React.useState(today);
@@ -74,6 +82,34 @@ export function TariffAndSettlementsTab({
     setCode('');
     setName('');
     setFeedback({ variant: 'success', text: `Servicio ${res.data.code} creado en el tarifario.` });
+    await onRefresh();
+  }
+
+  function startEditTariff(s: TariffServiceItem): void {
+    setEditingId(s.id);
+    setEditName(s.name);
+    setEditPricePen(s.basePricePen);
+    setEditFeePct(s.defaultDoctorFeePct);
+  }
+
+  async function handleSaveEditTariff(id: string): Promise<void> {
+    setBusy(true);
+    setFeedback(null);
+    const res = await clinicalApi.updateTariff(id, {
+      name: editName.trim(),
+      basePricePen: editPricePen.trim(),
+      defaultDoctorFeePct: editFeePct.trim() || '0.00',
+    });
+    setBusy(false);
+    if (!res.ok || !res.data) {
+      setFeedback({ variant: 'error', text: res.error ?? 'No se pudo actualizar el servicio.' });
+      return;
+    }
+    setEditingId(null);
+    setFeedback({
+      variant: 'success',
+      text: `Tarifa "${res.data.name}" actualizada a S/ ${res.data.basePricePen}.`,
+    });
     await onRefresh();
   }
 
@@ -140,7 +176,7 @@ export function TariffAndSettlementsTab({
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
-            {canManagePayments ? (
+            {canEditTariff ? (
               <form onSubmit={handleCreateTariff} className="grid gap-2 sm:grid-cols-2">
                 <Input
                   value={code}
@@ -163,7 +199,7 @@ export function TariffAndSettlementsTab({
                   <option value="PROCEDURE">Procedimiento</option>
                   <option value="LABORATORY">Laboratorio</option>
                   <option value="IMAGING">Imágenes</option>
-                  <option value="OTHER">Otro</option>
+                  <option value="ANCILLARY_OTHER">Otro / Farmacia</option>
                 </select>
                 <div className="grid grid-cols-2 gap-2">
                   <Input
@@ -183,27 +219,109 @@ export function TariffAndSettlementsTab({
                   Agregar al Tarifario
                 </Button>
               </form>
-            ) : null}
+            ) : (
+              <p className="rounded-md border border-border bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
+                Vista de consulta. Solo el <strong>Administrador</strong> puede crear o modificar
+                precios del tarifario.
+              </p>
+            )}
 
-            <div className="max-h-64 overflow-auto">
+            <div className="max-h-80 overflow-auto">
               <table className="w-full text-left text-xs">
                 <thead>
                   <tr className="border-b border-border text-muted-foreground">
                     <th className="py-1.5 pr-2">Código</th>
                     <th className="py-1.5 pr-2">Servicio</th>
                     <th className="py-1.5 pr-2">Precio</th>
-                    <th className="py-1.5">Hon. %</th>
+                    <th className="py-1.5 pr-2">Hon. %</th>
+                    {canEditTariff ? <th className="py-1.5 text-right">Editar</th> : null}
                   </tr>
                 </thead>
                 <tbody>
-                  {tariff.map((s) => (
-                    <tr key={s.id} className="border-b border-border/40">
-                      <td className="py-1.5 pr-2 font-mono">{s.code}</td>
-                      <td className="py-1.5 pr-2">{s.name}</td>
-                      <td className="py-1.5 pr-2 font-semibold">S/ {s.basePricePen}</td>
-                      <td className="py-1.5">{s.defaultDoctorFeePct}%</td>
-                    </tr>
-                  ))}
+                  {tariff.map((s) => {
+                    const isEditing = editingId === s.id;
+                    return (
+                      <tr key={s.id} className="border-b border-border/40">
+                        <td className="py-1.5 pr-2 font-mono">{s.code}</td>
+                        <td className="py-1.5 pr-2">
+                          {isEditing ? (
+                            <Input
+                              className="h-7 text-xs"
+                              value={editName}
+                              onChange={(e) => setEditName(e.target.value)}
+                            />
+                          ) : (
+                            s.name
+                          )}
+                        </td>
+                        <td className="py-1.5 pr-2 font-semibold">
+                          {isEditing ? (
+                            <Input
+                              type="number"
+                              step="0.50"
+                              min="0"
+                              className="h-7 w-24 font-mono text-xs"
+                              value={editPricePen}
+                              onChange={(e) => setEditPricePen(e.target.value)}
+                            />
+                          ) : (
+                            `S/ ${s.basePricePen}`
+                          )}
+                        </td>
+                        <td className="py-1.5 pr-2">
+                          {isEditing ? (
+                            <Input
+                              type="number"
+                              step="1"
+                              min="0"
+                              max="100"
+                              className="h-7 w-16 font-mono text-xs"
+                              value={editFeePct}
+                              onChange={(e) => setEditFeePct(e.target.value)}
+                            />
+                          ) : (
+                            `${s.defaultDoctorFeePct}%`
+                          )}
+                        </td>
+                        {canEditTariff ? (
+                          <td className="py-1.5 text-right">
+                            {isEditing ? (
+                              <div className="inline-flex items-center gap-1">
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  className="h-7 px-2 text-xs"
+                                  disabled={busy}
+                                  onClick={() => void handleSaveEditTariff(s.id)}
+                                >
+                                  <Save className="h-3 w-3" />
+                                </Button>
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="ghost"
+                                  className="h-7 px-2 text-xs"
+                                  onClick={() => setEditingId(null)}
+                                >
+                                  <X className="h-3 w-3" />
+                                </Button>
+                              </div>
+                            ) : (
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="ghost"
+                                className="h-7 px-2 text-xs"
+                                onClick={() => startEditTariff(s)}
+                              >
+                                <Pencil className="h-3 w-3" />
+                              </Button>
+                            )}
+                          </td>
+                        ) : null}
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

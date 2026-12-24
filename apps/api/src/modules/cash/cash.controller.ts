@@ -104,9 +104,9 @@ export class CashController {
   }
 
   @Post('tariff')
-  @RequirePermissions('payments.manage')
+  @RequirePermissions('settlements.manage')
   @ApiSecurity('csrf-token')
-  @ApiOperation({ summary: 'Crear nuevo servicio en el tarifario (PEN, Decimal exacto)' })
+  @ApiOperation({ summary: 'Crear nuevo servicio en el tarifario (solo Administrador)' })
   async createTariff(
     @Body() dto: CreateTariffServiceDto,
     @CurrentUser() actor: AuthenticatedPrincipal,
@@ -116,9 +116,9 @@ export class CashController {
   }
 
   @Patch('tariff/:id')
-  @RequirePermissions('payments.manage')
+  @RequirePermissions('settlements.manage')
   @ApiSecurity('csrf-token')
-  @ApiOperation({ summary: 'Actualizar servicio del tarifario' })
+  @ApiOperation({ summary: 'Actualizar servicio del tarifario (solo Administrador)' })
   async updateTariff(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UpdateTariffServiceDto,
