@@ -350,3 +350,195 @@ export function getLabRecommendationsForDiagnoses(
     matchedLabels: Array.from(matchedLabels),
   };
 }
+
+export interface Cie10RxMatch {
+  medicationGroupCodes: string[];
+  defaultIndications: string;
+}
+
+interface RxRule {
+  prefixes: string[];
+  keywords?: string[];
+  groupCodes: string[];
+  indications: string;
+}
+
+const RX_RULES: RxRule[] = [
+  {
+    prefixes: ['J02', 'J03'],
+    keywords: ['faring', 'amigdal'],
+    groupCodes: ['FARINGOAMIGDALITIS_BACTERIANA_ADULTO', 'IRA_VIRAL_ADULTO'],
+    indications:
+      'Completar el tratamiento indicado. Hidratación abundante con líquidos tibios, reposo relativo y evitar bebidas heladas. Acudir a emergencia si presenta fiebre persistente > 38.5 °C, dificultad para respirar o tragar.',
+  },
+  {
+    prefixes: ['J00', 'J04', 'J06'],
+    keywords: ['resfrio', 'rinofaring', 'laring'],
+    groupCodes: ['IRA_VIRAL_ADULTO', 'IRA_VIRAL_PEDIATRICO'],
+    indications:
+      'Hidratación abundante, reposo y lavado nasal si hay congestión. Acudir a control si persiste fiebre > 48 h o dificultad respiratoria.',
+  },
+  {
+    prefixes: ['J01'],
+    keywords: ['sinusitis'],
+    groupCodes: ['RINOSINUSITIS_BACTERIANA_ADULTO'],
+    indications:
+      'Completar los días de tratamiento y realizar lavados nasales con suero fisiológico. Control si persiste dolor facial intenso o fiebre.',
+  },
+  {
+    prefixes: ['J20', 'J21', 'J22'],
+    keywords: ['bronquit'],
+    groupCodes: ['BRONQUITIS_AGUDA_ADULTO'],
+    indications:
+      'Abundantes líquidos, evitar humo y cambios bruscos de temperatura. Acudir a emergencia ante falta de aire o fiebre persistente.',
+  },
+  {
+    prefixes: ['J12', 'J13', 'J14', 'J15', 'J16', 'J18'],
+    keywords: ['neumon'],
+    groupCodes: ['NEUMONIA_LEVE_AMBULATORIA_ADULTO'],
+    indications:
+      'Cumplir el horario exacto del antibiótico, reposo e hidratación. Acudir de inmediato a emergencia si hay dificultad para respirar, saturación baja o empeoramiento.',
+  },
+  {
+    prefixes: ['J45'],
+    keywords: ['asma'],
+    groupCodes: ['ASMA_CRISIS_LEVE_ADULTO'],
+    indications:
+      'Usar inhalador con aerocámara según técnica indicada. Evitar polvo, humo y alérgenos. Acudir a emergencia si no mejora tras rescate.',
+  },
+  {
+    prefixes: ['J30'],
+    keywords: ['rinitis'],
+    groupCodes: ['RINITIS_ALERGICA_ADULTO'],
+    indications:
+      'Evitar polvo, peluches y cambios bruscos de temperatura. Realizar lavado nasal diario.',
+  },
+  {
+    prefixes: ['H65', 'H66'],
+    keywords: ['otitis'],
+    groupCodes: ['OTITIS_MEDIA_AGUDA_ADULTO'],
+    indications:
+      'Evitar entrada de agua al oído y no introducir hisopos. Completar el tratamiento indicado.',
+  },
+  {
+    prefixes: ['N30', 'N39'],
+    keywords: ['urinari', 'cistitis', 'itu'],
+    groupCodes: ['ITU_NO_COMPLICADA_ADULTO'],
+    indications:
+      'Beber al menos 2 litros de agua al día, no retener la orina y completar los días de tratamiento. Acudir a control si aparece fiebre o dolor lumbar.',
+  },
+  {
+    prefixes: ['A00', 'A04', 'A08', 'A09', 'K52'],
+    keywords: ['diarrea', 'gastroenterit'],
+    groupCodes: ['EDA_SIN_DESHIDRATACION_ADULTO', 'NAUSEAS_VOMITOS_ADULTO'],
+    indications:
+      'Sales de rehidratación oral después de cada deposición líquida, dieta blanda sin grasas ni lácteos. Acudir a emergencia si hay vómitos persistentes, sangre en heces o signos de deshidratación.',
+  },
+  {
+    prefixes: ['B77', 'B80', 'B82'],
+    keywords: ['parasit', 'oxiuro'],
+    groupCodes: ['PARASITOSIS_INTESTINAL_ADULTO'],
+    indications:
+      'Lavado estricto de manos antes de comer y después de ir al baño, lavar bien frutas y verduras.',
+  },
+  {
+    prefixes: ['K21', 'K25', 'K29', 'K30'],
+    keywords: ['gastrit', 'reflujo', 'dispepsia', 'ulcera'],
+    groupCodes: ['GASTRITIS_DISPEPSIA_ADULTO', 'ERGE_ADULTO', 'HELICOBACTER_PYLORI_ERRADICACION'],
+    indications:
+      'Dieta blanda fraccionada, evitar ají, café, gaseosas, alcohol, frituras y ayunos prolongados. No acostarse inmediatamente después de cenar.',
+  },
+  {
+    prefixes: ['M54', 'M79', 'S93'],
+    keywords: ['lumbalg', 'dolor muscular', 'esguince', 'contractura'],
+    groupCodes: ['DOLOR_MUSCULOESQUELETICO_ADULTO', 'ESGUINCE_TRAUMA_LEVE_ADULTO'],
+    indications:
+      'Reposo relativo, evitar cargar peso y aplicar compresas según indicación. Tomar analgésicos después de los alimentos.',
+  },
+  {
+    prefixes: ['G43', 'G44', 'R51'],
+    keywords: ['cefalea', 'migra'],
+    groupCodes: ['CEFALEA_TENSIONAL_ADULTO'],
+    indications:
+      'Descanso en ambiente tranquilo, buena hidratación y evitar pantallas prolongadas. Acudir a emergencia si presenta dolor súbito muy intenso o alteraciones visuales/neurológicas.',
+  },
+  {
+    prefixes: ['I10', 'I11', 'I15'],
+    keywords: ['hipertension', 'presion'],
+    groupCodes: ['HTA_INICIO_CONTROL'],
+    indications:
+      'Dieta baja en sal, caminata diaria de 30 minutos y control periódico de presión arterial. No suspender la medicación sin indicación médica.',
+  },
+  {
+    prefixes: ['E10', 'E11', 'E14'],
+    keywords: ['diabet'],
+    groupCodes: ['DIABETES_TIPO2_BASE'],
+    indications:
+      'Plan de alimentación bajo en azúcares y harinas refinadas, actividad física regular y control periódico de glucosa y HbA1c.',
+  },
+  {
+    prefixes: ['D50', 'D64'],
+    keywords: ['anemia'],
+    groupCodes: ['ANEMIA_FERROPENICA_ADULTO'],
+    indications:
+      'Tomar el suplemento de hierro con jugo cítrico (evitar té, café o leche 1 h antes/después) e incrementar alimentos ricos en hierro.',
+  },
+  {
+    prefixes: ['L20', 'L23', 'L30', 'L50'],
+    keywords: ['dermatit', 'urticaria', 'alergia'],
+    groupCodes: ['DERMATITIS_URTICARIA_ADULTO'],
+    indications:
+      'Evitar rascado, jabones perfumados y posibles desencadenantes. Acudir a emergencia si presenta hinchazón de labios/párpados o dificultad para respirar.',
+  },
+  {
+    prefixes: ['B35', 'B36'],
+    keywords: ['micosis', 'hongo', 'tina'],
+    groupCodes: ['MICOSIS_CUTANEA_ADULTO'],
+    indications:
+      'Mantener la zona limpia y seca, no compartir toallas y completar el tiempo de aplicación del antimicótico.',
+  },
+  {
+    prefixes: ['N76', 'B37'],
+    keywords: ['vaginit', 'candid', 'flujo vaginal'],
+    groupCodes: ['VAGINITIS_VAGINOSIS_CANDIDIASIS'],
+    indications:
+      'Completar el esquema indicado, usar ropa interior de algodón y evitar duchas vaginales.',
+  },
+  {
+    prefixes: ['N94'],
+    keywords: ['dismenorrea', 'colico menstrual'],
+    groupCodes: ['DISMENORREA'],
+    indications: 'Tomar analgésicos después de los alimentos y aplicar calor local si ayuda.',
+  },
+];
+
+export function getRxRecommendationsForDiagnoses(
+  diagnoses: DiagnosisHint[],
+  extraGroupCodes: string[] = [],
+): Cie10RxMatch {
+  const groupCodes = new Set<string>(extraGroupCodes);
+  const indicationsList: string[] = [];
+
+  for (const dx of diagnoses) {
+    const codeUpper = dx.code.trim().toUpperCase();
+    const prefix3 = codeUpper.slice(0, 3);
+    const descNorm = normalize(dx.description);
+
+    for (const rule of RX_RULES) {
+      const codeMatch = rule.prefixes.some((p) => codeUpper.startsWith(p) || prefix3 === p);
+      const kwMatch =
+        !codeMatch && Boolean(rule.keywords?.some((kw) => descNorm.includes(normalize(kw))));
+      if (codeMatch || kwMatch) {
+        rule.groupCodes.forEach((c) => groupCodes.add(c));
+        if (!indicationsList.includes(rule.indications)) {
+          indicationsList.push(rule.indications);
+        }
+      }
+    }
+  }
+
+  return {
+    medicationGroupCodes: Array.from(groupCodes),
+    defaultIndications: indicationsList.slice(0, 2).join(' '),
+  };
+}

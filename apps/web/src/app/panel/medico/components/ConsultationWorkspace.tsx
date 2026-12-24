@@ -54,6 +54,7 @@ import {
   HospitalAncillaryOrderBuilder,
   type HospitalOrderSubmitPayload,
 } from './HospitalAncillaryOrderBuilder';
+import { getRxRecommendationsForDiagnoses } from './cie10-lab-recommendations';
 import {
   DEFAULT_CONSENT_TEXT,
   type DraftRxItem,
@@ -255,56 +256,41 @@ export function ConsultationWorkspace({
     }
   }
 
+  async function openLabDocumentInNewTab(docId: string): Promise<void> {
+    // Abrir la pestaña de forma síncrona dentro del clic para evitar bloqueo de popups del navegador
+    const tab = window.open('', '_blank');
+    if (tab) {
+      tab.document.write(
+        '<html><body style="font-family:sans-serif;padding:24px;color:#334155">Cargando resultado de laboratorio...</body></html>',
+      );
+    }
+    const res = await clinicalApi.downloadDocument(docId);
+    if (!res.ok || !res.data) {
+      if (tab) tab.close();
+      setError(res.error ?? 'No se pudo abrir el archivo de resultados');
+      return;
+    }
+    const blobUrl = URL.createObjectURL(res.data);
+    if (tab) {
+      tab.location.href = blobUrl;
+    } else {
+      window.open(blobUrl, '_blank', 'noopener,noreferrer');
+    }
+    setTimeout(() => URL.revokeObjectURL(blobUrl), 120_000);
+  }
+
   async function openLabDocumentModal(doc: {
     id: string;
     title: string;
     originalFilename: string;
     mimeType: string;
   }): Promise<void> {
-    setLabViewerOpen(true);
-    setLabPreview((prev) => {
-      if (prev?.url) URL.revokeObjectURL(prev.url);
-      return {
-        docId: doc.id,
-        title: doc.title,
-        filename: doc.originalFilename,
-        mimeType: doc.mimeType,
-        url: null,
-        loading: true,
-        error: null,
-      };
-    });
-
-    const res = await clinicalApi.downloadDocument(doc.id);
-    if (!res.ok || !res.data) {
-      setLabPreview((prev) =>
-        prev
-          ? {
-              ...prev,
-              loading: false,
-              error: res.error ?? 'No se pudo cargar el archivo de resultados',
-            }
-          : null,
-      );
-      return;
-    }
-
-    const blobUrl = URL.createObjectURL(res.data);
-    setLabPreview((prev) =>
-      prev
-        ? {
-            ...prev,
-            mimeType: res.data!.type || prev.mimeType,
-            url: blobUrl,
-            loading: false,
-            error: null,
-          }
-        : null,
-    );
+    await openLabDocumentInNewTab(doc.id);
   }
 
-  // Panel inferior (Receta DCI vs Lab/Imágenes)
-  const [rightTab, setRightTab] = React.useState<'rx' | 'orders'>('rx');
+  // Ventanas superpuestas (modales) para Receta Médica y Laboratorio/Imágenes (cero saturación)
+  const [rxModalOpen, setRxModalOpen] = React.useState(false);
+  const [labModalOpen, setLabModalOpen] = React.useState(false);
   const [showVitalsEditor, setShowVitalsEditor] = React.useState(false);
   const [showClassicFields, setShowClassicFields] = React.useState(false);
   const [activeSoapField, setActiveSoapField] = React.useState<SoapFieldKey>('soapSubjective');
@@ -550,10 +536,10 @@ export function ConsultationWorkspace({
         }
       } else if (e.altKey && e.key.toLowerCase() === 'r') {
         e.preventDefault();
-        setRightTab('rx');
+        setRxModalOpen(true);
       } else if (e.altKey && e.key.toLowerCase() === 'l') {
         e.preventDefault();
-        setRightTab('orders');
+        setLabModalOpen(true);
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -803,6 +789,26 @@ export function ConsultationWorkspace({
     setIsDirty(true);
   }
 
+  // Recomendaciones automáticas de medicamentos e indicaciones según el Diagnóstico CIE-10
+  const cieRxRecs = React.useMemo(
+    () =>
+      getRxRecommendationsForDiagnoses(
+        diagnoses.map((d) => ({ code: d.code, description: d.description })),
+        appliedProtocol?.medicationGroupCodes ?? [],
+      ),
+    [diagnoses, appliedProtocol],
+  );
+
+  function openPrescriptionModal(): void {
+    if (!rxGeneralIndications.trim()) {
+      const autoIndications = fields.recommendations.trim() || cieRxRecs.defaultIndications;
+      if (autoIndications) {
+        setRxGeneralIndications(autoIndications);
+      }
+    }
+    setRxModalOpen(true);
+  }
+
   async function handleAddEvolutionNote(e: React.FormEvent): Promise<void> {
     e.preventDefault();
     if (newEvolutionNote.trim().length < 3) return;
@@ -955,7 +961,6 @@ export function ConsultationWorkspace({
   const tempAlert = tempNum !== null && (tempNum >= 37.8 || tempNum < 35.5);
   const spo2Alert = spo2Num !== null && spo2Num < 90;
 
-  const issuedOrdersCount = consultation.ancillaryOrders?.length ?? 0;
   const issuedRxCount = consultation.prescriptions.length;
 
   // Navegación entre atenciones pasadas estilo SGSS (< > por atención / fecha)
@@ -1303,11 +1308,7 @@ export function ConsultationWorkspace({
                     )}
                     onClick={() => {
                       setLabViewerOpen(true);
-                      if (allLabDocs.length > 0) {
-                        void openLabDocumentModal(allLabDocs[0]!);
-                      } else {
-                        setLabPreview(null);
-                      }
+                      setLabPreview(null);
                     }}
                   >
                     <Eye className="h-3.5 w-3.5" />
@@ -2195,283 +2196,231 @@ export function ConsultationWorkspace({
           ) : null}
         </div>
 
-        {/* BLOQUE DE CIERRE: PLAN DE TRABAJO — RECETA MÉDICA Y ÓRDENES AUXILIARES (ANCHO COMPLETO) */}
+        {/* BLOQUE DE CIERRE COMPACTO: BOTONES QUE ABREN VENTANA SUPERPUESTA PARA RECETA Y LABORATORIO */}
         <div className="min-w-0">
           <Card className="overflow-hidden">
             <div className="bg-[#138092] px-4 py-2 text-xs font-bold uppercase tracking-wider text-white">
               Plan de Trabajo · Receta Médica y Exámenes Auxiliares
             </div>
-            <CardHeader className="pb-2 pt-3">
-              {/* Switcher segmentado */}
-              <div className="grid grid-cols-2 gap-1 rounded-lg bg-muted p-1">
+            <CardContent className="space-y-3 p-4">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <button
                   type="button"
-                  onClick={() => setRightTab('rx')}
-                  title="Atajo: Alt+R"
-                  className={cn(
-                    'flex items-center justify-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-semibold transition-colors',
-                    rightTab === 'rx'
-                      ? 'bg-background text-primary shadow-sm'
-                      : 'text-muted-foreground hover:text-foreground',
-                  )}
+                  onClick={openPrescriptionModal}
+                  className="flex items-center justify-between gap-3 rounded-lg border-2 border-[#138092]/30 bg-[#F4FAFB] p-3.5 text-left transition-colors hover:border-[#138092] hover:bg-[#EAF6F8]"
                 >
-                  <Pill className="h-3.5 w-3.5" />
-                  Receta DCI
-                  {issuedRxCount + rxItems.length > 0 ? (
-                    <Badge variant="secondary" className="h-4 px-1 text-[10px]">
-                      {issuedRxCount + rxItems.length}
-                    </Badge>
-                  ) : null}
+                  <div className="flex items-center gap-3">
+                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[#138092] text-white">
+                      <Pill className="h-5 w-5" />
+                    </div>
+                    <div>
+                      <p className="text-sm font-bold text-[#163F73]">
+                        Emitir / Ver Receta Médica (DCI)
+                      </p>
+                      <p className="text-xs text-muted-foreground">
+                        {cieRxRecs.medicationGroupCodes.length > 0
+                          ? 'Con recomendaciones sugeridas según diagnóstico CIE-10'
+                          : 'Buscar medicamentos, dosis e indicaciones'}
+                      </p>
+                    </div>
+                  </div>
+                  <Badge variant="secondary" className="shrink-0 text-xs">
+                    {issuedRxCount + rxItems.length}
+                  </Badge>
                 </button>
+
                 <button
                   type="button"
-                  onClick={() => setRightTab('orders')}
-                  title="Atajo: Alt+L"
-                  className={cn(
-                    'flex items-center justify-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-semibold transition-colors',
-                    rightTab === 'orders'
-                      ? 'bg-background text-primary shadow-sm'
-                      : 'text-muted-foreground hover:text-foreground',
-                  )}
+                  onClick={() => setLabModalOpen(true)}
+                  className="flex items-center justify-between gap-3 rounded-lg border-2 border-[#0C2947]/25 bg-[#F5F8FB] p-3.5 text-left transition-colors hover:border-[#0C2947] hover:bg-[#EDF3F9]"
                 >
-                  <FlaskConical className="h-3.5 w-3.5" />
-                  Lab / Imágenes
-                  {issuedOrdersCount > 0 ? (
-                    <Badge variant="secondary" className="h-4 px-1 text-[10px]">
-                      {issuedOrdersCount}
-                    </Badge>
-                  ) : null}
+                  <div className="flex items-center gap-3">
+                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[#0C2947] text-white">
+                      <FlaskConical className="h-5 w-5" />
+                    </div>
+                    <div>
+                      <p className="text-sm font-bold text-[#163F73]">
+                        Solicitar Laboratorio / Imágenes
+                      </p>
+                      <p className="text-xs text-muted-foreground">
+                        Exámenes pre-marcados según CIE-10, ayuno por prueba y seguimiento
+                      </p>
+                    </div>
+                  </div>
+                  <Badge variant="secondary" className="shrink-0 text-xs">
+                    {liveOrders.length}
+                  </Badge>
                 </button>
               </div>
-            </CardHeader>
 
-            <CardContent className="max-h-[calc(100vh-11rem)] space-y-3 overflow-y-auto pt-1">
-              {rightTab === 'rx' ? (
-                <>
-                  {/* Recetas ya emitidas */}
-                  {consultation.prescriptions.length > 0 ? (
-                    <div className="space-y-2">
-                      {consultation.prescriptions.map((rx) => (
-                        <div
-                          key={rx.id}
-                          className="rounded-md border border-emerald-300 bg-emerald-50/40 p-2.5 text-xs"
-                        >
-                          <div className="flex flex-wrap items-center justify-between gap-1.5">
-                            <strong className="text-foreground">{rx.prescriptionNumber}</strong>
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="outline"
-                              className="h-7 px-2 text-[11px]"
-                              onClick={() => void onOpenPrescriptionPdf(rx.id)}
-                            >
-                              <FileText className="h-3 w-3" />
-                              PDF
-                            </Button>
-                          </div>
-                          <ul className="mt-1.5 space-y-1 text-[11px]">
-                            {rx.items.map((it) => (
-                              <li key={it.id} className="text-foreground">
-                                • <strong>{it.medicationNameSnapshot}</strong>{' '}
-                                {it.concentrationSnapshot ?? ''} — {it.dose}, {it.frequency},{' '}
-                                {it.duration} ({it.totalQuantity} {it.quantityUnit})
-                              </li>
-                            ))}
-                          </ul>
-                        </div>
-                      ))}
-                    </div>
-                  ) : null}
-
-                  <PrescriptionBuilderSection
-                    busy={busy}
-                    patientFullName={consultation.patient.fullName}
-                    patientAllergies={resolvedAllergies}
-                    suggestedGroupCodes={appliedProtocol?.medicationGroupCodes ?? []}
-                    rxItems={rxItems}
-                    setRxItems={setRxItems}
-                    rxValidUntil={rxValidUntil}
-                    setRxValidUntil={setRxValidUntil}
-                    rxGeneralIndications={rxGeneralIndications}
-                    setRxGeneralIndications={setRxGeneralIndications}
-                    consent={rxConsent}
-                    setConsent={setRxConsent}
-                    onEmitPrescription={handleEmitPrescription}
-                  />
-                </>
-              ) : (
-                <>
-                  {/* Órdenes ya emitidas + resultados y adjuntos en tiempo real */}
-                  {liveOrders.length > 0 ? (
-                    <ul className="space-y-2 text-xs">
-                      {liveOrders.map((ord) => {
-                        const statusVariant: 'success' | 'warning' | 'secondary' | 'outline' =
-                          ord.trayStatus === 'COMPLETADA'
-                            ? 'success'
-                            : ord.trayStatus === 'EN_PROCESO'
-                              ? 'warning'
-                              : ord.trayStatus === 'CANCELADA'
-                                ? 'outline'
-                                : 'secondary';
-                        const hasCritical = (ord.results ?? []).some((r) => r.isCriticalAbnormal);
-                        return (
-                          <li
-                            key={ord.id}
-                            className={`space-y-1.5 rounded-md border p-2.5 ${
-                              hasCritical
-                                ? 'border-destructive/60 bg-destructive/5'
-                                : 'border-border bg-muted/20'
-                            }`}
-                          >
-                            <div className="flex flex-wrap items-center justify-between gap-1.5">
-                              <div className="min-w-0 flex-1">
-                                <div className="flex flex-wrap items-center gap-1.5">
-                                  <strong className="text-foreground">{ord.orderNumber}</strong>
-                                  <Badge variant="outline" className="text-[10px]">
-                                    {ord.ancillaryTypeLabel}
-                                  </Badge>
-                                  <Badge variant={statusVariant} className="text-[10px]">
-                                    {ord.trayStatus}
-                                  </Badge>
-                                  {hasCritical ? (
-                                    <Badge
-                                      variant="outline"
-                                      className="border-rose-300 bg-rose-100 text-[10px] text-rose-800"
-                                    >
-                                      VALOR CRÍTICO
-                                    </Badge>
-                                  ) : null}
-                                </div>
-                                <p className="mt-0.5 text-[11px] text-muted-foreground">
-                                  {ord.requestedStudyName}
-                                </p>
-                              </div>
-                            </div>
-
-                            {ord.attachments && ord.attachments.length > 0 ? (
-                              <div className="flex flex-wrap gap-1.5 pt-0.5">
-                                {ord.attachments.map((att) => (
-                                  <Button
-                                    key={att.id}
-                                    type="button"
-                                    size="sm"
-                                    variant="outline"
-                                    className="h-7 border-emerald-400 bg-emerald-50/70 px-2 text-[11px] text-emerald-900 hover:bg-emerald-100"
-                                    onClick={() => void openLabDocumentModal(att)}
-                                  >
-                                    <Eye className="h-3 w-3" />
-                                    {att.title || att.originalFilename}
-                                  </Button>
-                                ))}
-                              </div>
-                            ) : null}
-
-                            {ord.results && ord.results.length > 0 ? (
-                              <div className="space-y-1.5 border-t border-border/60 pt-1.5">
-                                {ord.results.map((res) => (
-                                  <div
-                                    key={res.id}
-                                    className="space-y-1 rounded bg-background/80 p-2 text-[11px]"
-                                  >
-                                    <div className="flex flex-wrap items-center justify-between gap-1">
-                                      <span className="font-semibold text-foreground">
-                                        {res.reportTitle ?? res.resultCode}
-                                      </span>
-                                      <Badge
-                                        variant={
-                                          res.status === 'FINAL_VALIDATED' ? 'success' : 'warning'
-                                        }
-                                        className="text-[10px]"
-                                      >
-                                        {res.status === 'FINAL_VALIDATED'
-                                          ? 'Autorizado'
-                                          : 'Preliminar'}
-                                      </Badge>
-                                    </div>
-                                    {res.reportContent ? (
-                                      <p className="whitespace-pre-wrap text-foreground/90">
-                                        {res.reportContent}
-                                      </p>
-                                    ) : null}
-                                    {res.summaryText ? (
-                                      <p className="text-muted-foreground">
-                                        <strong>Conclusión:</strong> {res.summaryText}
-                                      </p>
-                                    ) : null}
-                                    {res.attachments.length > 0 ? (
-                                      <div className="flex flex-wrap gap-1 pt-0.5">
-                                        {res.attachments.map((att) => (
-                                          <Button
-                                            key={att.id}
-                                            type="button"
-                                            size="sm"
-                                            variant="outline"
-                                            className="h-6 px-2 text-[10px]"
-                                            onClick={() => void openLabDocumentModal(att)}
-                                          >
-                                            <Eye className="h-3 w-3" />
-                                            {att.originalFilename}
-                                          </Button>
-                                        ))}
-                                      </div>
-                                    ) : null}
-                                  </div>
-                                ))}
-                              </div>
-                            ) : null}
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  ) : null}
-
-                  {!isFinalized &&
-                  onReturnToQueue &&
-                  (consultation.ancillaryOrders ?? []).some(
-                    (o) => o.trayStatus === 'PENDIENTE' || o.trayStatus === 'EN_PROCESO',
-                  ) ? (
-                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs">
-                      <div className="min-w-0 flex-1 text-amber-950">
-                        <strong>Paciente enviado a Laboratorio:</strong> puede guardar este borrador
-                        y volver a su cola para atender a otros pacientes mientras le sacan las
-                        pruebas. Cuando Laboratorio suba los resultados, aparecerá el aviso en su
-                        bandeja.
-                      </div>
-                      <Button
+              {/* Resumen compacto de lo ya emitido en esta consulta */}
+              {(consultation.prescriptions.length > 0 || liveOrders.length > 0) ? (
+                <div className="flex flex-wrap gap-2 border-t border-border pt-2.5 text-xs">
+                  {consultation.prescriptions.map((rx) => (
+                    <div
+                      key={rx.id}
+                      className="inline-flex items-center gap-2 rounded-md border border-emerald-300 bg-emerald-50/70 px-2.5 py-1"
+                    >
+                      <Pill className="h-3.5 w-3.5 text-emerald-700" />
+                      <span className="font-semibold text-emerald-950">
+                        {rx.prescriptionNumber} ({rx.items.length} med.)
+                      </span>
+                      <button
                         type="button"
-                        size="sm"
-                        className="bg-amber-700 text-white hover:bg-amber-800"
-                        disabled={busy}
-                        onClick={() => void handleSaveAndSendToLab()}
+                        className="font-semibold text-emerald-800 underline hover:text-emerald-950"
+                        onClick={() => void onOpenPrescriptionPdf(rx.id)}
                       >
-                        <Users className="h-3.5 w-3.5" />
-                        Guardar y atender siguiente paciente
-                      </Button>
+                        PDF
+                      </button>
                     </div>
-                  ) : null}
-
-                  <HospitalAncillaryOrderBuilder
-                    busy={busy}
-                    patientSex={resolvedSex}
-                    diagnoses={diagnoses.map((d) => ({ code: d.code, description: d.description }))}
-                    suggestedPanelCodes={appliedProtocol?.studyPanelCodes ?? []}
-                    defaultIndication={
-                      diagnoses[0]
-                        ? `${diagnoses[0].code} - ${diagnoses[0].description}`
-                        : fields.chiefComplaint
-                    }
-                    onSubmitOrder={handleEmitHospitalOrder}
-                  />
-                </>
-              )}
+                  ))}
+                  {liveOrders.map((ord) => (
+                    <div
+                      key={ord.id}
+                      className="inline-flex items-center gap-2 rounded-md border border-teal-300 bg-teal-50/70 px-2.5 py-1"
+                    >
+                      <FlaskConical className="h-3.5 w-3.5 text-teal-700" />
+                      <span className="font-semibold text-teal-950">
+                        {ord.orderNumber} ({ord.trayStatus})
+                      </span>
+                      <button
+                        type="button"
+                        className="font-semibold text-teal-800 underline hover:text-teal-950"
+                        onClick={() => setLabViewerOpen(true)}
+                      >
+                        Ver
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              ) : null}
             </CardContent>
           </Card>
         </div>
       </div>
 
-      {/* VENTANA MODAL VISOR DE RESULTADOS DE LABORATORIO (MUESTRA CADA EXAMEN, SU ESTADO Y SUS PDFs/IMÁGENES) */}
-      <Dialog open={labViewerOpen} onOpenChange={setLabViewerOpen}>
+      {/* MODAL SUPERPUESTO: RECETA MÉDICA DCI (CON RECOMENDACIONES SEGÚN CIE-10) */}
+      <Dialog open={rxModalOpen} onOpenChange={setRxModalOpen}>
         <DialogContent className="max-h-[90vh] max-w-4xl overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-base">
+              <Pill className="h-4 w-4 text-[#138092]" />
+              Receta Médica (DCI) · {consultation.patient.fullName}
+            </DialogTitle>
+            <DialogDescription className="text-xs">
+              Elija de los esquemas sugeridos según el diagnóstico CIE-10 o busque cualquier
+              medicamento del catálogo.
+            </DialogDescription>
+          </DialogHeader>
+
+          {consultation.prescriptions.length > 0 ? (
+            <div className="space-y-2">
+              {consultation.prescriptions.map((rx) => (
+                <div
+                  key={rx.id}
+                  className="rounded-md border border-emerald-300 bg-emerald-50/40 p-2.5 text-xs"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-1.5">
+                    <strong className="text-foreground">{rx.prescriptionNumber}</strong>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="h-7 px-2 text-[11px]"
+                      onClick={() => void onOpenPrescriptionPdf(rx.id)}
+                    >
+                      <FileText className="h-3 w-3" />
+                      Ver PDF
+                    </Button>
+                  </div>
+                  <ul className="mt-1.5 space-y-1 text-[11px]">
+                    {rx.items.map((it) => (
+                      <li key={it.id} className="text-foreground">
+                        • <strong>{it.medicationNameSnapshot}</strong>{' '}
+                        {it.concentrationSnapshot ?? ''} — {it.dose}, {it.frequency}, {it.duration}{' '}
+                        ({it.totalQuantity} {it.quantityUnit})
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
+            </div>
+          ) : null}
+
+          <PrescriptionBuilderSection
+            busy={busy}
+            patientFullName={consultation.patient.fullName}
+            patientAllergies={resolvedAllergies}
+            suggestedGroupCodes={cieRxRecs.medicationGroupCodes}
+            rxItems={rxItems}
+            setRxItems={setRxItems}
+            rxValidUntil={rxValidUntil}
+            setRxValidUntil={setRxValidUntil}
+            rxGeneralIndications={rxGeneralIndications}
+            setRxGeneralIndications={setRxGeneralIndications}
+            consent={rxConsent}
+            setConsent={setRxConsent}
+            onEmitPrescription={handleEmitPrescription}
+          />
+        </DialogContent>
+      </Dialog>
+
+      {/* MODAL SUPERPUESTO: SOLICITAR LABORATORIO E IMÁGENES */}
+      <Dialog open={labModalOpen} onOpenChange={setLabModalOpen}>
+        <DialogContent className="max-h-[90vh] max-w-4xl overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-base">
+              <FlaskConical className="h-4 w-4 text-[#0C2947]" />
+              Órdenes de Laboratorio e Imágenes · {consultation.patient.fullName}
+            </DialogTitle>
+            <DialogDescription className="text-xs">
+              Marque los exámenes necesarios (pre-marcados según CIE-10) y envíe la orden directo a
+              Laboratorio.
+            </DialogDescription>
+          </DialogHeader>
+
+          {!isFinalized &&
+          onReturnToQueue &&
+          liveOrders.some((o) => o.trayStatus === 'PENDIENTE' || o.trayStatus === 'EN_PROCESO') ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs">
+              <div className="min-w-0 flex-1 text-amber-950">
+                <strong>Paciente enviado a Laboratorio:</strong> puede guardar este borrador y
+                volver a su cola para atender al siguiente paciente mientras le sacan las pruebas.
+              </div>
+              <Button
+                type="button"
+                size="sm"
+                className="bg-amber-700 text-white hover:bg-amber-800"
+                disabled={busy}
+                onClick={() => {
+                  setLabModalOpen(false);
+                  void handleSaveAndSendToLab();
+                }}
+              >
+                <Users className="h-3.5 w-3.5" />
+                Guardar y atender siguiente paciente
+              </Button>
+            </div>
+          ) : null}
+
+          <HospitalAncillaryOrderBuilder
+            busy={busy}
+            patientSex={resolvedSex}
+            diagnoses={diagnoses.map((d) => ({ code: d.code, description: d.description }))}
+            suggestedPanelCodes={appliedProtocol?.studyPanelCodes ?? []}
+            defaultIndication={
+              diagnoses[0]
+                ? `${diagnoses[0].code} - ${diagnoses[0].description}`
+                : fields.chiefComplaint
+            }
+            onSubmitOrder={handleEmitHospitalOrder}
+          />
+        </DialogContent>
+      </Dialog>
+
+      {/* VENTANA MODAL ESTADO Y ARCHIVOS DE LABORATORIO (ABRE CADA PDF/IMAGEN EN PESTAÑA NUEVA SIN DESCARGAR) */}
+      <Dialog open={labViewerOpen} onOpenChange={setLabViewerOpen}>
+        <DialogContent className="max-h-[85vh] max-w-3xl overflow-y-auto">
           <DialogHeader>
             <div className="flex flex-wrap items-center justify-between gap-2 pr-6">
               <div>
@@ -2480,7 +2429,8 @@ export function ConsultationWorkspace({
                   Resultados de Laboratorio · {consultation.patient.fullName}
                 </DialogTitle>
                 <DialogDescription className="text-xs">
-                  Estado de cada examen solicitado y visor directo de archivos (PDF / Imagen).
+                  Haga clic en cualquier resultado para abrirlo en una pestaña nueva (sin descargar
+                  ni perder su consulta).
                 </DialogDescription>
               </div>
               <Button
@@ -2497,7 +2447,6 @@ export function ConsultationWorkspace({
             </div>
           </DialogHeader>
 
-          {/* Detalle por orden y por cada examen solicitado (incluso si aún no subieron archivo o marcaron No disponible) */}
           <div className="space-y-2.5">
             {liveOrders.map((ord) => {
               const ordDocs = [
@@ -2507,7 +2456,10 @@ export function ConsultationWorkspace({
               const uniqueOrdDocs = Array.from(new Map(ordDocs.map((d) => [d.id, d])).values());
               const lines = ord.studyLines ?? [];
               return (
-                <div key={ord.id} className="rounded-lg border border-border bg-muted/15 p-3 text-xs">
+                <div
+                  key={ord.id}
+                  className="rounded-lg border border-border bg-muted/15 p-3 text-xs"
+                >
                   <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span className="font-mono font-bold text-[#163F73]">{ord.orderNumber}</span>
@@ -2563,12 +2515,12 @@ export function ConsultationWorkspace({
                                     key={doc.id}
                                     type="button"
                                     size="sm"
-                                    variant={labPreview?.docId === doc.id ? 'default' : 'outline'}
-                                    className="h-7 text-[11px]"
+                                    variant="outline"
+                                    className="h-7 border-teal-400 bg-teal-50/70 text-[11px] text-teal-900 hover:bg-teal-100"
                                     onClick={() => void openLabDocumentModal(doc)}
                                   >
-                                    <Eye className="h-3 w-3" />
-                                    Ver {doc.originalFilename}
+                                    <ExternalLink className="h-3 w-3" />
+                                    Abrir {doc.originalFilename}
                                   </Button>
                                 ))
                               ) : unavail ? (
@@ -2592,7 +2544,6 @@ export function ConsultationWorkspace({
                     <p className="text-muted-foreground">{ord.requestedStudyName}</p>
                   )}
 
-                  {/* Archivos generales/combinados que no están ligados a una línea específica */}
                   {uniqueOrdDocs.length > 0 ? (
                     <div className="mt-2 flex flex-wrap gap-1.5 border-t border-border pt-2">
                       {uniqueOrdDocs.map((doc) => (
@@ -2600,12 +2551,12 @@ export function ConsultationWorkspace({
                           key={doc.id}
                           type="button"
                           size="sm"
-                          variant={labPreview?.docId === doc.id ? 'default' : 'outline'}
+                          variant="outline"
                           className="h-7 text-[11px]"
                           onClick={() => void openLabDocumentModal(doc)}
                         >
-                          <Download className="h-3 w-3" />
-                          {doc.title || doc.originalFilename}
+                          <ExternalLink className="h-3 w-3" />
+                          Abrir en pestaña: {doc.title || doc.originalFilename}
                         </Button>
                       ))}
                     </div>
@@ -2618,57 +2569,6 @@ export function ConsultationWorkspace({
               );
             })}
           </div>
-
-          {labPreview?.loading ? (
-            <div className="flex h-[50vh] items-center justify-center text-sm text-muted-foreground">
-              Cargando archivo de resultados...
-            </div>
-          ) : labPreview?.error ? (
-            <Alert variant="error">{labPreview.error}</Alert>
-          ) : labPreview?.url ? (
-            <div className="space-y-2 border-t border-border pt-3">
-              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                <span className="font-semibold text-foreground">
-                  {labPreview.title} ({labPreview.filename})
-                </span>
-                <div className="flex items-center gap-2">
-                  <a
-                    href={labPreview.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 rounded-md border border-border bg-white px-2.5 py-1 font-medium text-foreground hover:bg-muted"
-                  >
-                    <ExternalLink className="h-3.5 w-3.5" />
-                    Abrir en pestaña nueva
-                  </a>
-                  <a
-                    href={labPreview.url}
-                    download={labPreview.filename}
-                    className="inline-flex items-center gap-1 rounded-md bg-[#138092] px-2.5 py-1 font-medium text-white hover:bg-[#0f6b7a]"
-                  >
-                    <Download className="h-3.5 w-3.5" />
-                    Descargar
-                  </a>
-                </div>
-              </div>
-              {labPreview.mimeType.startsWith('image/') ? (
-                <div className="flex max-h-[60vh] justify-center overflow-auto rounded-md border border-border bg-muted/20 p-2">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={labPreview.url}
-                    alt={labPreview.filename}
-                    className="max-h-[56vh] w-auto object-contain"
-                  />
-                </div>
-              ) : (
-                <iframe
-                  src={labPreview.url}
-                  title={labPreview.filename}
-                  className="h-[60vh] w-full rounded-md border border-border bg-white"
-                />
-              )}
-            </div>
-          ) : null}
         </DialogContent>
       </Dialog>
     </div>
