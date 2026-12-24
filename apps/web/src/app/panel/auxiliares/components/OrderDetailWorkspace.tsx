@@ -149,6 +149,70 @@ export function OrderDetailWorkspace({
     return order.attachments.filter((doc) => doc.title.toLowerCase().startsWith(prefix));
   }
 
+  function getUnavailableResultForStudyLine(lineName: string) {
+    const target = `no disponible — ${lineName.trim().toLowerCase()}`;
+    return order.results.find(
+      (r) =>
+        (r.reportTitle ?? '').trim().toLowerCase() === target ||
+        ((r.summaryText ?? '').toUpperCase().includes('NO_DISPONIBLE') &&
+          (r.reportTitle ?? '').toLowerCase().includes(lineName.trim().toLowerCase())),
+    );
+  }
+
+  async function handleMarkStudyUnavailable(studyName: string): Promise<void> {
+    const reason = window.prompt(
+      `Motivo por el cual "${studyName}" no se realiza / no está disponible aquí (opcional):`,
+      'No disponible en laboratorio / derivar a laboratorio externo',
+    );
+    if (reason === null) return;
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+
+    if (canWriteResults) {
+      const res = await clinicalApi.createAncillaryResult(order.id, {
+        reportTitle: `No disponible — ${studyName}`,
+        reportContent: reason.trim() || 'Prueba no disponible en este laboratorio.',
+        summaryText: 'NO_DISPONIBLE',
+        authorizeNow: Boolean(canValidate),
+      });
+      if (!res.ok) {
+        setBusy(false);
+        setError(res.error ?? 'No se pudo registrar la no disponibilidad');
+        return;
+      }
+    }
+
+    // Verificar si ya todos los exámenes quedaron resueltos (con archivo o marcados no disponibles)
+    const resolvedCount = studyLines.filter((ln) => {
+      if (ln.name === studyName) return true;
+      return (
+        getDocsForStudyLine(ln.name).length > 0 || Boolean(getUnavailableResultForStudyLine(ln.name))
+      );
+    }).length;
+    const allResolved = studyLines.length <= 1 || resolvedCount >= studyLines.length;
+
+    if (canChangeStatus && order.trayStatus !== 'COMPLETADA') {
+      if (allResolved) {
+        await clinicalApi.changeAncillaryOrderStatus(order.id, {
+          status: 'COMPLETADA',
+          notes: `Orden cerrada (${studyName}: no disponible)`,
+        });
+      } else if (order.trayStatus === 'PENDIENTE') {
+        await clinicalApi.changeAncillaryOrderStatus(order.id, {
+          status: 'EN_PROCESO',
+          notes: `${studyName}: marcado como no disponible`,
+        });
+      }
+    }
+
+    setBusy(false);
+    setNotice(
+      `"${studyName}" marcado como No disponible. El médico verá este aviso en su consultorio.`,
+    );
+    await refreshOrder();
+  }
+
   async function handleUploadMachineResult(
     e: React.ChangeEvent<HTMLInputElement>,
     studyName?: string,
@@ -183,10 +247,13 @@ export function OrderDetailWorkspace({
       });
     }
 
-    // Determinar si ya todos los exámenes de la orden tienen archivo cargado
+    // Determinar si ya todos los exámenes de la orden tienen archivo cargado o fueron marcados no disponibles
     const alreadyCoveredCount = studyLines.filter((ln) => {
       if (studyName && ln.name === studyName) return true;
-      return getDocsForStudyLine(ln.name).length > 0;
+      return (
+        getDocsForStudyLine(ln.name).length > 0 ||
+        Boolean(getUnavailableResultForStudyLine(ln.name))
+      );
     }).length;
     const allStudiesCovered =
       studyLines.length <= 1 || !studyName || alreadyCoveredCount >= studyLines.length;
@@ -519,13 +586,16 @@ export function OrderDetailWorkspace({
                 {studyLines.map((ln) => {
                   const lineDocs = getDocsForStudyLine(ln.name);
                   const hasFile = lineDocs.length > 0;
+                  const unavailableRes = getUnavailableResultForStudyLine(ln.name);
                   return (
                     <div
                       key={ln.id}
                       className={`rounded-lg border p-3 ${
                         hasFile
                           ? 'border-emerald-300 bg-emerald-50/50'
-                          : 'border-border bg-white'
+                          : unavailableRes
+                            ? 'border-rose-300 bg-rose-50/50'
+                            : 'border-border bg-white'
                       }`}
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -541,25 +611,51 @@ export function OrderDetailWorkspace({
                               <Badge variant="success" className="text-[10px]">
                                 ✓ {lineDocs.length} archivo(s) cargado(s)
                               </Badge>
+                            ) : unavailableRes ? (
+                              <Badge
+                                variant="outline"
+                                className="border-rose-400 bg-rose-100 text-[10px] text-rose-900"
+                              >
+                                No disponible aquí
+                              </Badge>
                             ) : (
                               <Badge variant="warning" className="text-[10px]">
                                 Pendiente
                               </Badge>
                             )}
                           </div>
+                          {unavailableRes?.reportContent ? (
+                            <p className="mt-0.5 text-[11px] text-rose-800">
+                              Motivo: {unavailableRes.reportContent}
+                            </p>
+                          ) : null}
                         </div>
-                        <Label className="inline-flex cursor-pointer items-center gap-1.5 rounded-md bg-[#138092] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#0f6b7a]">
-                          <Upload className="h-3.5 w-3.5" />
-                          {busy ? 'Subiendo...' : hasFile ? 'Agregar otro archivo' : 'Subir archivo'}
-                          <input
-                            type="file"
-                            multiple
-                            accept=".pdf,.jpg,.jpeg,.png"
-                            className="hidden"
-                            disabled={busy}
-                            onChange={(e) => void handleUploadMachineResult(e, ln.name)}
-                          />
-                        </Label>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <Label className="inline-flex cursor-pointer items-center gap-1.5 rounded-md bg-[#138092] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#0f6b7a]">
+                            <Upload className="h-3.5 w-3.5" />
+                            {busy ? 'Subiendo...' : hasFile ? 'Agregar otro' : 'Subir archivo'}
+                            <input
+                              type="file"
+                              multiple
+                              accept=".pdf,.jpg,.jpeg,.png"
+                              className="hidden"
+                              disabled={busy}
+                              onChange={(e) => void handleUploadMachineResult(e, ln.name)}
+                            />
+                          </Label>
+                          {!hasFile && !unavailableRes && canWriteResults ? (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              className="h-8 border-rose-300 text-[11px] text-rose-700 hover:bg-rose-50"
+                              disabled={busy}
+                              onClick={() => void handleMarkStudyUnavailable(ln.name)}
+                            >
+                              No disponible
+                            </Button>
+                          ) : null}
+                        </div>
                       </div>
 
                       {lineDocs.length > 0 ? (

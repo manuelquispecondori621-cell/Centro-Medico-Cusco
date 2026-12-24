@@ -1264,55 +1264,71 @@ export function ConsultationWorkspace({
           </div>
         ) : null}
 
-        {/* BANNER COMPACTO DE RESULTADOS DE LABORATORIO (ABRE VENTANA MODAL SIN SATURAR) */}
-        {liveOrders.length > 0 ? (
-          <div
-            className={cn(
-              'border-t px-4 py-2.5',
-              allLabDocs.length > 0
-                ? 'border-emerald-300 bg-emerald-50/90'
-                : 'border-amber-200 bg-amber-50/70',
-            )}
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div
-                className={cn(
-                  'flex items-center gap-2 text-xs font-bold',
-                  allLabDocs.length > 0 ? 'text-emerald-900' : 'text-amber-900',
-                )}
-              >
-                <FlaskConical className="h-4 w-4" />
-                {allLabDocs.length > 0
-                  ? `Resultados de Laboratorio listos (${allLabDocs.length} archivo${allLabDocs.length === 1 ? '' : 's'})`
-                  : `Esperando resultados de Laboratorio (${liveOrders.length} orden${liveOrders.length === 1 ? '' : 'es'})`}
-              </div>
-              <div className="flex flex-wrap items-center gap-1.5">
-                {allLabDocs.length > 0 ? (
+        {/* BANNER COMPACTO DE RESULTADOS DE LABORATORIO (SIEMPRE PERMITE ABRIR LA VENTANA DE RESULTADOS) */}
+        {liveOrders.length > 0 ? (() => {
+          const hasCompletedOrder = liveOrders.some((o) => o.trayStatus === 'COMPLETADA');
+          const isReady = allLabDocs.length > 0 || hasCompletedOrder;
+          return (
+            <div
+              className={cn(
+                'border-t px-4 py-2.5',
+                isReady
+                  ? 'border-emerald-300 bg-emerald-50/90'
+                  : 'border-amber-200 bg-amber-50/70',
+              )}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div
+                  className={cn(
+                    'flex items-center gap-2 text-xs font-bold',
+                    isReady ? 'text-emerald-900' : 'text-amber-900',
+                  )}
+                >
+                  <FlaskConical className="h-4 w-4" />
+                  {allLabDocs.length > 0
+                    ? `Resultados de Laboratorio listos (${allLabDocs.length} archivo${allLabDocs.length === 1 ? '' : 's'})`
+                    : hasCompletedOrder
+                      ? 'Laboratorio finalizado (sin archivos adjuntos aún)'
+                      : `Esperando resultados de Laboratorio (${liveOrders.length} orden${liveOrders.length === 1 ? '' : 'es'})`}
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
                   <Button
                     type="button"
                     size="sm"
-                    className="h-7 bg-emerald-700 text-xs text-white hover:bg-emerald-800"
-                    onClick={() => void openLabDocumentModal(allLabDocs[0]!)}
+                    className={cn(
+                      'h-7 text-xs text-white',
+                      isReady
+                        ? 'bg-emerald-700 hover:bg-emerald-800'
+                        : 'bg-[#138092] hover:bg-[#0f6b7a]',
+                    )}
+                    onClick={() => {
+                      setLabViewerOpen(true);
+                      if (allLabDocs.length > 0) {
+                        void openLabDocumentModal(allLabDocs[0]!);
+                      } else {
+                        setLabPreview(null);
+                      }
+                    }}
                   >
                     <Eye className="h-3.5 w-3.5" />
-                    Ver resultados en ventana
+                    Ver estado / archivos de Lab
                   </Button>
-                ) : null}
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  className="h-7 bg-white text-xs"
-                  disabled={refreshingLab}
-                  onClick={() => void refreshLabOrders()}
-                >
-                  <RefreshCw className={cn('h-3 w-3', refreshingLab && 'animate-spin')} />
-                  {refreshingLab ? 'Actualizando...' : 'Actualizar Lab'}
-                </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="h-7 bg-white text-xs"
+                    disabled={refreshingLab}
+                    onClick={() => void refreshLabOrders()}
+                  >
+                    <RefreshCw className={cn('h-3 w-3', refreshingLab && 'animate-spin')} />
+                    {refreshingLab ? 'Actualizando...' : 'Actualizar Lab'}
+                  </Button>
+                </div>
               </div>
             </div>
-          </div>
-        ) : null}
+          );
+        })() : null}
       </div>
 
       {/* CUERPO PRINCIPAL DE UNA SOLA COLUMNA (DE ARRIBA HACIA ABAJO, CERO SATURACIÓN) */}
@@ -2453,53 +2469,166 @@ export function ConsultationWorkspace({
         </div>
       </div>
 
-      {/* VENTANA MODAL VISOR DE RESULTADOS DE LABORATORIO (PDF / IMAGEN EN VIVO SIN SATURAR LA CONSULTA) */}
+      {/* VENTANA MODAL VISOR DE RESULTADOS DE LABORATORIO (MUESTRA CADA EXAMEN, SU ESTADO Y SUS PDFs/IMÁGENES) */}
       <Dialog open={labViewerOpen} onOpenChange={setLabViewerOpen}>
-        <DialogContent className="max-w-4xl">
+        <DialogContent className="max-h-[90vh] max-w-4xl overflow-y-auto">
           <DialogHeader>
-            <DialogTitle className="flex items-center gap-2 text-base">
-              <FlaskConical className="h-4 w-4 text-teal-700" />
-              Resultados de Laboratorio · {consultation.patient.fullName}
-            </DialogTitle>
-            <DialogDescription className="text-xs">
-              Seleccione cada archivo subido por Laboratorio para revisarlo sin salir de la
-              consulta.
-            </DialogDescription>
+            <div className="flex flex-wrap items-center justify-between gap-2 pr-6">
+              <div>
+                <DialogTitle className="flex items-center gap-2 text-base">
+                  <FlaskConical className="h-4 w-4 text-teal-700" />
+                  Resultados de Laboratorio · {consultation.patient.fullName}
+                </DialogTitle>
+                <DialogDescription className="text-xs">
+                  Estado de cada examen solicitado y visor directo de archivos (PDF / Imagen).
+                </DialogDescription>
+              </div>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="h-7 text-xs"
+                disabled={refreshingLab}
+                onClick={() => void refreshLabOrders()}
+              >
+                <RefreshCw className={cn('h-3 w-3', refreshingLab && 'animate-spin')} />
+                Actualizar
+              </Button>
+            </div>
           </DialogHeader>
 
-          {allLabDocs.length > 1 ? (
-            <div className="flex flex-wrap gap-1.5 border-b border-border pb-2">
-              {allLabDocs.map((doc) => {
-                const active = labPreview?.docId === doc.id;
-                return (
-                  <button
-                    key={doc.id}
-                    type="button"
-                    onClick={() => void openLabDocumentModal(doc)}
-                    className={cn(
-                      'rounded-full border px-3 py-1 text-xs font-medium transition-colors',
-                      active
-                        ? 'border-[#138092] bg-[#138092] text-white'
-                        : 'border-border bg-white text-foreground hover:bg-muted',
-                    )}
-                  >
-                    {doc.title || doc.originalFilename}
-                  </button>
-                );
-              })}
-            </div>
-          ) : null}
+          {/* Detalle por orden y por cada examen solicitado (incluso si aún no subieron archivo o marcaron No disponible) */}
+          <div className="space-y-2.5">
+            {liveOrders.map((ord) => {
+              const ordDocs = [
+                ...(ord.attachments ?? []),
+                ...(ord.results ?? []).flatMap((r) => r.attachments ?? []),
+              ];
+              const uniqueOrdDocs = Array.from(new Map(ordDocs.map((d) => [d.id, d])).values());
+              const lines = ord.studyLines ?? [];
+              return (
+                <div key={ord.id} className="rounded-lg border border-border bg-muted/15 p-3 text-xs">
+                  <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="font-mono font-bold text-[#163F73]">{ord.orderNumber}</span>
+                      <Badge variant="outline" className="text-[10px]">
+                        {ord.ancillaryTypeLabel}
+                      </Badge>
+                      <Badge
+                        variant={
+                          ord.trayStatus === 'COMPLETADA'
+                            ? 'success'
+                            : ord.trayStatus === 'EN_PROCESO'
+                              ? 'warning'
+                              : 'secondary'
+                        }
+                        className="text-[10px]"
+                      >
+                        {ord.trayStatus}
+                      </Badge>
+                    </div>
+                  </div>
+
+                  {lines.length > 0 ? (
+                    <ul className="space-y-1.5">
+                      {lines.map((ln) => {
+                        const prefix = ln.name.trim().toLowerCase();
+                        const lineDocs = uniqueOrdDocs.filter((d) =>
+                          (d.title ?? '').toLowerCase().startsWith(prefix),
+                        );
+                        const unavail = (ord.results ?? []).find(
+                          (r) =>
+                            (r.reportTitle ?? '').trim().toLowerCase() ===
+                              `no disponible — ${prefix}` ||
+                            ((r.summaryText ?? '').toUpperCase().includes('NO_DISPONIBLE') &&
+                              (r.reportTitle ?? '').toLowerCase().includes(prefix)),
+                        );
+                        return (
+                          <li
+                            key={ln.id}
+                            className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-white px-2.5 py-2"
+                          >
+                            <div className="min-w-0 flex-1">
+                              <span className="font-semibold text-foreground">{ln.name}</span>
+                              {unavail?.reportContent ? (
+                                <p className="text-[11px] text-rose-700">
+                                  Motivo: {unavail.reportContent}
+                                </p>
+                              ) : null}
+                            </div>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              {lineDocs.length > 0 ? (
+                                lineDocs.map((doc) => (
+                                  <Button
+                                    key={doc.id}
+                                    type="button"
+                                    size="sm"
+                                    variant={labPreview?.docId === doc.id ? 'default' : 'outline'}
+                                    className="h-7 text-[11px]"
+                                    onClick={() => void openLabDocumentModal(doc)}
+                                  >
+                                    <Eye className="h-3 w-3" />
+                                    Ver {doc.originalFilename}
+                                  </Button>
+                                ))
+                              ) : unavail ? (
+                                <Badge
+                                  variant="outline"
+                                  className="border-rose-300 bg-rose-50 text-[10px] text-rose-800"
+                                >
+                                  No disponible en laboratorio
+                                </Badge>
+                              ) : (
+                                <Badge variant="secondary" className="text-[10px]">
+                                  Sin archivo subido
+                                </Badge>
+                              )}
+                            </div>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  ) : (
+                    <p className="text-muted-foreground">{ord.requestedStudyName}</p>
+                  )}
+
+                  {/* Archivos generales/combinados que no están ligados a una línea específica */}
+                  {uniqueOrdDocs.length > 0 ? (
+                    <div className="mt-2 flex flex-wrap gap-1.5 border-t border-border pt-2">
+                      {uniqueOrdDocs.map((doc) => (
+                        <Button
+                          key={doc.id}
+                          type="button"
+                          size="sm"
+                          variant={labPreview?.docId === doc.id ? 'default' : 'outline'}
+                          className="h-7 text-[11px]"
+                          onClick={() => void openLabDocumentModal(doc)}
+                        >
+                          <Download className="h-3 w-3" />
+                          {doc.title || doc.originalFilename}
+                        </Button>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="mt-2 rounded bg-amber-50 px-2.5 py-1.5 text-[11px] text-amber-900">
+                      Laboratorio aún no ha subido archivos PDF/imagen para esta orden.
+                    </p>
+                  )}
+                </div>
+              );
+            })}
+          </div>
 
           {labPreview?.loading ? (
-            <div className="flex h-[60vh] items-center justify-center text-sm text-muted-foreground">
+            <div className="flex h-[50vh] items-center justify-center text-sm text-muted-foreground">
               Cargando archivo de resultados...
             </div>
           ) : labPreview?.error ? (
             <Alert variant="error">{labPreview.error}</Alert>
           ) : labPreview?.url ? (
-            <div className="space-y-2">
+            <div className="space-y-2 border-t border-border pt-3">
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                <span className="font-medium text-foreground">
+                <span className="font-semibold text-foreground">
                   {labPreview.title} ({labPreview.filename})
                 </span>
                 <div className="flex items-center gap-2">
@@ -2523,19 +2652,19 @@ export function ConsultationWorkspace({
                 </div>
               </div>
               {labPreview.mimeType.startsWith('image/') ? (
-                <div className="flex max-h-[68vh] justify-center overflow-auto rounded-md border border-border bg-muted/20 p-2">
+                <div className="flex max-h-[60vh] justify-center overflow-auto rounded-md border border-border bg-muted/20 p-2">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
                     src={labPreview.url}
                     alt={labPreview.filename}
-                    className="max-h-[64vh] w-auto object-contain"
+                    className="max-h-[56vh] w-auto object-contain"
                   />
                 </div>
               ) : (
                 <iframe
                   src={labPreview.url}
                   title={labPreview.filename}
-                  className="h-[68vh] w-full rounded-md border border-border bg-white"
+                  className="h-[60vh] w-full rounded-md border border-border bg-white"
                 />
               )}
             </div>
