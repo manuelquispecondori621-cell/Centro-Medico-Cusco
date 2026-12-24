@@ -91,6 +91,8 @@ export default function DashboardPage(): React.JSX.Element {
     perms.includes('ancillary_orders.read') ||
     perms.includes('ancillary_results.read') ||
     canAncillaryModule;
+  const isAuxiliaryOnly =
+    Boolean(user) && !canManageAppointments && !canConsultations && !canCash && canAncillaryModule;
 
   const readinessQuery = useQuery({
     queryKey: ['health', 'ready'],
@@ -325,7 +327,22 @@ export default function DashboardPage(): React.JSX.Element {
           </div>
         </div>
         <div className="flex flex-wrap gap-2">
-          {canManageAppointments ? (
+          {isAuxiliaryOnly ? (
+            <>
+              <Link
+                href="/panel/triaje"
+                className="rounded-lg bg-[#239E9C] px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#1E8A88]"
+              >
+                Ir a Triaje
+              </Link>
+              <Link
+                href="/panel/laboratorio"
+                className="rounded-lg border border-white/30 bg-white/15 px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-white/25"
+              >
+                Bandeja de Laboratorio
+              </Link>
+            </>
+          ) : canManageAppointments ? (
             <Link
               href="/panel/recepcion"
               className="rounded-lg bg-[#239E9C] px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#1E8A88]"
@@ -364,91 +381,122 @@ export default function DashboardPage(): React.JSX.Element {
 
       {/* KPI Strip */}
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        {canReadAppointments ? (
-          <StatCard
-            label="Citas de Hoy"
-            value={dailyApptsQuery.data?.items.length ?? 0}
-            icon={CalendarDays}
-            tone="navy"
-            description={`${attendedTodayCount} paciente(s) atendido(s)`}
-            href={
-              canManageAppointments
-                ? '/panel/agenda'
-                : canConsultations
-                  ? '/panel/medico'
-                  : undefined
-            }
-            hrefLabel={
-              canManageAppointments
-                ? 'Abrir agenda'
-                : canConsultations
-                  ? 'Ir a consultorio'
-                  : undefined
-            }
-            loading={dailyApptsQuery.isLoading}
-          />
-        ) : null}
+        {isAuxiliaryOnly ? (
+          <>
+            <StatCard
+              label="Pendientes de Triaje"
+              value={queueQuery.data?.summary.waiting ?? 0}
+              icon={Clock3}
+              tone="gold"
+              description="Pacientes esperando toma de signos vitales"
+              href="/panel/triaje"
+              hrefLabel="Abrir Triaje"
+              loading={queueQuery.isLoading}
+            />
+            <StatCard
+              label="Órdenes de Laboratorio"
+              value={pendingLabOrders.length}
+              icon={FlaskConical}
+              tone="teal"
+              description="Pendientes de toma o carga de resultado"
+              href="/panel/laboratorio"
+              hrefLabel="Abrir Laboratorio"
+              loading={ancillaryQuery.isLoading}
+            />
+          </>
+        ) : (
+          <>
+            {canReadAppointments ? (
+              <StatCard
+                label="Citas de Hoy"
+                value={dailyApptsQuery.data?.items.length ?? 0}
+                icon={CalendarDays}
+                tone="navy"
+                description={`${attendedTodayCount} paciente(s) atendido(s)`}
+                href={
+                  canManageAppointments
+                    ? '/panel/agenda'
+                    : canConsultations
+                      ? '/panel/medico'
+                      : undefined
+                }
+                hrefLabel={
+                  canManageAppointments
+                    ? 'Abrir agenda'
+                    : canConsultations
+                      ? 'Ir a consultorio'
+                      : undefined
+                }
+                loading={dailyApptsQuery.isLoading}
+              />
+            ) : null}
 
-        {canReadAppointments || canManageQueue ? (
-          <StatCard
-            label="En Cola de Espera"
-            value={queueQuery.data?.summary.waiting ?? 0}
-            icon={Clock3}
-            tone="gold"
-            description="Pacientes con llegada registrada"
-            href={
-              canManageQueue ? '/panel/cola-espera' : canConsultations ? '/panel/medico' : undefined
-            }
-            hrefLabel={
-              canManageQueue
-                ? 'Gestionar cola'
-                : canConsultations
-                  ? 'Ver en consultorio'
-                  : undefined
-            }
-            loading={queueQuery.isLoading}
-          />
-        ) : null}
+            {canReadAppointments || canManageQueue ? (
+              <StatCard
+                label="En Cola de Espera"
+                value={queueQuery.data?.summary.waiting ?? 0}
+                icon={Clock3}
+                tone="gold"
+                description="Pacientes con llegada registrada"
+                href={
+                  canManageQueue
+                    ? '/panel/cola-espera'
+                    : canConsultations
+                      ? '/panel/medico'
+                      : undefined
+                }
+                hrefLabel={
+                  canManageQueue
+                    ? 'Gestionar cola'
+                    : canConsultations
+                      ? 'Ver en consultorio'
+                      : undefined
+                }
+                loading={queueQuery.isLoading}
+              />
+            ) : null}
 
-        {canAncillary ? (
-          <StatCard
-            label="Auxiliares Pendientes"
-            value={
-              (ancillaryQuery.data?.summary.pendingCount ?? 0) +
-              (ancillaryQuery.data?.summary.inProcessCount ?? 0)
-            }
-            icon={FlaskConical}
-            tone="teal"
-            description="Laboratorio e imágenes en curso"
-            href={canAncillaryModule ? '/panel/laboratorio' : undefined}
-            hrefLabel={canAncillaryModule ? 'Ver órdenes' : undefined}
-            loading={ancillaryQuery.isLoading}
-          />
-        ) : canReadDoctors ? (
-          <StatCard
-            label="Médicos Activos"
-            value={doctorsQuery.data?.length ?? 0}
-            icon={Stethoscope}
-            tone="teal"
-            description="Staff médico habilitado"
-            href={canManageDoctors ? '/panel/medicos' : undefined}
-            hrefLabel={canManageDoctors ? 'Ver staff' : undefined}
-            loading={doctorsQuery.isLoading}
-          />
-        ) : null}
+            {canAncillary ? (
+              <StatCard
+                label="Auxiliares Pendientes"
+                value={
+                  (ancillaryQuery.data?.summary.pendingCount ?? 0) +
+                  (ancillaryQuery.data?.summary.inProcessCount ?? 0)
+                }
+                icon={FlaskConical}
+                tone="teal"
+                description="Laboratorio e imágenes en curso"
+                href={canAncillaryModule ? '/panel/laboratorio' : undefined}
+                hrefLabel={canAncillaryModule ? 'Ver órdenes' : undefined}
+                loading={ancillaryQuery.isLoading}
+              />
+            ) : canReadDoctors ? (
+              <StatCard
+                label="Médicos Activos"
+                value={doctorsQuery.data?.length ?? 0}
+                icon={Stethoscope}
+                tone="teal"
+                description="Staff médico habilitado"
+                href={canManageDoctors ? '/panel/medicos' : undefined}
+                hrefLabel={canManageDoctors ? 'Ver staff' : undefined}
+                loading={doctorsQuery.isLoading}
+              />
+            ) : null}
 
-        {canCash ? (
-          <StatCard
-            label="Ingresos Netos (14 días)"
-            value={`S/ ${incomeQuery.data?.summary.netIncomePen ?? '0.00'}`}
-            icon={Wallet}
-            tone="emerald"
-            description={openRegister ? `Caja ${openRegister.code} abierta` : 'Sin caja abierta'}
-            href="/panel/caja"
-            hrefLabel="Ir a Caja"
-            loading={incomeQuery.isLoading}
-          />
-        ) : null}
+            {canCash ? (
+              <StatCard
+                label="Ingresos Netos (14 días)"
+                value={`S/ ${incomeQuery.data?.summary.netIncomePen ?? '0.00'}`}
+                icon={Wallet}
+                tone="emerald"
+                description={openRegister ? `Caja ${openRegister.code} abierta` : 'Sin caja abierta'}
+                href="/panel/caja"
+                hrefLabel="Ir a Caja"
+                loading={incomeQuery.isLoading}
+              />
+            ) : null}
+          </>
+        )}
       </div>
 
       {/* Órdenes de Laboratorio Pendientes (visible de inmediato en el Dashboard) */}
@@ -494,7 +542,7 @@ export default function DashboardPage(): React.JSX.Element {
                   </div>
                   {canAncillaryModule ? (
                     <Link
-                      href="/panel/laboratorio"
+                      href={`/panel/laboratorio/${ord.id}`}
                       className="inline-flex items-center justify-center rounded-md bg-[#138092] px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-[#0f6b7a]"
                     >
                       Atender y subir resultado →
@@ -507,61 +555,63 @@ export default function DashboardPage(): React.JSX.Element {
         </Card>
       ) : null}
 
-      {/* Recharts Visualizations — Corporate Palette */}
-      <div className="grid gap-4 lg:grid-cols-2">
-        {canReadAppointments ? (
-          <Card>
-            <CardHeader>
-              <CardTitle>Distribución de Citas de Hoy</CardTitle>
-              <CardDescription>Conteo real por estado clínico ({today})</CardDescription>
-            </CardHeader>
-            <CardContent className="h-64 w-full">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={appointmentStatusData}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#E2E9ED" />
-                  <XAxis dataKey="name" tick={{ fontSize: 11, fill: '#647583' }} />
-                  <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: '#647583' }} />
-                  <Tooltip />
-                  <Bar dataKey="total" name="Citas" fill="#123D67" radius={[6, 6, 0, 0]} />
-                </BarChart>
-              </ResponsiveContainer>
-            </CardContent>
-          </Card>
-        ) : null}
-
-        {canCash ? (
-          <Card>
-            <CardHeader>
-              <CardTitle>Evolución de Ingresos Netos (PEN)</CardTitle>
-              <CardDescription>Últimos 14 días registrados en PostgreSQL</CardDescription>
-            </CardHeader>
-            <CardContent className="h-64 w-full">
-              {incomeChartData.length === 0 ? (
-                <div className="flex h-full items-center justify-center text-sm text-muted-foreground">
-                  Aún no hay cobros registrados en los últimos 14 días.
-                </div>
-              ) : (
+      {/* Recharts Visualizations — Corporate Palette (oculto para Auxiliar/Lab para evitar ruido) */}
+      {!isAuxiliaryOnly ? (
+        <div className="grid gap-4 lg:grid-cols-2">
+          {canReadAppointments ? (
+            <Card>
+              <CardHeader>
+                <CardTitle>Distribución de Citas de Hoy</CardTitle>
+                <CardDescription>Conteo real por estado clínico ({today})</CardDescription>
+              </CardHeader>
+              <CardContent className="h-64 w-full">
                 <ResponsiveContainer width="100%" height="100%">
-                  <AreaChart data={incomeChartData}>
+                  <BarChart data={appointmentStatusData}>
                     <CartesianGrid strokeDasharray="3 3" stroke="#E2E9ED" />
-                    <XAxis dataKey="date" tick={{ fontSize: 11, fill: '#647583' }} />
-                    <YAxis tick={{ fontSize: 11, fill: '#647583' }} />
+                    <XAxis dataKey="name" tick={{ fontSize: 11, fill: '#647583' }} />
+                    <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: '#647583' }} />
                     <Tooltip />
-                    <Area
-                      type="monotone"
-                      dataKey="neto"
-                      name="Neto (S/)"
-                      stroke="#239E9C"
-                      fill="#EAF6F6"
-                      strokeWidth={2.2}
-                    />
-                  </AreaChart>
+                    <Bar dataKey="total" name="Citas" fill="#123D67" radius={[6, 6, 0, 0]} />
+                  </BarChart>
                 </ResponsiveContainer>
-              )}
-            </CardContent>
-          </Card>
-        ) : null}
-      </div>
+              </CardContent>
+            </Card>
+          ) : null}
+
+          {canCash ? (
+            <Card>
+              <CardHeader>
+                <CardTitle>Evolución de Ingresos Netos (PEN)</CardTitle>
+                <CardDescription>Últimos 14 días registrados en PostgreSQL</CardDescription>
+              </CardHeader>
+              <CardContent className="h-64 w-full">
+                {incomeChartData.length === 0 ? (
+                  <div className="flex h-full items-center justify-center text-sm text-muted-foreground">
+                    Aún no hay cobros registrados en los últimos 14 días.
+                  </div>
+                ) : (
+                  <ResponsiveContainer width="100%" height="100%">
+                    <AreaChart data={incomeChartData}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#E2E9ED" />
+                      <XAxis dataKey="date" tick={{ fontSize: 11, fill: '#647583' }} />
+                      <YAxis tick={{ fontSize: 11, fill: '#647583' }} />
+                      <Tooltip />
+                      <Area
+                        type="monotone"
+                        dataKey="neto"
+                        name="Neto (S/)"
+                        stroke="#239E9C"
+                        fill="#EAF6F6"
+                        strokeWidth={2.2}
+                      />
+                    </AreaChart>
+                  </ResponsiveContainer>
+                )}
+              </CardContent>
+            </Card>
+          ) : null}
+        </div>
+      ) : null}
 
       {/* Today's Schedule Snapshot */}
       {canReadAppointments ? (

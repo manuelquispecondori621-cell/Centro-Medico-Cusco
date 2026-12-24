@@ -287,6 +287,53 @@ export function getAuthorizedNavGroups(permissions: string[]): NavGroupConfig[] 
     '/panel/cola-espera',
   ]);
 
+  // Para personal auxiliar/laboratorio (sin permisos de médico, recepción ni admin),
+  // su prioridad operativa es Triaje y Laboratorio/Imágenes primero; Cola de espera, Pacientes y Dashboard van abajo.
+  const isAuxiliaryOnly =
+    !isAdmin &&
+    !permissions.includes('consultations.write') &&
+    !permissions.includes('appointments.manage') &&
+    permissions.includes('ancillary_results.write');
+
+  if (isAuxiliaryOnly) {
+    const byHref = new Map(ALL_NAV_ITEMS.map((item) => [item.href, item]));
+    const pick = (hrefs: string[], groupLabel: string): NavItemConfig[] =>
+      hrefs
+        .map((href) => byHref.get(href))
+        .filter((item): item is NavItemConfig => Boolean(item && canAccessNavItem(item, permissions)))
+        .map((item) =>
+          item.href === '/panel/configuracion'
+            ? {
+                ...item,
+                label: 'Mi cuenta',
+                group: 'Mi Cuenta',
+                keywords: ['cuenta', 'contraseña', 'sesiones', 'perfil', 'seguridad'],
+              }
+            : { ...item, group: groupLabel },
+        );
+
+    return [
+      {
+        id: 'auxiliar-prioridad',
+        label: 'Triaje y Laboratorio',
+        items: pick(['/panel/triaje', '/panel/laboratorio', '/panel/imagenes'], 'Triaje y Laboratorio'),
+      },
+      {
+        id: 'auxiliar-secundario',
+        label: 'Consulta y Apoyo',
+        items: pick(
+          ['/panel/dashboard', '/panel/cola-espera', '/panel/pacientes', '/panel/documentos'],
+          'Consulta y Apoyo',
+        ),
+      },
+      {
+        id: 'admin',
+        label: 'Mi Cuenta',
+        items: pick(['/panel/configuracion'], 'Mi Cuenta'),
+      },
+    ].filter((g) => g.items.length > 0);
+  }
+
   return PANEL_NAV_GROUPS.map((group) => {
     const allowedItems = group.items
       .filter((item) => canAccessNavItem(item, permissions))

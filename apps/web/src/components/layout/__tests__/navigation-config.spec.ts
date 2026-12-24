@@ -155,17 +155,19 @@ describe('RBAC navigation-config matrix & route guard', () => {
   it('restricts AUXILIAR to triage/ancillary/documents and blocks reception/doctor/cash/admin routes', () => {
     const hrefs = getAuthorizedNavItems(AUXILIAR_PERMISSIONS).map((i) => i.href);
     expect(hrefs).toEqual([
-      '/panel/dashboard',
-      '/panel/cola-espera',
-      '/panel/pacientes',
       '/panel/triaje',
       '/panel/laboratorio',
       '/panel/imagenes',
+      '/panel/dashboard',
+      '/panel/cola-espera',
+      '/panel/pacientes',
       '/panel/documentos',
       '/panel/configuracion',
     ]);
 
     expect(canAccessPanelPath('/panel/auxiliares', AUXILIAR_PERMISSIONS)).toBe(true);
+    expect(canAccessPanelPath('/panel/laboratorio/order-123', AUXILIAR_PERMISSIONS)).toBe(true);
+    expect(canAccessPanelPath('/panel/imagenes/order-456', AUXILIAR_PERMISSIONS)).toBe(true);
 
     const blocked = [
       '/panel/recepcion',
