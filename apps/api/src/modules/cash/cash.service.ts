@@ -220,6 +220,52 @@ export class CashService {
       patientId: patient.id,
     });
 
+    // Traer órdenes de laboratorio y recetas de la consulta vinculada (o las más recientes del paciente hoy)
+    const linkedConsultation = appointment
+      ? await this.prisma.consultation.findFirst({
+          where: { appointmentId: appointment.id, deletedAt: null },
+          select: {
+            id: true,
+            consultationCode: true,
+            ancillaryOrders: {
+              where: { deletedAt: null, status: { not: 'CANCELLED' } },
+              orderBy: { orderedAt: 'desc' },
+              select: {
+                id: true,
+                orderNumber: true,
+                ancillaryType: true,
+                requestedStudyName: true,
+                status: true,
+                studyLines: {
+                  orderBy: { sortOrder: 'asc' },
+                  select: { id: true, nameSnapshot: true, sectionSnapshot: true },
+                },
+              },
+            },
+            prescriptions: {
+              where: { deletedAt: null },
+              orderBy: { issuedAt: 'desc' },
+              select: {
+                id: true,
+                prescriptionNumber: true,
+                pharmacyPaymentStatus: true,
+                issuedAt: true,
+                items: {
+                  orderBy: { sortOrder: 'asc' },
+                  select: {
+                    id: true,
+                    medicationNameSnapshot: true,
+                    concentrationSnapshot: true,
+                    totalQuantity: true,
+                    quantityUnit: true,
+                  },
+                },
+              },
+            },
+          },
+        })
+      : null;
+
     const primaryId = patient.identifiers[0] ?? null;
     const fullName = [patient.firstName, patient.lastName, patient.secondLastName]
       .filter(Boolean)
@@ -277,6 +323,34 @@ export class CashService {
       pendingObligations: pendingObligations.items.filter(
         (o) => o.obligationStatus === 'PENDING' || o.obligationStatus === 'PARTIAL',
       ),
+      ancillaryOrders: (linkedConsultation?.ancillaryOrders ?? []).map((o) => ({
+        id: o.id,
+        orderNumber: o.orderNumber,
+        ancillaryType: o.ancillaryType,
+        requestedStudyName: o.requestedStudyName ?? o.ancillaryType,
+        status: o.status,
+        studyLines: o.studyLines.map((ln) => ({
+          id: ln.id,
+          name: ln.nameSnapshot,
+          section: ln.sectionSnapshot,
+        })),
+      })),
+      prescriptions: (linkedConsultation?.prescriptions ?? []).map((rx) => ({
+        id: rx.id,
+        prescriptionNumber: rx.prescriptionNumber,
+        pharmacyPaymentStatus: rx.pharmacyPaymentStatus as
+          | 'PENDING_PAYMENT'
+          | 'PAID_READY'
+          | 'DISPENSED',
+        issuedAt: rx.issuedAt.toISOString(),
+        items: rx.items.map((it) => ({
+          id: it.id,
+          name: it.medicationNameSnapshot,
+          concentration: it.concentrationSnapshot,
+          totalQuantity: Number(it.totalQuantity),
+          quantityUnit: it.quantityUnit,
+        })),
+      })),
     };
   }
 

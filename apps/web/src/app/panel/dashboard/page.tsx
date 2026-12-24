@@ -2,6 +2,7 @@
 
 import * as React from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import type { ColumnDef } from '@tanstack/react-table';
 import {
@@ -50,6 +51,7 @@ const STATUS_TO_TONE: Record<AgendaAppointmentStatus, StatusTone> = {
 };
 
 export default function DashboardPage(): React.JSX.Element {
+  const router = useRouter();
   const today = getTodayLimaDate();
   const fourteenDaysAgo = shiftIsoDate(today, -13);
 
@@ -93,6 +95,19 @@ export default function DashboardPage(): React.JSX.Element {
     canAncillaryModule;
   const isAuxiliaryOnly =
     Boolean(user) && !canManageAppointments && !canConsultations && !canCash && canAncillaryModule;
+  const isPharmacyOnly =
+    Boolean(user) &&
+    !canManageAppointments &&
+    !canConsultations &&
+    !canCash &&
+    !canAncillaryModule &&
+    perms.includes('pharmacy.dispense');
+
+  React.useEffect(() => {
+    if (isPharmacyOnly) {
+      router.replace('/panel/farmacia');
+    }
+  }, [isPharmacyOnly, router]);
 
   const readinessQuery = useQuery({
     queryKey: ['health', 'ready'],

@@ -491,6 +491,7 @@ model User {
   medicationsUpdated           Medication[]                  @relation("MedicationUpdatedBy")
   prescriptionsCreated         Prescription[]                @relation("PrescriptionCreatedBy")
   prescriptionsUpdated         Prescription[]                @relation("PrescriptionUpdatedBy")
+  prescriptionsDispensed       Prescription[]                @relation("PrescriptionDispensedBy")
   prescriptionDocsCreated      PrescriptionDocument[]        @relation("PrescriptionDocumentCreatedBy")
   ancillaryOrdersCreated       AncillaryOrder[]              @relation("AncillaryOrderCreatedBy")
   ancillaryOrdersUpdated       AncillaryOrder[]              @relation("AncillaryOrderUpdatedBy")
@@ -1427,17 +1428,24 @@ model Prescription {
   consentSignerDocument String?            @map("consent_signer_document") @db.VarChar(30)
   consentSignerRelation String?            @map("consent_signer_relation") @db.VarChar(60)
   consentNotes          String?            @map("consent_notes") @db.VarChar(500)
+  /// Flujo Caja -> Farmacia: PENDING_PAYMENT (esperando cobro en caja), PAID_READY (pagada, lista para entregar), DISPENSED (entregada al paciente)
+  pharmacyPaymentStatus String             @default("PENDING_PAYMENT") @map("pharmacy_payment_status") @db.VarChar(25)
+  paidAt                DateTime?          @map("paid_at") @db.Timestamptz(6)
+  dispensedAt           DateTime?          @map("dispensed_at") @db.Timestamptz(6)
+  dispensedByUserId     String?            @map("dispensed_by_user_id") @db.Uuid
+  dispensedNotes        String?            @map("dispensed_notes") @db.VarChar(500)
   createdByUserId       String             @map("created_by_user_id") @db.Uuid
   updatedByUserId       String?            @map("updated_by_user_id") @db.Uuid
   createdAt             DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt             DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
   deletedAt             DateTime?          @map("deleted_at") @db.Timestamptz(6)
 
-  consultation  Consultation @relation(fields: [consultationId], references: [id], onDelete: Restrict)
-  patient       Patient      @relation(fields: [patientId], references: [id], onDelete: Restrict)
-  doctor        Doctor       @relation(fields: [doctorId], references: [id], onDelete: Restrict)
-  createdByUser User         @relation("PrescriptionCreatedBy", fields: [createdByUserId], references: [id], onDelete: Restrict)
-  updatedByUser User?        @relation("PrescriptionUpdatedBy", fields: [updatedByUserId], references: [id], onDelete: Restrict)
+  consultation    Consultation @relation(fields: [consultationId], references: [id], onDelete: Restrict)
+  patient         Patient      @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  doctor          Doctor       @relation(fields: [doctorId], references: [id], onDelete: Restrict)
+  createdByUser   User         @relation("PrescriptionCreatedBy", fields: [createdByUserId], references: [id], onDelete: Restrict)
+  updatedByUser   User?        @relation("PrescriptionUpdatedBy", fields: [updatedByUserId], references: [id], onDelete: Restrict)
+  dispensedByUser User?        @relation("PrescriptionDispensedBy", fields: [dispensedByUserId], references: [id], onDelete: Restrict)
 
   items             PrescriptionItem[]
   documents         PrescriptionDocument[]

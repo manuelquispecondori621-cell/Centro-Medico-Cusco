@@ -544,7 +544,13 @@ export interface PrescriptionRecord {
     id: string;
     medicalRecordNumber: string;
     fullName: string;
+    primaryDocument?: string | null;
   };
+  pharmacyPaymentStatus?: 'PENDING_PAYMENT' | 'PAID_READY' | 'DISPENSED';
+  paidAt?: string | null;
+  dispensedAt?: string | null;
+  dispensedNotes?: string | null;
+  dispensedBy?: { id: string; fullName: string } | null;
   doctor?: {
     id: string;
     cmpNumber: string;
@@ -1359,6 +1365,16 @@ export const clinicalApi = {
   listPrescriptionsByConsultation: (consultationId: string) =>
     apiFetch<PrescriptionRecord[]>(`/prescriptions/by-consultation/${consultationId}`),
 
+  markPrescriptionPaid: (id: string) =>
+    apiFetch<PrescriptionRecord>(`/prescriptions/${id}/mark-paid`, {
+      init: { method: 'POST', body: JSON.stringify({}) },
+    }),
+
+  dispensePrescription: (id: string, notes?: string) =>
+    apiFetch<PrescriptionRecord>(`/prescriptions/${id}/dispense`, {
+      init: { method: 'POST', body: JSON.stringify(notes ? { notes } : {}) },
+    }),
+
   downloadPrescriptionPdf: (id: string) => apiFetchBlob(`/prescriptions/${id}/pdf`),
 
   // ==================== DOCUMENTOS PRIVADOS Y AUXILIARES (LAB / IMÁGENES) ====================
@@ -2082,6 +2098,27 @@ export interface CashAttentionLookupResult {
     taxAffectation: string;
   } | null;
   pendingObligations: FinancialObligationItem[];
+  ancillaryOrders?: Array<{
+    id: string;
+    orderNumber: string;
+    ancillaryType: string;
+    requestedStudyName: string;
+    status: string;
+    studyLines: Array<{ id: string; name: string; section: string | null }>;
+  }>;
+  prescriptions?: Array<{
+    id: string;
+    prescriptionNumber: string;
+    pharmacyPaymentStatus: 'PENDING_PAYMENT' | 'PAID_READY' | 'DISPENSED';
+    issuedAt: string;
+    items: Array<{
+      id: string;
+      name: string;
+      concentration: string | null;
+      totalQuantity: number;
+      quantityUnit: string;
+    }>;
+  }>;
 }
 
 export interface PaymentRecordItem {

@@ -65,6 +65,9 @@ const PRESCRIPTION_INCLUDE = {
     },
   },
   items: { orderBy: { sortOrder: 'asc' as const } },
+  dispensedByUser: {
+    select: { id: true, username: true, firstName: true, lastName: true, secondLastName: true },
+  },
   documents: {
     orderBy: { createdAt: 'desc' as const },
     include: {
@@ -132,7 +135,21 @@ export class PrescriptionsService {
         id: row.patient.id,
         medicalRecordNumber: row.patient.medicalRecordNumber,
         fullName: formatFullName(row.patient),
+        primaryDocument: row.patient.identifiers[0]?.identifierNumber ?? null,
       },
+      pharmacyPaymentStatus: row.pharmacyPaymentStatus as
+        | 'PENDING_PAYMENT'
+        | 'PAID_READY'
+        | 'DISPENSED',
+      paidAt: row.paidAt?.toISOString() ?? null,
+      dispensedAt: row.dispensedAt?.toISOString() ?? null,
+      dispensedNotes: row.dispensedNotes ?? null,
+      dispensedBy: row.dispensedByUser
+        ? {
+            id: row.dispensedByUser.id,
+            fullName: formatFullName(row.dispensedByUser),
+          }
+        : null,
       doctor: {
         id: row.doctor.id,
         fullName: formatFullName(row.doctor.user),
@@ -719,5 +736,93 @@ export class PrescriptionsService {
       filename: `Receta-${row.prescriptionNumber}.pdf`,
       buffer,
     };
+  }
+
+  async markPrescriptionPaid(
+    id: string,
+    actor: AuthenticatedPrincipal,
+    request: Request,
+  ) {
+    const row = await this.prisma.prescription.findFirst({
+      where: { id, deletedAt: null },
+    });
+    if (!row) {
+      throw new NotFoundException('Receta médica no encontrada');
+    }
+    const nextStatus =
+      row.pharmacyPaymentStatus === 'DISPENSED' ? 'DISPENSED' : 'PAID_READY';
+    const updated = await this.prisma.prescription.update({
+      where: { id },
+      data: {
+        pharmacyPaymentStatus: nextStatus,
+        paidAt: row.paidAt ?? new Date(),
+        updatedByUserId: actor.userId,
+      },
+      include: PRESCRIPTION_INCLUDE,
+    });
+    await this.auditService.record({
+      actorUserId: actor.userId,
+      sessionId: actor.sessionId,
+      action: 'PRESCRIPTION_MARKED_PAID',
+      entityName: 'prescriptions',
+      entityId: row.id,
+      outcome: AuditOutcome.SUCCESS,
+      request,
+      newValues: { pharmacyPaymentStatus: nextStatus },
+    });
+    return this.serializePrescription(updated);
+  }
+
+  async dispensePrescription(
+    id: string,
+    notes: string | undefined,
+    actor: AuthenticatedPrincipal,
+    request: Request,
+  ) {
+    const row = await this.prisma.prescription.findFirst({
+      where: { id, deletedAt: null },
+    });
+    if (!row) {
+      throw new NotFoundException('Receta médica no encontrada');
+    }
+    if (row.pharmacyPaymentStatus === 'PENDING_PAYMENT') {
+      throw new ConflictException({
+        code: 'PRESCRIPTION_NOT_PAID',
+        message:
+          'Esta receta aún no ha sido cobrada en Caja. El paciente debe pagar primero en Recepción/Caja antes de recibir los medicamentos.',
+      });
+    }
+    if (row.pharmacyPaymentStatus === 'DISPENSED') {
+      throw new ConflictException({
+        code: 'PRESCRIPTION_ALREADY_DISPENSED',
+        message: 'Los medicamentos de esta receta ya fueron entregados previamente.',
+      });
+    }
+
+    const updated = await this.prisma.prescription.update({
+      where: { id },
+      data: {
+        pharmacyPaymentStatus: 'DISPENSED',
+        dispensedAt: new Date(),
+        dispensedByUserId: actor.userId,
+        dispensedNotes: notes?.trim() || null,
+        updatedByUserId: actor.userId,
+      },
+      include: PRESCRIPTION_INCLUDE,
+    });
+    await this.auditService.record({
+      actorUserId: actor.userId,
+      sessionId: actor.sessionId,
+      action: 'PRESCRIPTION_DISPENSED',
+      entityName: 'prescriptions',
+      entityId: row.id,
+      outcome: AuditOutcome.SUCCESS,
+      request,
+      newValues: {
+        pharmacyPaymentStatus: 'DISPENSED',
+        dispensedNotes: updated.dispensedNotes,
+      },
+    });
+    return this.serializePrescription(updated);
   }
 }

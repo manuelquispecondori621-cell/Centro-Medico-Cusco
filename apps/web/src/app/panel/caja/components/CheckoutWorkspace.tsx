@@ -83,10 +83,15 @@ export function CheckoutWorkspace({
   const [lookingUp, setLookingUp] = React.useState(false);
   const [salePatientId, setSalePatientId] = React.useState('');
 
-  // Paso 2: Servicio / Tarifa
+  // Paso 2: Servicio / Tarifa + extras automáticos de Laboratorio y Receta (Farmacia)
   const [saleServiceId, setSaleServiceId] = React.useState('');
   const [saleDoctorId, setSaleDoctorId] = React.useState('');
   const [saleQty, setSaleQty] = React.useState('1');
+  const [includeConsultation, setIncludeConsultation] = React.useState(true);
+  const [includeLab, setIncludeLab] = React.useState(false);
+  const [labPricePen, setLabPricePen] = React.useState('35.00');
+  const [includePharmacy, setIncludePharmacy] = React.useState(false);
+  const [pharmacyPricePen, setPharmacyPricePen] = React.useState('25.00');
   const [showDiscount, setShowDiscount] = React.useState(false);
   const [saleDiscountPen, setSaleDiscountPen] = React.useState('0.00');
   const [saleDiscountReason, setSaleDiscountReason] = React.useState('');
@@ -125,14 +130,32 @@ export function CheckoutWorkspace({
   } | null>(null);
 
   const selectedService = tariff.find((s) => s.id === saleServiceId) ?? null;
+  const labTariffService =
+    tariff.find((s) => s.code === 'LAB-EXA') ??
+    tariff.find((s) => s.name.toLowerCase().includes('laboratorio')) ??
+    tariff[0] ??
+    null;
+  const pharmacyTariffService =
+    tariff.find((s) => s.code === 'FARM-REC') ??
+    tariff.find((s) => s.name.toLowerCase().includes('farmacia') || s.name.toLowerCase().includes('medic')) ??
+    tariff[0] ??
+    null;
+
   const qtyNum = Math.max(1, Number.parseInt(saleQty, 10) || 1);
   const unitCents = selectedService ? (tryParseCents(selectedService.basePricePen) ?? 0n) : 0n;
   const discountCents = showDiscount ? (tryParseCents(saleDiscountPen) ?? 0n) : 0n;
+  const consultNetCents =
+    includeConsultation && selectedService
+      ? unitCents * BigInt(qtyNum) > discountCents
+        ? unitCents * BigInt(qtyNum) - discountCents
+        : 0n
+      : 0n;
+  const labCents = includeLab ? (tryParseCents(labPricePen) ?? 0n) : 0n;
+  const pharmacyCents = includePharmacy ? (tryParseCents(pharmacyPricePen) ?? 0n) : 0n;
+
   const computedTotalCents = payingExistingObligation
     ? (tryParseCents(payingExistingObligation.pendingAmountPen) ?? 0n)
-    : unitCents * BigInt(qtyNum) > discountCents
-      ? unitCents * BigInt(qtyNum) - discountCents
-      : 0n;
+    : consultNetCents + labCents + pharmacyCents;
   const computedTotalStr = formatCentsPen(computedTotalCents);
 
   const pendingObligations = React.useMemo(
@@ -173,12 +196,37 @@ export function CheckoutWorkspace({
       if (data.suggestedService?.id) {
         setSaleServiceId(data.suggestedService.id);
       }
+      setIncludeConsultation(true);
+      const hasLab = (data.ancillaryOrders ?? []).length > 0;
+      const hasPendingRx = (data.prescriptions ?? []).some(
+        (rx) => rx.pharmacyPaymentStatus === 'PENDING_PAYMENT',
+      );
+      setIncludeLab(hasLab);
+      setIncludePharmacy(hasPendingRx);
+      if (labTariffService?.basePricePen) setLabPricePen(labTariffService.basePricePen);
+      if (pharmacyTariffService?.basePricePen) {
+        setPharmacyPricePen(pharmacyTariffService.basePricePen);
+      }
       if (data.pendingObligations.length > 0) {
         setPayingExistingObligation(data.pendingObligations[0]!);
       }
     },
-    [lookupCode],
+    [lookupCode, labTariffService?.basePricePen, pharmacyTariffService?.basePricePen],
   );
+
+  async function handleOpenPrescriptionPdf(rxId: string): Promise<void> {
+    const tab = window.open('', '_blank');
+    const res = await clinicalApi.downloadPrescriptionPdf(rxId);
+    if (!res.ok || !res.data) {
+      if (tab) tab.close();
+      setFeedback({ variant: 'error', text: res.error ?? 'No se pudo abrir el PDF de la receta.' });
+      return;
+    }
+    const url = URL.createObjectURL(res.data);
+    if (tab) tab.location.href = url;
+    else window.open(url, '_blank', 'noopener,noreferrer');
+    setTimeout(() => URL.revokeObjectURL(url), 120_000);
+  }
 
   React.useEffect(() => {
     if (initialLookupCode.trim()) {
@@ -211,10 +259,13 @@ export function CheckoutWorkspace({
       setFeedback({ variant: 'error', text: 'Primero abre la caja en la barra superior.' });
       return;
     }
-    if (!payingExistingObligation && (!salePatientId || !saleServiceId)) {
+    if (
+      !payingExistingObligation &&
+      (!salePatientId || ((!includeConsultation || !saleServiceId) && !includeLab && !includePharmacy))
+    ) {
       setFeedback({
         variant: 'error',
-        text: 'Selecciona un paciente y el servicio a cobrar.',
+        text: 'Selecciona un paciente y al menos un concepto a cobrar (Consulta, Laboratorio o Receta).',
       });
       return;
     }
@@ -244,47 +295,129 @@ export function CheckoutWorkspace({
     setFeedback(null);
 
     try {
-      let targetObligationId = payingExistingObligation?.id ?? null;
+      const paidReceipts: PaymentRecordItem[] = [];
 
-      // Paso automático: si no es un saldo previo, crea la venta internamente en 1 solo clic
-      if (!targetObligationId) {
-        const oblRes = await clinicalApi.createDirectSaleObligation({
-          patientId: salePatientId,
-          serviceId: saleServiceId,
-          performingDoctorId: saleDoctorId || undefined,
-          quantity: qtyNum,
-          discountPen: showDiscount ? saleDiscountPen.trim() || '0.00' : '0.00',
-          discountReason: showDiscount ? saleDiscountReason.trim() || undefined : undefined,
+      if (payingExistingObligation) {
+        const payRes = await clinicalApi.payObligation(payingExistingObligation.id, {
+          cashClosureId: activeClosureId,
+          idempotencyKey: `POS-${payingExistingObligation.id.slice(0, 8)}-${Date.now()}`,
+          receiptType,
+          ...(payerDocNumber.trim() ? { payerDocumentNumber: payerDocNumber.trim() } : {}),
+          ...(payerName.trim() ? { payerName: payerName.trim() } : {}),
+          legs: paymentLegs,
         });
-        if (!oblRes.ok || !oblRes.data) {
-          setFeedback({
-            variant: 'error',
-            text: oblRes.error ?? 'No se pudo registrar el servicio a cobrar.',
-          });
+        if (!payRes.ok || !payRes.data) {
           setBusy(false);
+          setFeedback({ variant: 'error', text: payRes.error ?? 'No se pudo completar el cobro.' });
           return;
         }
-        targetObligationId = oblRes.data.id;
-      }
+        if (payRes.data.payments[0]) paidReceipts.push(payRes.data.payments[0]);
+      } else {
+        // Armar los conceptos marcados (Consulta + Laboratorio + Receta Farmacia)
+        const itemsToCharge: Array<{
+          serviceId: string;
+          quantity: number;
+          unitPricePen?: string;
+          discountPen?: string;
+          discountReason?: string;
+          amountCents: bigint;
+          isPharmacy?: boolean;
+        }> = [];
 
-      const payRes = await clinicalApi.payObligation(targetObligationId, {
-        cashClosureId: activeClosureId,
-        idempotencyKey: `POS-${targetObligationId.slice(0, 8)}-${Date.now()}`,
-        receiptType,
-        ...(payerDocNumber.trim() ? { payerDocumentNumber: payerDocNumber.trim() } : {}),
-        ...(payerName.trim() ? { payerName: payerName.trim() } : {}),
-        legs: paymentLegs,
-      });
+        if (includeConsultation && saleServiceId && consultNetCents > 0n) {
+          itemsToCharge.push({
+            serviceId: saleServiceId,
+            quantity: qtyNum,
+            discountPen: showDiscount ? saleDiscountPen.trim() || '0.00' : '0.00',
+            discountReason: showDiscount ? saleDiscountReason.trim() || undefined : undefined,
+            amountCents: consultNetCents,
+          });
+        }
+        if (includeLab && labTariffService && labCents > 0n) {
+          itemsToCharge.push({
+            serviceId: labTariffService.id,
+            quantity: 1,
+            unitPricePen: formatCentsPen(labCents),
+            amountCents: labCents,
+          });
+        }
+        if (includePharmacy && pharmacyTariffService && pharmacyCents > 0n) {
+          itemsToCharge.push({
+            serviceId: pharmacyTariffService.id,
+            quantity: 1,
+            unitPricePen: formatCentsPen(pharmacyCents),
+            amountCents: pharmacyCents,
+            isPharmacy: true,
+          });
+        }
+
+        if (itemsToCharge.length === 0) {
+          setBusy(false);
+          setFeedback({ variant: 'error', text: 'El monto a cobrar debe ser mayor a S/ 0.00.' });
+          return;
+        }
+
+        for (let idx = 0; idx < itemsToCharge.length; idx++) {
+          const item = itemsToCharge[idx]!;
+          const oblRes = await clinicalApi.createDirectSaleObligation({
+            patientId: salePatientId,
+            serviceId: item.serviceId,
+            performingDoctorId: saleDoctorId || undefined,
+            quantity: item.quantity,
+            ...(item.unitPricePen ? { unitPricePen: item.unitPricePen } : {}),
+            ...(item.discountPen ? { discountPen: item.discountPen } : {}),
+            ...(item.discountReason ? { discountReason: item.discountReason } : {}),
+          });
+          if (!oblRes.ok || !oblRes.data) {
+            setBusy(false);
+            setFeedback({
+              variant: 'error',
+              text: oblRes.error ?? 'No se pudo registrar uno de los servicios a cobrar.',
+            });
+            return;
+          }
+
+          const itemLegs =
+            itemsToCharge.length === 1
+              ? paymentLegs
+              : [
+                  {
+                    paymentMethodCode: selectedMethodCode,
+                    amountPen: formatCentsPen(item.amountCents),
+                    externalReference: externalReference.trim() || undefined,
+                  },
+                ];
+
+          const payRes = await clinicalApi.payObligation(oblRes.data.id, {
+            cashClosureId: activeClosureId,
+            idempotencyKey: `POS-${oblRes.data.id.slice(0, 8)}-${Date.now()}-${idx}`,
+            receiptType,
+            ...(payerDocNumber.trim() ? { payerDocumentNumber: payerDocNumber.trim() } : {}),
+            ...(payerName.trim() ? { payerName: payerName.trim() } : {}),
+            legs: itemLegs,
+          });
+          if (!payRes.ok || !payRes.data) {
+            setBusy(false);
+            setFeedback({
+              variant: 'error',
+              text: payRes.error ?? 'No se pudo completar el cobro.',
+            });
+            return;
+          }
+          if (payRes.data.payments[0]) paidReceipts.push(payRes.data.payments[0]);
+        }
+
+        // Si se cobró la Receta de Farmacia, marcarla automáticamente como PAGADA para que Farmacia la entregue
+        if (includePharmacy && (lookupResult?.prescriptions ?? []).length > 0) {
+          for (const rx of lookupResult!.prescriptions!) {
+            if (rx.pharmacyPaymentStatus === 'PENDING_PAYMENT') {
+              await clinicalApi.markPrescriptionPaid(rx.id);
+            }
+          }
+        }
+      }
 
       setBusy(false);
-
-      if (!payRes.ok || !payRes.data) {
-        setFeedback({
-          variant: 'error',
-          text: payRes.error ?? 'No se pudo completar el cobro.',
-        });
-        return;
-      }
 
       // Reset limpio para el siguiente paciente
       setLookupCode('');
@@ -293,6 +426,9 @@ export function CheckoutWorkspace({
       setSaleServiceId('');
       setSaleDoctorId('');
       setSaleQty('1');
+      setIncludeConsultation(true);
+      setIncludeLab(false);
+      setIncludePharmacy(false);
       setShowDiscount(false);
       setSaleDiscountPen('0.00');
       setSaleDiscountReason('');
@@ -302,11 +438,13 @@ export function CheckoutWorkspace({
 
       setFeedback({
         variant: 'success',
-        text: `¡Cobro realizado! Comprobante ${payRes.data.payments[0]?.receiptDisplayNumber ?? payRes.data.payments[0]?.paymentNumber ?? ''} listo para imprimir.`,
+        text: includePharmacy
+          ? `¡Cobro realizado! Comprobante listo y receta habilitada automáticamente en Farmacia para entrega.`
+          : `¡Cobro realizado! Comprobante ${paidReceipts[0]?.receiptDisplayNumber ?? paidReceipts[0]?.paymentNumber ?? ''} listo para imprimir.`,
       });
 
-      if (payRes.data.payments[0]) {
-        setPrintPayment(payRes.data.payments[0]);
+      if (paidReceipts[0]) {
+        setPrintPayment(paidReceipts[0]);
       }
 
       await onRefresh();
@@ -416,19 +554,157 @@ export function CheckoutWorkspace({
               </div>
 
               {lookupResult ? (
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-emerald-200 bg-emerald-50/70 px-3 py-2 text-xs">
-                  <span>
-                    <strong className="text-emerald-900">{lookupResult.patient.fullName}</strong> ·{' '}
-                    {lookupResult.patient.medicalRecordNumber}
-                    {lookupResult.appointment
-                      ? ` · ${lookupResult.appointment.specialty.name} (${lookupResult.appointment.doctor.fullName})`
-                      : ''}
-                  </span>
-                  {lookupResult.suggestedService ? (
-                    <Badge variant="success">
-                      Tarifa sugerida: {lookupResult.suggestedService.name} — S/{' '}
-                      {lookupResult.suggestedService.basePricePen}
-                    </Badge>
+                <div className="space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-emerald-200 bg-emerald-50/70 px-3 py-2 text-xs">
+                    <span>
+                      <strong className="text-emerald-900">{lookupResult.patient.fullName}</strong>{' '}
+                      · {lookupResult.patient.medicalRecordNumber}
+                      {lookupResult.appointment
+                        ? ` · ${lookupResult.appointment.specialty.name} (${lookupResult.appointment.doctor.fullName})`
+                        : ''}
+                    </span>
+                    {lookupResult.suggestedService ? (
+                      <Badge variant="success">
+                        Consulta: {lookupResult.suggestedService.name} — S/{' '}
+                        {lookupResult.suggestedService.basePricePen}
+                      </Badge>
+                    ) : null}
+                  </div>
+
+                  {/* Conceptos detectados automáticamente de la atención: Laboratorio y Receta (Farmacia) */}
+                  {((lookupResult.ancillaryOrders ?? []).length > 0 ||
+                    (lookupResult.prescriptions ?? []).length > 0) &&
+                  !payingExistingObligation ? (
+                    <div className="space-y-2 rounded-lg border border-teal-300 bg-teal-50/40 p-3 text-xs">
+                      <p className="font-bold text-[#163F73]">
+                        Conceptos detectados en esta atención (marque lo que va a cobrar ahora):
+                      </p>
+
+                      {/* Consulta */}
+                      <label className="flex items-center justify-between gap-2 rounded border border-border bg-white px-2.5 py-2">
+                        <span className="flex items-center gap-2 font-medium">
+                          <input
+                            type="checkbox"
+                            className="h-4 w-4 accent-teal-600"
+                            checked={includeConsultation}
+                            onChange={(e) => setIncludeConsultation(e.target.checked)}
+                          />
+                          Consulta médica ({selectedService?.name ?? 'Seleccionar abajo'})
+                        </span>
+                        <span className="font-mono font-bold text-[#163F73]">
+                          S/ {formatCentsPen(consultNetCents)}
+                        </span>
+                      </label>
+
+                      {/* Laboratorio */}
+                      {(lookupResult.ancillaryOrders ?? []).length > 0 ? (
+                        <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-border bg-white px-2.5 py-2">
+                          <label className="flex min-w-0 flex-1 items-start gap-2">
+                            <input
+                              type="checkbox"
+                              className="mt-0.5 h-4 w-4 accent-teal-600"
+                              checked={includeLab}
+                              onChange={(e) => setIncludeLab(e.target.checked)}
+                            />
+                            <div className="min-w-0">
+                              <span className="font-semibold text-foreground">
+                                Exámenes de Laboratorio ({lookupResult.ancillaryOrders!.length}{' '}
+                                orden)
+                              </span>
+                              <p className="text-[11px] text-muted-foreground">
+                                {lookupResult.ancillaryOrders!
+                                  .map((o) => o.requestedStudyName)
+                                  .join(' · ')}
+                              </p>
+                            </div>
+                          </label>
+                          <div className="flex items-center gap-1">
+                            <span className="text-muted-foreground">S/</span>
+                            <Input
+                              type="number"
+                              step="0.50"
+                              min="0"
+                              disabled={!includeLab}
+                              className="h-7 w-24 text-right font-mono text-xs"
+                              value={labPricePen}
+                              onChange={(e) => setLabPricePen(e.target.value)}
+                            />
+                          </div>
+                        </div>
+                      ) : null}
+
+                      {/* Receta / Farmacia */}
+                      {(lookupResult.prescriptions ?? []).length > 0 ? (
+                        <div className="space-y-1.5 rounded border border-border bg-white px-2.5 py-2">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <label className="flex min-w-0 flex-1 items-start gap-2">
+                              <input
+                                type="checkbox"
+                                className="mt-0.5 h-4 w-4 accent-teal-600"
+                                checked={includePharmacy}
+                                onChange={(e) => setIncludePharmacy(e.target.checked)}
+                              />
+                              <div className="min-w-0">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span className="font-semibold text-foreground">
+                                    Medicamentos de Receta (Farmacia)
+                                  </span>
+                                  {lookupResult.prescriptions![0]?.pharmacyPaymentStatus ===
+                                  'PAID_READY' ? (
+                                    <Badge variant="success" className="text-[10px]">
+                                      Ya pagada · En Farmacia
+                                    </Badge>
+                                  ) : lookupResult.prescriptions![0]?.pharmacyPaymentStatus ===
+                                    'DISPENSED' ? (
+                                    <Badge variant="secondary" className="text-[10px]">
+                                      Ya entregada
+                                    </Badge>
+                                  ) : (
+                                    <Badge variant="warning" className="text-[10px]">
+                                      Habilita entrega en Farmacia
+                                    </Badge>
+                                  )}
+                                </div>
+                                <p className="text-[11px] text-muted-foreground">
+                                  {lookupResult.prescriptions!
+                                    .flatMap((rx) =>
+                                      rx.items.map(
+                                        (it) =>
+                                          `${it.name} (${it.totalQuantity} ${it.quantityUnit})`,
+                                      ),
+                                    )
+                                    .join(' · ')}
+                                </p>
+                              </div>
+                            </label>
+                            <div className="flex items-center gap-1.5">
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                className="h-7 text-[11px]"
+                                onClick={() =>
+                                  void handleOpenPrescriptionPdf(lookupResult.prescriptions![0]!.id)
+                                }
+                              >
+                                <Printer className="h-3 w-3" />
+                                Receta PDF
+                              </Button>
+                              <span className="text-muted-foreground">S/</span>
+                              <Input
+                                type="number"
+                                step="0.50"
+                                min="0"
+                                disabled={!includePharmacy}
+                                className="h-7 w-24 text-right font-mono text-xs"
+                                value={pharmacyPricePen}
+                                onChange={(e) => setPharmacyPricePen(e.target.value)}
+                              />
+                            </div>
+                          </div>
+                        </div>
+                      ) : null}
+                    </div>
                   ) : null}
                 </div>
               ) : null}

@@ -17,7 +17,7 @@ export class PrescriptionsController {
   constructor(private readonly prescriptionsService: PrescriptionsService) {}
 
   @Get()
-  @RequireAnyPermission('consultations.read', 'prescriptions.manage')
+  @RequireAnyPermission('consultations.read', 'prescriptions.manage', 'pharmacy.dispense', 'payments.manage')
   @ApiOperation({ summary: 'Listar recetas médicas emitidas con filtros y paginación' })
   async listPrescriptions(
     @Query() query: QueryPrescriptionsDto,
@@ -52,7 +52,7 @@ export class PrescriptionsController {
   }
 
   @Get(':id')
-  @RequireAnyPermission('consultations.read', 'prescriptions.manage')
+  @RequireAnyPermission('consultations.read', 'prescriptions.manage', 'pharmacy.dispense', 'payments.manage')
   @ApiOperation({ summary: 'Obtener detalle de una receta médica con snapshot inmutable' })
   async getById(
     @Param('id', new ParseUUIDPipe()) id: string,
@@ -61,8 +61,33 @@ export class PrescriptionsController {
     return this.prescriptionsService.getById(id, actor);
   }
 
+  @Post(':id/mark-paid')
+  @RequireAnyPermission('payments.manage', 'cash.open_close')
+  @ApiSecurity('csrf-token')
+  @ApiOperation({ summary: 'Marcar receta como cobrada en Caja (habilita entrega en Farmacia)' })
+  async markPaid(
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @CurrentUser() actor: AuthenticatedPrincipal,
+    @Req() request: Request,
+  ) {
+    return this.prescriptionsService.markPrescriptionPaid(id, actor, request);
+  }
+
+  @Post(':id/dispense')
+  @RequirePermissions('pharmacy.dispense')
+  @ApiSecurity('csrf-token')
+  @ApiOperation({ summary: 'Marcar medicamentos de receta pagada como entregados en Farmacia' })
+  async dispense(
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body('notes') notes: string | undefined,
+    @CurrentUser() actor: AuthenticatedPrincipal,
+    @Req() request: Request,
+  ) {
+    return this.prescriptionsService.dispensePrescription(id, notes, actor, request);
+  }
+
   @Get(':id/pdf')
-  @RequireAnyPermission('consultations.read', 'prescriptions.manage')
+  @RequireAnyPermission('consultations.read', 'prescriptions.manage', 'pharmacy.dispense', 'payments.manage')
   @ApiOperation({ summary: 'Descargar o visualizar el PDF profesional de la receta médica' })
   async getPdf(
     @Param('id', new ParseUUIDPipe()) id: string,

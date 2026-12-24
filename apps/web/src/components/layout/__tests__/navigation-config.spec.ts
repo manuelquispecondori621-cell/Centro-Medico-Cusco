@@ -69,6 +69,7 @@ const ADMIN_PERMISSIONS = [
   'consultations.sign',
   'vital_signs.write',
   'prescriptions.manage',
+  'pharmacy.dispense',
   'ancillary_orders.read',
   'ancillary_orders.manage',
   'ancillary_results.read',
@@ -201,5 +202,15 @@ describe('RBAC navigation-config matrix & route guard', () => {
       'Configuración',
     );
     expect(canAccessPanelPath('/panel/ruta-inexistente', ADMIN_PERMISSIONS)).toBe(false);
+  });
+
+  it('restricts FARMACIA to pharmacy dispensing and blocks cash/clinical/admin routes', () => {
+    const FARMACIA_PERMISSIONS = ['pharmacy.dispense', 'patients.read', 'documents.read'];
+    const hrefs = getAuthorizedNavItems(FARMACIA_PERMISSIONS).map((i) => i.href);
+    expect(hrefs).toEqual(['/panel/farmacia', '/panel/configuracion']);
+    expect(canAccessPanelPath('/panel/farmacia', FARMACIA_PERMISSIONS)).toBe(true);
+    expect(canAccessPanelPath('/panel/caja', FARMACIA_PERMISSIONS)).toBe(false);
+    expect(canAccessPanelPath('/panel/medico', FARMACIA_PERMISSIONS)).toBe(false);
+    expect(canAccessPanelPath('/panel/laboratorio', FARMACIA_PERMISSIONS)).toBe(false);
   });
 });

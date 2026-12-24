@@ -14,6 +14,7 @@ import {
   HeartPulse,
   LayoutDashboard,
   type LucideIcon,
+  Pill,
   ScanLine,
   Settings,
   ShieldCheck,
@@ -176,6 +177,14 @@ export const PANEL_NAV_GROUPS: NavGroupConfig[] = [
         keywords: ['archivos', 'minio', 'pdf', 'sha-256', 'versiones'],
         requiredAnyPermissions: ['documents.manage'],
       },
+      {
+        href: '/panel/farmacia',
+        label: 'Farmacia',
+        icon: Pill,
+        group: 'Apoyo y Documentos',
+        keywords: ['farmacia', 'dispensación', 'entrega', 'medicamentos', 'recetas'],
+        requiredAnyPermissions: ['pharmacy.dispense'],
+      },
     ],
   },
   {
@@ -286,6 +295,47 @@ export function getAuthorizedNavGroups(permissions: string[]): NavGroupConfig[] 
     '/panel/recetas',
     '/panel/cola-espera',
   ]);
+
+  // Para personal de Farmacia (solo entrega de medicamentos, sin cobros ni clínica)
+  const isPharmacyOnly =
+    !isAdmin &&
+    !permissions.includes('consultations.write') &&
+    !permissions.includes('appointments.manage') &&
+    !permissions.includes('ancillary_results.write') &&
+    permissions.includes('pharmacy.dispense');
+
+  if (isPharmacyOnly) {
+    const byHref = new Map(ALL_NAV_ITEMS.map((item) => [item.href, item]));
+    const farmaciaItem = byHref.get('/panel/farmacia');
+    const configItem = byHref.get('/panel/configuracion');
+    return [
+      ...(farmaciaItem
+        ? [
+            {
+              id: 'farmacia-prioridad',
+              label: 'Farmacia',
+              items: [{ ...farmaciaItem, label: 'Entrega de Recetas', group: 'Farmacia' }],
+            },
+          ]
+        : []),
+      ...(configItem
+        ? [
+            {
+              id: 'admin',
+              label: 'Mi Cuenta',
+              items: [
+                {
+                  ...configItem,
+                  label: 'Mi cuenta',
+                  group: 'Mi Cuenta',
+                  keywords: ['cuenta', 'contraseña', 'sesiones', 'perfil', 'seguridad'],
+                },
+              ],
+            },
+          ]
+        : []),
+    ];
+  }
 
   // Para personal auxiliar/laboratorio (sin permisos de médico, recepción ni admin),
   // su prioridad operativa es Triaje y Laboratorio/Imágenes primero; Cola de espera, Pacientes y Dashboard van abajo.

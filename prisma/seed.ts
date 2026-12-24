@@ -32,6 +32,12 @@ const SYSTEM_ROLES = [
     description:
       'Triaje, signos vitales, soporte en cola de espera y carga de resultados auxiliares',
   },
+  {
+    code: 'FARMACIA',
+    name: 'Farmacia y Dispensación',
+    description:
+      'Entrega de medicamentos de recetas ya cobradas en caja (sin acceso a cobros ni dinero)',
+  },
 ] as const;
 
 const SYSTEM_PERMISSIONS = [
@@ -171,6 +177,12 @@ const SYSTEM_PERMISSIONS = [
     description: 'Emitir recetas médicas',
   },
   {
+    code: 'pharmacy.dispense',
+    module: 'medications',
+    action: 'dispense',
+    description: 'Ver recetas pagadas y dispensar medicamentos en farmacia (sin cobrar)',
+  },
+  {
     code: 'ancillary_orders.read',
     module: 'ancillary',
     action: 'orders_read',
@@ -277,6 +289,7 @@ const ROLE_PERMISSION_MATRIX: Record<(typeof SYSTEM_ROLES)[number]['code'], stri
     'documents.read',
     'documents.manage',
   ],
+  FARMACIA: ['pharmacy.dispense', 'patients.read', 'documents.read'],
 };
 
 const BASE_PAYMENT_METHODS = [
@@ -806,6 +819,68 @@ export async function runSeed(prisma: PrismaClient): Promise<void> {
         isClinicallyReviewed: false,
         isActive: true,
         createdByUserId: adminUser.id,
+      },
+    });
+  }
+  // Servicios base de Laboratorio y Farmacia para cobro rápido en Caja
+  const extraTariffItems = [
+    {
+      code: 'LAB-EXA',
+      name: 'Exámenes de Laboratorio Clínico',
+      category: 'LABORATORIO' as const,
+      basePricePen: '35.00',
+    },
+    {
+      code: 'FARM-REC',
+      name: 'Medicamentos de Receta (Farmacia)',
+      category: 'OTROS' as const,
+      basePricePen: '25.00',
+    },
+  ];
+  for (const svc of extraTariffItems) {
+    await prisma.serviceCatalog.upsert({
+      where: { code: svc.code },
+      update: { isActive: true, deletedAt: null },
+      create: {
+        code: svc.code,
+        name: svc.name,
+        category: svc.category,
+        basePricePen: svc.basePricePen,
+        isActive: true,
+        createdByUserId: adminUser.id,
+      },
+    });
+  }
+
+  // Usuario de prueba para Farmacia (sin eliminar ningún usuario existente)
+  const farmaciaRole = await prisma.role.findUnique({ where: { code: 'FARMACIA' } });
+  if (farmaciaRole) {
+    const farmaciaHash = await argon2.hash('farmacia123', {
+      type: argon2.argon2id,
+      memoryCost: 19456,
+      timeCost: 2,
+      parallelism: 1,
+    });
+    const farmaciaUser = await prisma.user.upsert({
+      where: { username: 'farmacia.prueba' },
+      update: {},
+      create: {
+        username: 'farmacia.prueba',
+        email: 'farmacia.prueba@centromedicocusco.pe',
+        firstName: 'Farmacia',
+        lastName: 'Prueba',
+        passwordHash: farmaciaHash,
+        status: UserStatus.ACTIVE,
+        mustChangePassword: false,
+      },
+    });
+    await prisma.userRole.upsert({
+      where: { userId_roleId: { userId: farmaciaUser.id, roleId: farmaciaRole.id } },
+      update: {},
+      create: {
+        userId: farmaciaUser.id,
+        roleId: farmaciaRole.id,
+        assignedByUserId: adminUser.id,
       },
     });
   }
