@@ -9,6 +9,8 @@ import {
   ChevronRight,
   ChevronUp,
   Download,
+  ExternalLink,
+  Eye,
   FileCheck2,
   FileText,
   FlaskConical,
@@ -17,6 +19,7 @@ import {
   MicOff,
   Pill,
   Plus,
+  RefreshCw,
   Save,
   ShieldAlert,
   Sparkles,
@@ -27,6 +30,13 @@ import { Alert } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { SearchInput } from '@/components/ui/search-input';
@@ -182,6 +192,116 @@ export function ConsultationWorkspace({
   const [error, setError] = React.useState<string | null>(null);
   const [notice, setNotice] = React.useState<string | null>(null);
   const [isDirty, setIsDirty] = React.useState(false);
+
+  // Visor modal de resultados de Laboratorio (evita bloqueo de popups y no satura la hoja clínica)
+  const [liveOrders, setLiveOrders] = React.useState(consultation.ancillaryOrders ?? []);
+  const [refreshingLab, setRefreshingLab] = React.useState(false);
+  const [labViewerOpen, setLabViewerOpen] = React.useState(false);
+  const [labPreview, setLabPreview] = React.useState<{
+    docId: string;
+    title: string;
+    filename: string;
+    mimeType: string;
+    url: string | null;
+    loading: boolean;
+    error: string | null;
+  } | null>(null);
+
+  React.useEffect(() => {
+    setLiveOrders(consultation.ancillaryOrders ?? []);
+  }, [consultation.ancillaryOrders]);
+
+  React.useEffect(() => {
+    return () => {
+      if (labPreview?.url) URL.revokeObjectURL(labPreview.url);
+    };
+  }, [labPreview?.url]);
+
+  const allLabDocs = React.useMemo(() => {
+    const list: Array<{
+      id: string;
+      title: string;
+      originalFilename: string;
+      mimeType: string;
+      orderNumber: string;
+    }> = [];
+    const seen = new Set<string>();
+    for (const ord of liveOrders) {
+      const docs = [
+        ...(ord.attachments ?? []),
+        ...(ord.results ?? []).flatMap((r) => r.attachments ?? []),
+      ];
+      for (const d of docs) {
+        if (seen.has(d.id)) continue;
+        seen.add(d.id);
+        list.push({
+          id: d.id,
+          title: d.title,
+          originalFilename: d.originalFilename,
+          mimeType: d.mimeType,
+          orderNumber: ord.orderNumber,
+        });
+      }
+    }
+    return list;
+  }, [liveOrders]);
+
+  async function refreshLabOrders(): Promise<void> {
+    setRefreshingLab(true);
+    const res = await clinicalApi.getConsultation(consultation.id);
+    setRefreshingLab(false);
+    if (res.ok && res.data) {
+      setLiveOrders(res.data.ancillaryOrders ?? []);
+    }
+  }
+
+  async function openLabDocumentModal(doc: {
+    id: string;
+    title: string;
+    originalFilename: string;
+    mimeType: string;
+  }): Promise<void> {
+    setLabViewerOpen(true);
+    setLabPreview((prev) => {
+      if (prev?.url) URL.revokeObjectURL(prev.url);
+      return {
+        docId: doc.id,
+        title: doc.title,
+        filename: doc.originalFilename,
+        mimeType: doc.mimeType,
+        url: null,
+        loading: true,
+        error: null,
+      };
+    });
+
+    const res = await clinicalApi.downloadDocument(doc.id);
+    if (!res.ok || !res.data) {
+      setLabPreview((prev) =>
+        prev
+          ? {
+              ...prev,
+              loading: false,
+              error: res.error ?? 'No se pudo cargar el archivo de resultados',
+            }
+          : null,
+      );
+      return;
+    }
+
+    const blobUrl = URL.createObjectURL(res.data);
+    setLabPreview((prev) =>
+      prev
+        ? {
+            ...prev,
+            mimeType: res.data!.type || prev.mimeType,
+            url: blobUrl,
+            loading: false,
+            error: null,
+          }
+        : null,
+    );
+  }
 
   // Panel inferior (Receta DCI vs Lab/Imágenes)
   const [rightTab, setRightTab] = React.useState<'rx' | 'orders'>('rx');
@@ -1144,54 +1264,50 @@ export function ConsultationWorkspace({
           </div>
         ) : null}
 
-        {/* BANNER DE RESULTADOS DE LABORATORIO LISTOS (ARCHIVOS DE MÁQUINA) */}
-        {(consultation.ancillaryOrders ?? []).some(
-          (o) =>
-            o.trayStatus === 'COMPLETADA' ||
-            (o.attachments && o.attachments.length > 0) ||
-            (o.results && o.results.length > 0),
-        ) ? (
-          <div className="border-t border-emerald-300 bg-emerald-50/90 px-4 py-2.5">
+        {/* BANNER COMPACTO DE RESULTADOS DE LABORATORIO (ABRE VENTANA MODAL SIN SATURAR) */}
+        {liveOrders.length > 0 ? (
+          <div
+            className={cn(
+              'border-t px-4 py-2.5',
+              allLabDocs.length > 0
+                ? 'border-emerald-300 bg-emerald-50/90'
+                : 'border-amber-200 bg-amber-50/70',
+            )}
+          >
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2 text-xs font-bold text-emerald-900">
-                <FlaskConical className="h-4 w-4 text-emerald-700" />
-                Resultados de Laboratorio / Imágenes disponibles para revisar:
+              <div
+                className={cn(
+                  'flex items-center gap-2 text-xs font-bold',
+                  allLabDocs.length > 0 ? 'text-emerald-900' : 'text-amber-900',
+                )}
+              >
+                <FlaskConical className="h-4 w-4" />
+                {allLabDocs.length > 0
+                  ? `Resultados de Laboratorio listos (${allLabDocs.length} archivo${allLabDocs.length === 1 ? '' : 's'})`
+                  : `Esperando resultados de Laboratorio (${liveOrders.length} orden${liveOrders.length === 1 ? '' : 'es'})`}
               </div>
-              <div className="flex flex-wrap gap-1.5">
-                {(consultation.ancillaryOrders ?? []).flatMap((ord) => {
-                  const docs = [
-                    ...(ord.attachments ?? []),
-                    ...(ord.results ?? []).flatMap((r) => r.attachments ?? []),
-                  ];
-                  const uniqueDocs = Array.from(new Map(docs.map((d) => [d.id, d])).values());
-                  return uniqueDocs.map((doc) => (
-                    <Button
-                      key={doc.id}
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      className="h-7 border-emerald-400 bg-white text-xs text-emerald-900 hover:bg-emerald-100"
-                      onClick={async () => {
-                        const res = await clinicalApi.downloadDocument(doc.id);
-                        if (!res.ok || !res.data) return;
-                        const url = URL.createObjectURL(res.data);
-                        window.open(url, '_blank', 'noopener,noreferrer');
-                        setTimeout(() => URL.revokeObjectURL(url), 60_000);
-                      }}
-                    >
-                      <Download className="h-3.5 w-3.5" />
-                      Ver {doc.originalFilename}
-                    </Button>
-                  ));
-                })}
+              <div className="flex flex-wrap items-center gap-1.5">
+                {allLabDocs.length > 0 ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    className="h-7 bg-emerald-700 text-xs text-white hover:bg-emerald-800"
+                    onClick={() => void openLabDocumentModal(allLabDocs[0]!)}
+                  >
+                    <Eye className="h-3.5 w-3.5" />
+                    Ver resultados en ventana
+                  </Button>
+                ) : null}
                 <Button
                   type="button"
                   size="sm"
-                  variant="ghost"
-                  className="h-7 text-xs text-emerald-900 underline"
-                  onClick={() => setRightTab('orders')}
+                  variant="outline"
+                  className="h-7 bg-white text-xs"
+                  disabled={refreshingLab}
+                  onClick={() => void refreshLabOrders()}
                 >
-                  Ir a sección Lab
+                  <RefreshCw className={cn('h-3 w-3', refreshingLab && 'animate-spin')} />
+                  {refreshingLab ? 'Actualizando...' : 'Actualizar Lab'}
                 </Button>
               </div>
             </div>
@@ -2170,9 +2286,9 @@ export function ConsultationWorkspace({
               ) : (
                 <>
                   {/* Órdenes ya emitidas + resultados y adjuntos en tiempo real */}
-                  {consultation.ancillaryOrders && consultation.ancillaryOrders.length > 0 ? (
+                  {liveOrders.length > 0 ? (
                     <ul className="space-y-2 text-xs">
-                      {consultation.ancillaryOrders.map((ord) => {
+                      {liveOrders.map((ord) => {
                         const statusVariant: 'success' | 'warning' | 'secondary' | 'outline' =
                           ord.trayStatus === 'COMPLETADA'
                             ? 'success'
@@ -2182,13 +2298,6 @@ export function ConsultationWorkspace({
                                 ? 'outline'
                                 : 'secondary';
                         const hasCritical = (ord.results ?? []).some((r) => r.isCriticalAbnormal);
-                        const openDoc = async (docId: string) => {
-                          const res = await clinicalApi.downloadDocument(docId);
-                          if (!res.ok || !res.data) return;
-                          const url = URL.createObjectURL(res.data);
-                          window.open(url, '_blank', 'noopener,noreferrer');
-                          setTimeout(() => URL.revokeObjectURL(url), 60_000);
-                        };
                         return (
                           <li
                             key={ord.id}
@@ -2224,18 +2333,18 @@ export function ConsultationWorkspace({
                             </div>
 
                             {ord.attachments && ord.attachments.length > 0 ? (
-                              <div className="flex flex-wrap gap-1 pt-0.5">
+                              <div className="flex flex-wrap gap-1.5 pt-0.5">
                                 {ord.attachments.map((att) => (
                                   <Button
                                     key={att.id}
                                     type="button"
                                     size="sm"
                                     variant="outline"
-                                    className="h-6 px-2 text-[10px]"
-                                    onClick={() => void openDoc(att.id)}
+                                    className="h-7 border-emerald-400 bg-emerald-50/70 px-2 text-[11px] text-emerald-900 hover:bg-emerald-100"
+                                    onClick={() => void openLabDocumentModal(att)}
                                   >
-                                    <Download className="h-3 w-3" />
-                                    {att.originalFilename}
+                                    <Eye className="h-3 w-3" />
+                                    {att.title || att.originalFilename}
                                   </Button>
                                 ))}
                               </div>
@@ -2282,9 +2391,9 @@ export function ConsultationWorkspace({
                                             size="sm"
                                             variant="outline"
                                             className="h-6 px-2 text-[10px]"
-                                            onClick={() => void openDoc(att.id)}
+                                            onClick={() => void openLabDocumentModal(att)}
                                           >
-                                            <Download className="h-3 w-3" />
+                                            <Eye className="h-3 w-3" />
                                             {att.originalFilename}
                                           </Button>
                                         ))}
@@ -2343,6 +2452,96 @@ export function ConsultationWorkspace({
           </Card>
         </div>
       </div>
+
+      {/* VENTANA MODAL VISOR DE RESULTADOS DE LABORATORIO (PDF / IMAGEN EN VIVO SIN SATURAR LA CONSULTA) */}
+      <Dialog open={labViewerOpen} onOpenChange={setLabViewerOpen}>
+        <DialogContent className="max-w-4xl">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-base">
+              <FlaskConical className="h-4 w-4 text-teal-700" />
+              Resultados de Laboratorio · {consultation.patient.fullName}
+            </DialogTitle>
+            <DialogDescription className="text-xs">
+              Seleccione cada archivo subido por Laboratorio para revisarlo sin salir de la
+              consulta.
+            </DialogDescription>
+          </DialogHeader>
+
+          {allLabDocs.length > 1 ? (
+            <div className="flex flex-wrap gap-1.5 border-b border-border pb-2">
+              {allLabDocs.map((doc) => {
+                const active = labPreview?.docId === doc.id;
+                return (
+                  <button
+                    key={doc.id}
+                    type="button"
+                    onClick={() => void openLabDocumentModal(doc)}
+                    className={cn(
+                      'rounded-full border px-3 py-1 text-xs font-medium transition-colors',
+                      active
+                        ? 'border-[#138092] bg-[#138092] text-white'
+                        : 'border-border bg-white text-foreground hover:bg-muted',
+                    )}
+                  >
+                    {doc.title || doc.originalFilename}
+                  </button>
+                );
+              })}
+            </div>
+          ) : null}
+
+          {labPreview?.loading ? (
+            <div className="flex h-[60vh] items-center justify-center text-sm text-muted-foreground">
+              Cargando archivo de resultados...
+            </div>
+          ) : labPreview?.error ? (
+            <Alert variant="error">{labPreview.error}</Alert>
+          ) : labPreview?.url ? (
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="font-medium text-foreground">
+                  {labPreview.title} ({labPreview.filename})
+                </span>
+                <div className="flex items-center gap-2">
+                  <a
+                    href={labPreview.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 rounded-md border border-border bg-white px-2.5 py-1 font-medium text-foreground hover:bg-muted"
+                  >
+                    <ExternalLink className="h-3.5 w-3.5" />
+                    Abrir en pestaña nueva
+                  </a>
+                  <a
+                    href={labPreview.url}
+                    download={labPreview.filename}
+                    className="inline-flex items-center gap-1 rounded-md bg-[#138092] px-2.5 py-1 font-medium text-white hover:bg-[#0f6b7a]"
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    Descargar
+                  </a>
+                </div>
+              </div>
+              {labPreview.mimeType.startsWith('image/') ? (
+                <div className="flex max-h-[68vh] justify-center overflow-auto rounded-md border border-border bg-muted/20 p-2">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={labPreview.url}
+                    alt={labPreview.filename}
+                    className="max-h-[64vh] w-auto object-contain"
+                  />
+                </div>
+              ) : (
+                <iframe
+                  src={labPreview.url}
+                  title={labPreview.filename}
+                  className="h-[68vh] w-full rounded-md border border-border bg-white"
+                />
+              )}
+            </div>
+          ) : null}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
