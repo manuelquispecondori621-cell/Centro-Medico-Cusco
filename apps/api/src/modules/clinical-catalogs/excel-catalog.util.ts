@@ -19,6 +19,7 @@ export interface ParsedMedicationRow {
   pharmaceuticalForm: string;
   administrationRoute: string;
   isControlled: boolean;
+  unitPricePen: string | null;
 }
 
 export interface CatalogImportRowError {
@@ -333,6 +334,23 @@ export async function parseMedicationsWorkbook(
       pickColumn(item.map, ['CONTROLADO', 'IS_CONTROLLED']),
       rawCatName === 'MEDICAMENTOS CONTROLADOS',
     );
+    const rawPrice = pickColumn(item.map, [
+      'PRECIO_VENTA',
+      'PRECIO_UNITARIO',
+      'PRECIO_PUBLICO',
+      'PRECIO',
+      'P_VENTA',
+      'PVENTA',
+      'PRECIO_PEN',
+      'UNIT_PRICE',
+      'PRICE',
+    ]);
+    const cleanedPrice = rawPrice.replace(/[^0-9.,]/g, '').replace(',', '.');
+    const parsedPriceNum = cleanedPrice ? Number.parseFloat(cleanedPrice) : Number.NaN;
+    const unitPricePen =
+      Number.isFinite(parsedPriceNum) && parsedPriceNum >= 0
+        ? parsedPriceNum.toFixed(2)
+        : null;
 
     if (!genericName) {
       errors.push({
@@ -375,6 +393,7 @@ export async function parseMedicationsWorkbook(
       pharmaceuticalForm: pharmaceuticalForm.slice(0, 100),
       administrationRoute: administrationRoute.slice(0, 80),
       isControlled,
+      unitPricePen,
     });
   }
 

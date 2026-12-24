@@ -1389,6 +1389,7 @@ model Medication {
   requiresPrescription Boolean   @default(true) @map("requires_prescription")
   /// Datos de la farmacia (opcionales, vienen del catálogo de la dueña)
   barcode              String?   @db.VarChar(40)
+  unitPricePen         Decimal?  @map("unit_price_pen") @db.Decimal(12, 2)
   isActive             Boolean   @default(true) @map("is_active")
   createdByUserId      String?   @map("created_by_user_id") @db.Uuid
   updatedByUserId      String?   @map("updated_by_user_id") @db.Uuid

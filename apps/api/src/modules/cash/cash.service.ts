@@ -258,6 +258,7 @@ export class CashService {
                     concentrationSnapshot: true,
                     totalQuantity: true,
                     quantityUnit: true,
+                    medication: { select: { unitPricePen: true } },
                   },
                 },
               },
@@ -335,22 +336,40 @@ export class CashService {
           section: ln.sectionSnapshot,
         })),
       })),
-      prescriptions: (linkedConsultation?.prescriptions ?? []).map((rx) => ({
-        id: rx.id,
-        prescriptionNumber: rx.prescriptionNumber,
-        pharmacyPaymentStatus: rx.pharmacyPaymentStatus as
-          | 'PENDING_PAYMENT'
-          | 'PAID_READY'
-          | 'DISPENSED',
-        issuedAt: rx.issuedAt.toISOString(),
-        items: rx.items.map((it) => ({
-          id: it.id,
-          name: it.medicationNameSnapshot,
-          concentration: it.concentrationSnapshot,
-          totalQuantity: Number(it.totalQuantity),
-          quantityUnit: it.quantityUnit,
-        })),
-      })),
+      prescriptions: (linkedConsultation?.prescriptions ?? []).map((rx) => {
+        const mappedItems = rx.items.map((it) => {
+          const qty = Number(it.totalQuantity);
+          const unitPrice = it.medication?.unitPricePen
+            ? Number(it.medication.unitPricePen)
+            : null;
+          const lineTotal = unitPrice !== null ? unitPrice * qty : null;
+          return {
+            id: it.id,
+            name: it.medicationNameSnapshot,
+            concentration: it.concentrationSnapshot,
+            totalQuantity: qty,
+            quantityUnit: it.quantityUnit,
+            unitPricePen: unitPrice !== null ? unitPrice.toFixed(2) : null,
+            lineTotalPen: lineTotal !== null ? lineTotal.toFixed(2) : null,
+          };
+        });
+        const pricedSum = mappedItems.reduce(
+          (acc, it) => acc + (it.lineTotalPen ? Number(it.lineTotalPen) : 0),
+          0,
+        );
+        const hasAnyPricedItem = mappedItems.some((it) => it.unitPricePen !== null);
+        return {
+          id: rx.id,
+          prescriptionNumber: rx.prescriptionNumber,
+          pharmacyPaymentStatus: rx.pharmacyPaymentStatus as
+            | 'PENDING_PAYMENT'
+            | 'PAID_READY'
+            | 'DISPENSED',
+          issuedAt: rx.issuedAt.toISOString(),
+          estimatedTotalPen: hasAnyPricedItem ? pricedSum.toFixed(2) : null,
+          items: mappedItems,
+        };
+      }),
     };
   }
 

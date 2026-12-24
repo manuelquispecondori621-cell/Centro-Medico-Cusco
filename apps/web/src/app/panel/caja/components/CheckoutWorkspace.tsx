@@ -212,16 +212,24 @@ export function CheckoutWorkspace({
       }
       setIncludeConsultation(true);
       const hasLab = (data.ancillaryOrders ?? []).length > 0;
-      const hasPendingRx = (data.prescriptions ?? []).some(
+      const pendingRxs = (data.prescriptions ?? []).filter(
         (rx) => rx.pharmacyPaymentStatus === 'PENDING_PAYMENT',
       );
+      const hasPendingRx = pendingRxs.length > 0;
       setIncludeLab(hasLab);
       setIncludePharmacy(hasPendingRx);
       if (labTariffService?.basePricePen) setLabPricePen(labTariffService.basePricePen);
-      if (pharmacyTariffService?.basePricePen) {
+      const estimatedRxTotal = pendingRxs.reduce(
+        (acc, rx) => acc + (rx.estimatedTotalPen ? Number(rx.estimatedTotalPen) : 0),
+        0,
+      );
+      if (estimatedRxTotal > 0) {
+        setPharmacyPricePen(estimatedRxTotal.toFixed(2));
+      } else if (pharmacyTariffService?.basePricePen) {
         setPharmacyPricePen(pharmacyTariffService.basePricePen);
       }
-      if (data.pendingObligations.length > 0) {
+      // Solo activar modo "saldo pendiente previo" si NO hay laboratorio ni receta nueva detectada
+      if (!hasLab && !hasPendingRx && data.pendingObligations.length > 0) {
         setPayingExistingObligation(data.pendingObligations[0]!);
       }
     },
@@ -639,6 +647,8 @@ export function CheckoutWorkspace({
                     const p = patients.find((x) => x.id === pid);
                     if (p) {
                       setPayerName(`${p.firstName} ${p.lastName}`);
+                      setLookupCode(p.medicalRecordNumber);
+                      void handleLookupAttention(p.medicalRecordNumber);
                     }
                   }}
                   required={!payingExistingObligation}
@@ -670,10 +680,8 @@ export function CheckoutWorkspace({
                     ) : null}
                   </div>
 
-                  {/* Conceptos detectados automáticamente de la atención: Laboratorio y Receta (Farmacia) */}
-                  {((lookupResult.ancillaryOrders ?? []).length > 0 ||
-                    (lookupResult.prescriptions ?? []).length > 0) &&
-                  !payingExistingObligation ? (
+                  {/* Conceptos detectados automáticamente de la atención: Consulta + Laboratorio + Receta (siempre visible) */}
+                  {!payingExistingObligation ? (
                     <div className="space-y-2 rounded-lg border border-teal-300 bg-teal-50/40 p-3 text-xs">
                       <p className="font-bold text-[#163F73]">
                         Conceptos detectados en esta atención (marque lo que va a cobrar ahora):
@@ -757,7 +765,10 @@ export function CheckoutWorkspace({
                                 {lookupResult.prescriptions!
                                   .flatMap((rx) =>
                                     rx.items.map(
-                                      (it) => `${it.name} (${it.totalQuantity} ${it.quantityUnit})`,
+                                      (it) =>
+                                        `${it.name} (${it.totalQuantity} ${it.quantityUnit}${
+                                          it.lineTotalPen ? ` · S/ ${it.lineTotalPen}` : ''
+                                        })`,
                                     ),
                                   )
                                   .join(' · ')}

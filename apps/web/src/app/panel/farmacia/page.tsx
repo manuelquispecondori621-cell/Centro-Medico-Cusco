@@ -26,7 +26,7 @@ export default function PharmacyPage(): React.JSX.Element {
   const rxQuery = useQuery({
     queryKey: ['pharmacy', 'prescriptions'],
     queryFn: async () => {
-      const res = await clinicalApi.listPrescriptions(new URLSearchParams({ limit: '100' }));
+      const res = await clinicalApi.listPrescriptions(new URLSearchParams({ pageSize: '100' }));
       if (!res.ok || !res.data) {
         throw new Error(res.error ?? 'No se pudieron cargar las recetas pagadas de farmacia');
       }

@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import { zodResolver } from '@/lib/zod-form-resolver';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ColumnDef } from '@tanstack/react-table';
-import { Building2, Database, Eye, KeyRound, Save, ScrollText, Server } from 'lucide-react';
+import { Building2, Database, Eye, FileSpreadsheet, KeyRound, Save, ScrollText, Server } from 'lucide-react';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
 import { BrandLogo } from '@/components/brand';
@@ -22,6 +22,7 @@ import { PageHeader } from '@/components/ui/page-header';
 import { PasswordInput } from '@/components/ui/password-input';
 import { Select } from '@/components/ui/select';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { CatalogImportModal } from '../medico/components/CatalogImportModal';
 import { fetchApiReadiness } from '@/lib/api-client';
 import { type AuditLogRecord, type UserSessionRecord, clinicalApi } from '@/lib/clinical-api';
 
@@ -296,6 +297,12 @@ export default function ConfigurationPage(): React.JSX.Element {
               Institución
             </TabsTrigger>
           ) : null}
+          {canManageConfig ? (
+            <TabsTrigger value="catalogs">
+              <FileSpreadsheet className="h-4 w-4" />
+              Catálogos Excel
+            </TabsTrigger>
+          ) : null}
           <TabsTrigger value="security">
             <KeyRound className="h-4 w-4" />
             Mi Cuenta y Sesiones
@@ -306,7 +313,13 @@ export default function ConfigurationPage(): React.JSX.Element {
               Infraestructura LAN
             </TabsTrigger>
           ) : null}
-          {canReadAudit ? (
+          {canManageConfig ? (
+          <TabsContent value="catalogs" className="space-y-4">
+            <CatalogImportModal onClose={() => undefined} />
+          </TabsContent>
+        ) : null}
+
+        {canReadAudit ? (
             <TabsTrigger value="audit">
               <ScrollText className="h-4 w-4" />
               Bitácora de Auditoría
@@ -631,6 +644,12 @@ export default function ConfigurationPage(): React.JSX.Element {
                 </CardContent>
               </Card>
             </div>
+          </TabsContent>
+        ) : null}
+
+        {canManageConfig ? (
+          <TabsContent value="catalogs" className="space-y-4">
+            <CatalogImportModal onClose={() => undefined} />
           </TabsContent>
         ) : null}
 

@@ -2114,12 +2114,15 @@ export interface CashAttentionLookupResult {
     prescriptionNumber: string;
     pharmacyPaymentStatus: 'PENDING_PAYMENT' | 'PAID_READY' | 'DISPENSED';
     issuedAt: string;
+    estimatedTotalPen?: string | null;
     items: Array<{
       id: string;
       name: string;
       concentration: string | null;
       totalQuantity: number;
       quantityUnit: string;
+      unitPricePen?: string | null;
+      lineTotalPen?: string | null;
     }>;
   }>;
 }
