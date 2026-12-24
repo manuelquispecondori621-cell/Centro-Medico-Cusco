@@ -142,18 +142,25 @@ export function OrderDetailWorkspace({
     onUpdated(res.data);
   }
 
-  async function handleUploadMachineResult(e: React.ChangeEvent<HTMLInputElement>): Promise<void> {
+  const studyLines = order.studyLines ?? [];
+
+  function getDocsForStudyLine(lineName: string): LinkedDocumentSummary[] {
+    const prefix = lineName.trim().toLowerCase();
+    return order.attachments.filter((doc) => doc.title.toLowerCase().startsWith(prefix));
+  }
+
+  async function handleUploadMachineResult(
+    e: React.ChangeEvent<HTMLInputElement>,
+    studyName?: string,
+  ): Promise<void> {
     const files = Array.from(e.target.files ?? []);
     if (files.length === 0) return;
     setBusy(true);
     setError(null);
     setNotice(null);
 
-    const uploadRes = await clinicalApi.uploadOrderAttachments(
-      order.id,
-      files,
-      'Resultado de equipo',
-    );
+    const targetLabel = studyName?.trim() || 'Resultado de equipo';
+    const uploadRes = await clinicalApi.uploadOrderAttachments(order.id, files, targetLabel);
     e.target.value = '';
     if (!uploadRes.ok || !uploadRes.data) {
       setBusy(false);
@@ -167,24 +174,43 @@ export function OrderDetailWorkspace({
     // Crear registro de resultado vinculado al archivo de la máquina
     if (canWriteResults) {
       await clinicalApi.createAncillaryResult(order.id, {
-        reportTitle: `Resultado de equipo — ${order.requestedStudyName}`,
-        reportContent: `Archivo(s) emitido(s) directamente por equipo de laboratorio: ${fileNames}`,
+        reportTitle: studyName
+          ? `Resultado — ${studyName}`
+          : `Resultado de equipo — ${order.requestedStudyName}`,
+        reportContent: `Archivo(s) emitido(s) por equipo de laboratorio (${targetLabel}): ${fileNames}`,
         authorizeNow: Boolean(canValidate),
         documentIds: uploadedIds,
       });
     }
 
-    // Marcar la orden como COMPLETADA para que el médico vea de inmediato "Resultados listos"
+    // Determinar si ya todos los exámenes de la orden tienen archivo cargado
+    const alreadyCoveredCount = studyLines.filter((ln) => {
+      if (studyName && ln.name === studyName) return true;
+      return getDocsForStudyLine(ln.name).length > 0;
+    }).length;
+    const allStudiesCovered =
+      studyLines.length <= 1 || !studyName || alreadyCoveredCount >= studyLines.length;
+
     if (canChangeStatus && order.trayStatus !== 'COMPLETADA') {
-      await clinicalApi.changeAncillaryOrderStatus(order.id, {
-        status: 'COMPLETADA',
-        notes: `Resultado de equipo subido (${fileNames})`,
-      });
+      if (allStudiesCovered) {
+        await clinicalApi.changeAncillaryOrderStatus(order.id, {
+          status: 'COMPLETADA',
+          notes: `Resultados completos subidos (${fileNames})`,
+        });
+      } else if (order.trayStatus === 'PENDIENTE') {
+        await clinicalApi.changeAncillaryOrderStatus(order.id, {
+          status: 'EN_PROCESO',
+          notes: `Archivo parcial cargado para ${targetLabel} (${fileNames})`,
+        });
+      }
     }
 
     setBusy(false);
+    const remaining = Math.max(0, studyLines.length - alreadyCoveredCount);
     setNotice(
-      `✓ ${files.length} archivo(s) de resultado subido(s) y orden marcada como COMPLETADA. El médico ya puede verlo en su consultorio.`,
+      allStudiesCovered
+        ? `✓ Archivo(s) subido(s) y orden marcada como COMPLETADA. El médico ya puede ver todos los resultados en su consultorio.`
+        : `✓ Archivo cargado para "${targetLabel}". Faltan ${remaining} examen(es) por subir (la orden pasó a EN PROCESO).`,
     );
     await refreshOrder();
   }
@@ -456,32 +482,144 @@ export function OrderDetailWorkspace({
         </CardContent>
       </Card>
 
-      {/* ACCIÓN PRINCIPAL DE LABORATORIO: SUBIR DIRECTAMENTE EL ARCHIVO DE LA MÁQUINA (PDF / IMAGEN) */}
+      {/* ACCIÓN PRINCIPAL DE LABORATORIO: SUBIR ARCHIVO POR CADA EXAMEN / MÁQUINA */}
       {canManageDocuments && order.trayStatus !== 'CANCELADA' ? (
-        <Card className="border-2 border-teal-500 bg-teal-50/40">
-          <CardContent className="flex flex-wrap items-center justify-between gap-3 p-4">
-            <div className="min-w-0 flex-1 space-y-0.5">
-              <p className="text-sm font-bold text-[#163F73]">
-                Subir resultado generado por la máquina (PDF o Imagen)
-              </p>
-              <p className="text-xs text-muted-foreground">
-                Suba directamente el archivo que arroja su equipo de laboratorio (PDF, JPG o PNG).
-                Al subirlo, la orden se marcará automáticamente como <strong>COMPLETADA</strong> y
-                aparecerá lista en la pantalla del médico.
-              </p>
+        <Card className="border-2 border-teal-500 bg-teal-50/35">
+          <CardHeader className="pb-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <CardTitle className="text-sm text-[#163F73]">
+                  Subir archivos de resultados por examen (PDF o Imagen)
+                </CardTitle>
+                <CardDescription className="text-xs">
+                  Cada equipo genera su propio archivo. Suba el archivo correspondiente a cada
+                  examen solicitado; cuando todos estén cargados, la orden se completará
+                  automáticamente para el médico.
+                </CardDescription>
+              </div>
+              {canChangeStatus &&
+              order.trayStatus !== 'COMPLETADA' &&
+              order.attachments.length > 0 ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  className="bg-emerald-700 text-white hover:bg-emerald-800"
+                  disabled={busy}
+                  onClick={() => void handleStatusChange('COMPLETADA')}
+                >
+                  <CheckCircle2 className="h-4 w-4" />
+                  Enviar resultados al Médico
+                </Button>
+              ) : null}
             </div>
-            <Label className="inline-flex cursor-pointer items-center gap-2 rounded-md bg-[#138092] px-4 py-2.5 text-xs font-semibold text-white shadow-sm hover:bg-[#0f6b7a]">
-              <Upload className="h-4 w-4" />
-              {busy ? 'Subiendo...' : 'Subir archivo de resultados'}
-              <input
-                type="file"
-                multiple
-                accept=".pdf,.jpg,.jpeg,.png"
-                className="hidden"
-                disabled={busy}
-                onChange={(e) => void handleUploadMachineResult(e)}
-              />
-            </Label>
+          </CardHeader>
+          <CardContent className="space-y-2.5 text-xs">
+            {studyLines.length > 0 ? (
+              <div className="space-y-2">
+                {studyLines.map((ln) => {
+                  const lineDocs = getDocsForStudyLine(ln.name);
+                  const hasFile = lineDocs.length > 0;
+                  return (
+                    <div
+                      key={ln.id}
+                      className={`rounded-lg border p-3 ${
+                        hasFile
+                          ? 'border-emerald-300 bg-emerald-50/50'
+                          : 'border-border bg-white'
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="font-semibold text-foreground">{ln.name}</span>
+                            {ln.section ? (
+                              <span className="text-[10px] text-muted-foreground">
+                                ({ln.section})
+                              </span>
+                            ) : null}
+                            {hasFile ? (
+                              <Badge variant="success" className="text-[10px]">
+                                ✓ {lineDocs.length} archivo(s) cargado(s)
+                              </Badge>
+                            ) : (
+                              <Badge variant="warning" className="text-[10px]">
+                                Pendiente
+                              </Badge>
+                            )}
+                          </div>
+                        </div>
+                        <Label className="inline-flex cursor-pointer items-center gap-1.5 rounded-md bg-[#138092] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#0f6b7a]">
+                          <Upload className="h-3.5 w-3.5" />
+                          {busy ? 'Subiendo...' : hasFile ? 'Agregar otro archivo' : 'Subir archivo'}
+                          <input
+                            type="file"
+                            multiple
+                            accept=".pdf,.jpg,.jpeg,.png"
+                            className="hidden"
+                            disabled={busy}
+                            onChange={(e) => void handleUploadMachineResult(e, ln.name)}
+                          />
+                        </Label>
+                      </div>
+
+                      {lineDocs.length > 0 ? (
+                        <div className="mt-2 flex flex-wrap gap-1.5 border-t border-emerald-200/70 pt-2">
+                          {lineDocs.map((doc) => (
+                            <div
+                              key={doc.id}
+                              className="inline-flex items-center gap-1.5 rounded border border-border bg-white px-2 py-1 text-[11px]"
+                            >
+                              <span className="max-w-[200px] truncate font-medium text-foreground">
+                                {doc.originalFilename}
+                              </span>
+                              <button
+                                type="button"
+                                className="text-primary hover:underline"
+                                onClick={() => void handlePreviewDocument(doc)}
+                              >
+                                Ver
+                              </button>
+                              <button
+                                type="button"
+                                className="text-muted-foreground hover:text-foreground"
+                                onClick={() => void onOpenDocument(doc.id)}
+                              >
+                                Abrir
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      ) : null}
+                    </div>
+                  );
+                })}
+              </div>
+            ) : null}
+
+            {/* Opción general / combinada (por si una sola hoja/PDF trae varios resultados juntos) */}
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-dashed border-teal-400 bg-white/80 px-3 py-2">
+              <span className="text-[11px] text-muted-foreground">
+                {studyLines.length > 0
+                  ? '¿Su máquina generó un solo PDF combinado con varios exámenes juntos?'
+                  : 'Suba uno o varios archivos (PDF, JPG o PNG) generados por el equipo.'}
+              </span>
+              <Label className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-[#138092] bg-white px-3 py-1.5 text-xs font-semibold text-[#138092] hover:bg-teal-50">
+                <Upload className="h-3.5 w-3.5" />
+                {busy
+                  ? 'Subiendo...'
+                  : studyLines.length > 0
+                    ? 'Subir archivo combinado'
+                    : 'Subir archivo(s) de resultados'}
+                <input
+                  type="file"
+                  multiple
+                  accept=".pdf,.jpg,.jpeg,.png"
+                  className="hidden"
+                  disabled={busy}
+                  onChange={(e) => void handleUploadMachineResult(e)}
+                />
+              </Label>
+            </div>
           </CardContent>
         </Card>
       ) : null}
