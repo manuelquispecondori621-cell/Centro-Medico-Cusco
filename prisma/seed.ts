@@ -827,13 +827,13 @@ export async function runSeed(prisma: PrismaClient): Promise<void> {
     {
       code: 'LAB-EXA',
       name: 'Exámenes de Laboratorio Clínico',
-      category: 'LABORATORIO' as const,
+      serviceType: 'LABORATORY' as const,
       basePricePen: '35.00',
     },
     {
       code: 'FARM-REC',
       name: 'Medicamentos de Receta (Farmacia)',
-      category: 'OTROS' as const,
+      serviceType: 'ANCILLARY_OTHER' as const,
       basePricePen: '25.00',
     },
   ];
@@ -844,7 +844,7 @@ export async function runSeed(prisma: PrismaClient): Promise<void> {
       create: {
         code: svc.code,
         name: svc.name,
-        category: svc.category,
+        serviceType: svc.serviceType,
         basePricePen: svc.basePricePen,
         isActive: true,
         createdByUserId: adminUser.id,
