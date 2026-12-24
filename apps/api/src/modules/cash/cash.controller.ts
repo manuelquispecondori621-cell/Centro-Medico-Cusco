@@ -65,6 +65,16 @@ export class CashController {
     return this.cashService.lookupAttentionForCash(code ?? '');
   }
 
+  @Get('ready-to-charge')
+  @RequireAnyPermission('payments.manage', 'cash.open_close')
+  @ApiOperation({
+    summary:
+      'Alertas en tiempo real de pacientes cuya consulta fue finalizada o tienen receta pendiente de cobro hoy',
+  })
+  async listReadyToCharge() {
+    return this.cashService.listReadyToCharge();
+  }
+
   @Get('payment-methods')
   @RequireAnyPermission('payments.manage', 'cash.open_close', 'settlements.manage')
   @ApiOperation({

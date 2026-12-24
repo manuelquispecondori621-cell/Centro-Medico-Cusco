@@ -15,6 +15,7 @@ export interface PrescriptionPdfInput {
     email?: string | null;
   };
   prescriptionNumber: string;
+  isPaidInPharmacy?: boolean;
   issuedAt: Date;
   validUntil: string | null;
   generalIndications: string | null;
@@ -556,6 +557,21 @@ export class PrescriptionPdfService {
           width: rightCardWidth - 16,
           align: 'center',
         });
+
+      if (input.isPaidInPharmacy) {
+        doc
+          .roundedRect(rightCardX, headerTop + cardHeight + 4, rightCardWidth, 15, 3)
+          .fillColor('#047857')
+          .fill();
+        doc
+          .fillColor('#FFFFFF')
+          .font('Helvetica-Bold')
+          .fontSize(7.2)
+          .text('PAGADO EN CAJA · RECOGER EN FARMACIA', rightCardX, headerTop + cardHeight + 8, {
+            width: rightCardWidth,
+            align: 'center',
+          });
+      }
 
       doc
         .fillColor(TEXT_SECONDARY)

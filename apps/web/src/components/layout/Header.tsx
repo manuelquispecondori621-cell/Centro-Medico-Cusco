@@ -2,12 +2,13 @@
 
 import * as React from 'react';
 import Link from 'next/link';
-import { Menu, Search, Settings } from 'lucide-react';
+import { useQuery } from '@tanstack/react-query';
+import { BellRing, Menu, Search, Settings } from 'lucide-react';
 import { BrandSymbol } from '@/components/brand';
 import type { NavItemConfig } from '@/components/layout/navigation-config';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import type { AuthUserProfile } from '@/lib/clinical-api';
+import { type AuthUserProfile, clinicalApi } from '@/lib/clinical-api';
 
 export interface HeaderProps {
   clinicName: string;
@@ -26,6 +27,24 @@ export function Header({
   onOpenMobileMenu,
   onOpenSearch,
 }: HeaderProps): React.JSX.Element {
+  const canCharge = Boolean(
+    user?.permissions?.includes('payments.manage') ||
+      user?.permissions?.includes('cash.open_close'),
+  );
+
+  const readyToChargeQuery = useQuery({
+    queryKey: ['cash', 'ready-to-charge-header'],
+    enabled: canCharge,
+    queryFn: async () => {
+      const res = await clinicalApi.listReadyToCharge();
+      return res.ok && res.data ? res.data.items : [];
+    },
+    refetchInterval: 8_000,
+  });
+
+  const readyItems = readyToChargeQuery.data ?? [];
+  const firstReadyCode = readyItems[0]?.appointmentCode ?? '';
+
   return (
     <header className="no-print sticky top-0 z-30 flex h-16 items-center justify-between gap-3 border-b border-border bg-white/95 px-4 backdrop-blur supports-[backdrop-filter]:bg-white/90 md:px-6">
       <div className="flex min-w-0 items-center gap-3">
@@ -59,6 +78,23 @@ export function Header({
       </div>
 
       <div className="flex items-center gap-2.5">
+        {canCharge && readyItems.length > 0 ? (
+          <Link
+            href={
+              firstReadyCode
+                ? `/panel/caja?code=${encodeURIComponent(firstReadyCode)}`
+                : '/panel/caja'
+            }
+            className="inline-flex h-9 animate-pulse items-center gap-1.5 rounded-lg border border-amber-400 bg-amber-100 px-3 text-xs font-bold text-amber-950 shadow-sm transition-colors hover:bg-amber-200"
+            title="Pacientes con consulta finalizada o receta lista para cobrar en Caja"
+          >
+            <BellRing className="h-3.5 w-3.5 text-amber-700" />
+            <span>
+              Cobrar ({readyItems.length}): {readyItems[0]?.patientFullName}
+            </span>
+          </Link>
+        ) : null}
+
         {user ? (
           <button
             type="button"

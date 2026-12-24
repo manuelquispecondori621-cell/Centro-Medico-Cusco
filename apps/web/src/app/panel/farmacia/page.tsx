@@ -2,7 +2,7 @@
 
 import * as React from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { CheckCircle2, Clock3, ExternalLink, PackageCheck, Pill, RefreshCw } from 'lucide-react';
+import { CheckCircle2, ExternalLink, PackageCheck, Pill, RefreshCw, Search } from 'lucide-react';
 import { Alert } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -11,7 +11,7 @@ import { Input } from '@/components/ui/input';
 import { PageHeader } from '@/components/ui/page-header';
 import { clinicalApi, type PrescriptionRecord } from '@/lib/clinical-api';
 
-type FilterTab = 'PAID_READY' | 'PENDING_PAYMENT' | 'DISPENSED' | 'ALL';
+type FilterTab = 'PAID_READY' | 'DISPENSED';
 
 export default function PharmacyPage(): React.JSX.Element {
   const queryClient = useQueryClient();
@@ -28,39 +28,38 @@ export default function PharmacyPage(): React.JSX.Element {
     queryFn: async () => {
       const res = await clinicalApi.listPrescriptions(new URLSearchParams({ limit: '100' }));
       if (!res.ok || !res.data) {
-        throw new Error(res.error ?? 'No se pudieron cargar las recetas de farmacia');
+        throw new Error(res.error ?? 'No se pudieron cargar las recetas pagadas de farmacia');
       }
-      return res.data.items;
+      // Farmacia SOLO muestra recetas ya PAGADAS en Caja (nunca pendientes de pago)
+      return res.data.items.filter(
+        (rx) => rx.pharmacyPaymentStatus === 'PAID_READY' || rx.pharmacyPaymentStatus === 'DISPENSED',
+      );
     },
-    refetchInterval: 10_000,
+    refetchInterval: 8_000,
   });
 
-  const allItems = rxQuery.data ?? [];
+  const paidItems = rxQuery.data ?? [];
 
   const counts = React.useMemo(() => {
     let paidReady = 0;
-    let pendingPayment = 0;
     let dispensed = 0;
-    for (const rx of allItems) {
-      const st = rx.pharmacyPaymentStatus ?? 'PENDING_PAYMENT';
-      if (st === 'PAID_READY') paidReady += 1;
-      else if (st === 'DISPENSED') dispensed += 1;
-      else pendingPayment += 1;
+    for (const rx of paidItems) {
+      if (rx.pharmacyPaymentStatus === 'DISPENSED') dispensed += 1;
+      else paidReady += 1;
     }
-    return { paidReady, pendingPayment, dispensed, total: allItems.length };
-  }, [allItems]);
+    return { paidReady, dispensed };
+  }, [paidItems]);
 
   const filtered = React.useMemo(() => {
     const q = search.trim().toLowerCase();
-    return allItems.filter((rx) => {
-      const st = rx.pharmacyPaymentStatus ?? 'PENDING_PAYMENT';
-      if (activeTab !== 'ALL' && st !== activeTab) return false;
+    return paidItems.filter((rx) => {
+      if (rx.pharmacyPaymentStatus !== activeTab) return false;
       if (!q) return true;
       const hay = [
-        rx.prescriptionNumber,
+        rx.patient?.primaryDocument ?? '',
         rx.patient?.fullName ?? '',
         rx.patient?.medicalRecordNumber ?? '',
-        rx.patient?.primaryDocument ?? '',
+        rx.prescriptionNumber,
         rx.doctor?.fullName ?? '',
         ...rx.items.map((i) => i.medicationNameSnapshot),
       ]
@@ -68,7 +67,7 @@ export default function PharmacyPage(): React.JSX.Element {
         .toLowerCase();
       return hay.includes(q);
     });
-  }, [allItems, activeTab, search]);
+  }, [paidItems, activeTab, search]);
 
   async function handleOpenPdfInNewTab(rxId: string): Promise<void> {
     const tab = window.open('', '_blank');
@@ -107,8 +106,8 @@ export default function PharmacyPage(): React.JSX.Element {
     <div className="space-y-4">
       <PageHeader
         eyebrow="Farmacia · Dispensación"
-        title="Entrega de Medicamentos"
-        description="Entregue únicamente recetas ya cobradas en Recepción/Caja. Farmacia no realiza cobros."
+        title="Entrega de Medicamentos (Recetas Pagadas)"
+        description="Aquí aparecen únicamente las recetas ya pagadas en Recepción/Caja. Solicite el DNI del paciente para entregar."
         actions={
           <Button variant="outline" size="sm" onClick={() => void rxQuery.refetch()}>
             <RefreshCw className="h-4 w-4" />
@@ -124,18 +123,22 @@ export default function PharmacyPage(): React.JSX.Element {
         </Alert>
       ) : null}
 
-      {/* Filtros directos por estado de pago / entrega */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      {/* Buscador principal por DNI del paciente */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-white p-3">
+        <div className="relative min-w-[260px] flex-1">
+          <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
+          <Input
+            className="pl-9 text-sm"
+            placeholder="Ingrese DNI del paciente, nombre o N° de Receta..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+        </div>
+
         <div className="flex flex-wrap gap-1.5">
           {[
             { id: 'PAID_READY' as const, label: 'Listas para entregar', count: counts.paidReady },
-            {
-              id: 'PENDING_PAYMENT' as const,
-              label: 'Esperando pago en Caja',
-              count: counts.pendingPayment,
-            },
             { id: 'DISPENSED' as const, label: 'Entregadas', count: counts.dispensed },
-            { id: 'ALL' as const, label: 'Todas', count: counts.total },
           ].map((t) => {
             const active = activeTab === t.id;
             return (
@@ -161,40 +164,31 @@ export default function PharmacyPage(): React.JSX.Element {
             );
           })}
         </div>
-
-        <Input
-          className="h-8 w-64 text-xs"
-          placeholder="Buscar por paciente, DNI, HC o receta..."
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-        />
       </div>
 
       {rxQuery.isLoading ? (
         <div className="rounded-lg border border-border bg-card p-8 text-center text-sm text-muted-foreground">
-          Cargando recetas...
+          Cargando recetas pagadas...
         </div>
       ) : filtered.length === 0 ? (
         <Card>
           <CardContent className="p-8 text-center text-sm text-muted-foreground">
             {activeTab === 'PAID_READY'
-              ? 'No hay recetas pagadas pendientes de entrega en este momento.'
-              : 'No hay recetas en esta categoría.'}
+              ? 'No hay recetas pagadas pendientes de entrega. Si un paciente llega sin aparecer aquí, indíquele pasar por Recepción / Caja.'
+              : 'Aún no hay recetas entregadas.'}
           </CardContent>
         </Card>
       ) : (
         <div className="space-y-3">
           {filtered.map((rx) => {
-            const st = rx.pharmacyPaymentStatus ?? 'PENDING_PAYMENT';
+            const isDispensed = rx.pharmacyPaymentStatus === 'DISPENSED';
             return (
               <Card
                 key={rx.id}
                 className={
-                  st === 'PAID_READY'
-                    ? 'border-2 border-emerald-400 bg-emerald-50/20'
-                    : st === 'PENDING_PAYMENT'
-                      ? 'border-amber-300 bg-amber-50/20'
-                      : 'border-border bg-card'
+                  isDispensed
+                    ? 'border-border bg-card'
+                    : 'border-2 border-emerald-400 bg-emerald-50/20'
                 }
               >
                 <CardContent className="space-y-3 p-4">
@@ -204,29 +198,23 @@ export default function PharmacyPage(): React.JSX.Element {
                         <span className="font-mono text-xs font-bold text-[#163F73]">
                           {rx.prescriptionNumber}
                         </span>
-                        {st === 'PAID_READY' ? (
-                          <Badge variant="success">✓ Pagada en Caja · Lista para entregar</Badge>
-                        ) : st === 'DISPENSED' ? (
-                          <Badge variant="secondary">📦 Entregada</Badge>
+                        {isDispensed ? (
+                          <Badge variant="secondary">Entregada</Badge>
                         ) : (
-                          <Badge variant="warning">
-                            <Clock3 className="mr-1 h-3 w-3" />
-                            Esperando pago en Caja
-                          </Badge>
+                          <Badge variant="success">✓ PAGADO EN CAJA · Listo para entregar</Badge>
                         )}
                       </div>
-                      <p className="mt-1 text-sm font-bold text-foreground">
-                        {rx.patient?.fullName ?? 'Paciente'}{' '}
-                        <span className="text-xs font-normal text-muted-foreground">
-                          · HC {rx.patient?.medicalRecordNumber ?? '-'}
-                          {rx.patient?.primaryDocument ? ` · DNI ${rx.patient.primaryDocument}` : ''}
-                        </span>
+                      <p className="mt-1 text-base font-bold text-foreground">
+                        {rx.patient?.fullName ?? 'Paciente'}
+                        {rx.patient?.primaryDocument ? (
+                          <span className="ml-2 rounded bg-[#163F73]/10 px-2 py-0.5 font-mono text-xs font-bold text-[#163F73]">
+                            DNI: {rx.patient.primaryDocument}
+                          </span>
+                        ) : null}
                       </p>
                       <p className="text-xs text-muted-foreground">
-                        Médico: Dr(a). {rx.doctor?.fullName ?? '-'} · Emitida:{' '}
-                        {new Date(rx.issuedAt).toLocaleString('es-PE', {
-                          timeZone: 'America/Lima',
-                        })}
+                        HC {rx.patient?.medicalRecordNumber ?? '-'} · Médico: Dr(a).{' '}
+                        {rx.doctor?.fullName ?? '-'}
                       </p>
                     </div>
 
@@ -241,7 +229,7 @@ export default function PharmacyPage(): React.JSX.Element {
                         Ver / Imprimir Receta
                       </Button>
 
-                      {st === 'PAID_READY' ? (
+                      {!isDispensed ? (
                         <Button
                           type="button"
                           size="sm"
@@ -285,14 +273,7 @@ export default function PharmacyPage(): React.JSX.Element {
                     </ul>
                   </div>
 
-                  {st === 'PENDING_PAYMENT' ? (
-                    <p className="rounded bg-amber-50 px-3 py-1.5 text-xs font-medium text-amber-900">
-                      Indique al paciente pasar por Recepción / Caja para abonar esta receta antes
-                      de entregarle los medicamentos.
-                    </p>
-                  ) : null}
-
-                  {st === 'DISPENSED' && rx.dispensedAt ? (
+                  {isDispensed && rx.dispensedAt ? (
                     <p className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
                       <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
                       Entregado el{' '}

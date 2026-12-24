@@ -271,6 +271,8 @@ export class PrescriptionsService {
     return this.pdfService.generatePdfBuffer({
       clinic,
       prescriptionNumber: row.prescriptionNumber,
+      isPaidInPharmacy:
+        row.pharmacyPaymentStatus === 'PAID_READY' || row.pharmacyPaymentStatus === 'DISPENSED',
       issuedAt: row.issuedAt,
       validUntil: row.validUntil ? row.validUntil.toISOString().slice(0, 10) : null,
       generalIndications: row.generalIndications,
@@ -625,9 +627,18 @@ export class PrescriptionsService {
     }
     const effectiveDoctorId = doctorScoped ? actor!.doctorId! : query.doctorId;
 
+    // Farmacia (sin rol Admin ni Médico ni Caja) SOLO puede ver recetas ya PAGADAS en Caja
+    const isPharmacyOnly =
+      Boolean(actor) &&
+      !actor!.roles.includes('ADMIN') &&
+      !actor!.permissions.includes('consultations.write') &&
+      !actor!.permissions.includes('payments.manage') &&
+      actor!.permissions.includes('pharmacy.dispense');
+
     const q = query.q?.trim();
     const where: Prisma.PrescriptionWhereInput = {
       deletedAt: null,
+      ...(isPharmacyOnly ? { pharmacyPaymentStatus: { in: ['PAID_READY', 'DISPENSED'] } } : {}),
       ...(query.patientId ? { patientId: query.patientId } : {}),
       ...(effectiveDoctorId ? { doctorId: effectiveDoctorId } : {}),
       ...(q
@@ -637,6 +648,13 @@ export class PrescriptionsService {
               { patient: { firstName: { contains: q, mode: 'insensitive' } } },
               { patient: { lastName: { contains: q, mode: 'insensitive' } } },
               { patient: { medicalRecordNumber: { contains: q, mode: 'insensitive' } } },
+              {
+                patient: {
+                  identifiers: {
+                    some: { deletedAt: null, identifierNumber: { contains: q, mode: 'insensitive' } },
+                  },
+                },
+              },
               { doctor: { user: { firstName: { contains: q, mode: 'insensitive' } } } },
               { doctor: { user: { lastName: { contains: q, mode: 'insensitive' } } } },
             ],

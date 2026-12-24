@@ -1,7 +1,9 @@
 'use client';
 
 import * as React from 'react';
+import { useQuery } from '@tanstack/react-query';
 import {
+  BellRing,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
@@ -120,8 +122,20 @@ export function CheckoutWorkspace({
   const [actionAmountPen, setActionAmountPen] = React.useState('');
   const [actionReason, setActionReason] = React.useState('');
 
-  // Impresión de comprobante
+  // Impresión de comprobante + receta recién cobrada
   const [printPayment, setPrintPayment] = React.useState<PaymentRecordItem | null>(null);
+  const [lastPaidPrescriptionId, setLastPaidPrescriptionId] = React.useState<string | null>(null);
+
+  // Alerta en vivo de pacientes finalizados / con receta emitida listos para cobrar
+  const readyToChargeQuery = useQuery({
+    queryKey: ['cash', 'ready-to-charge-workspace'],
+    queryFn: async () => {
+      const res = await clinicalApi.listReadyToCharge();
+      return res.ok && res.data ? res.data.items : [];
+    },
+    refetchInterval: 8_000,
+  });
+  const readyToChargeItems = readyToChargeQuery.data ?? [];
 
   const [busy, setBusy] = React.useState(false);
   const [feedback, setFeedback] = React.useState<{
@@ -417,6 +431,9 @@ export function CheckoutWorkspace({
         }
       }
 
+      const rxIdToPrint = lookupResult?.prescriptions?.[0]?.id ?? null;
+      const paidForPharmacy = includePharmacy;
+
       setBusy(false);
 
       // Reset limpio para el siguiente paciente
@@ -435,11 +452,12 @@ export function CheckoutWorkspace({
       setExternalReference('');
       setSplitPayment(false);
       setPayingExistingObligation(null);
+      setLastPaidPrescriptionId(rxIdToPrint);
 
       setFeedback({
         variant: 'success',
-        text: includePharmacy
-          ? `¡Cobro realizado! Comprobante listo y receta habilitada automáticamente en Farmacia para entrega.`
+        text: paidForPharmacy
+          ? `¡Cobro realizado! Comprobante listo y receta habilitada en Farmacia (el paciente recoge con su DNI).`
           : `¡Cobro realizado! Comprobante ${paidReceipts[0]?.receiptDisplayNumber ?? paidReceipts[0]?.paymentNumber ?? ''} listo para imprimir.`,
       });
 
@@ -447,6 +465,7 @@ export function CheckoutWorkspace({
         setPrintPayment(paidReceipts[0]);
       }
 
+      await readyToChargeQuery.refetch();
       await onRefresh();
     } catch {
       setBusy(false);
@@ -487,7 +506,87 @@ export function CheckoutWorkspace({
 
   return (
     <div className="space-y-5">
-      {feedback ? <Alert variant={feedback.variant}>{feedback.text}</Alert> : null}
+      {feedback ? (
+        <div className="space-y-2">
+          <Alert variant={feedback.variant}>{feedback.text}</Alert>
+          {feedback.variant === 'success' && lastPaidPrescriptionId ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2 text-xs">
+              <span className="font-semibold text-emerald-950">
+                Receta médica del paciente lista para imprimir en Recepción:
+              </span>
+              <Button
+                type="button"
+                size="sm"
+                className="h-7 bg-emerald-700 text-xs text-white hover:bg-emerald-800"
+                onClick={() => void handleOpenPrescriptionPdf(lastPaidPrescriptionId)}
+              >
+                <Printer className="mr-1.5 h-3.5 w-3.5" />
+                Imprimir Receta PDF
+              </Button>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* ALERTA EN VIVO: PACIENTES QUE ACABAN DE SALIR DEL MÉDICO LISTOS PARA COBRAR */}
+      {readyToChargeItems.length > 0 ? (
+        <Card className="border-2 border-amber-400 bg-amber-50/70 shadow-sm">
+          <CardContent className="space-y-2.5 p-3.5">
+            <div className="flex items-center gap-2 text-xs font-bold text-amber-950">
+              <BellRing className="h-4 w-4 text-amber-700" />
+              Alerta de Cobro: {readyToChargeItems.length} paciente(s) con consulta finalizada o
+              receta lista
+            </div>
+            <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
+              {readyToChargeItems.map((item) => (
+                <div
+                  key={item.consultationId}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-300 bg-white px-3 py-2 text-xs"
+                >
+                  <div className="min-w-0 flex-1">
+                    <p className="font-bold text-foreground">
+                      {item.patientFullName}{' '}
+                      <span className="font-normal text-muted-foreground">
+                        {item.dni ? `· DNI ${item.dni}` : `· ${item.medicalRecordNumber}`}
+                      </span>
+                    </p>
+                    <p className="text-[11px] text-muted-foreground">
+                      {item.specialtyName} · Dr(a). {item.doctorName}
+                      {item.labOrdersCount > 0 ? ` · ${item.labOrdersCount} Lab` : ''}
+                      {item.prescriptionCount > 0 ? ` · Receta emitida` : ''}
+                    </p>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    {item.latestPrescriptionId ? (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        className="h-7 px-2 text-[11px]"
+                        onClick={() => void handleOpenPrescriptionPdf(item.latestPrescriptionId!)}
+                      >
+                        <Printer className="h-3 w-3" />
+                        Receta
+                      </Button>
+                    ) : null}
+                    <Button
+                      type="button"
+                      size="sm"
+                      className="h-7 bg-[#0C2947] px-2.5 text-[11px] text-white hover:bg-[#123D67]"
+                      onClick={() => {
+                        setLookupCode(item.appointmentCode);
+                        void handleLookupAttention(item.appointmentCode);
+                      }}
+                    >
+                      Cobrar ahora →
+                    </Button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </CardContent>
+        </Card>
+      ) : null}
 
       {/* TARJETA ÚNICA DE COBRO RÁPIDO (3 PASOS CLAROS, 1 CLIC PARA COBRAR) */}
       <Card className="border-[#163F73]/25 shadow-sm">
@@ -633,74 +732,85 @@ export function CheckoutWorkspace({
                         </div>
                       ) : null}
 
-                      {/* Receta / Farmacia */}
+                      {/* Receta / Farmacia: el paciente decide si compra aquí o solo imprime su receta */}
                       {(lookupResult.prescriptions ?? []).length > 0 ? (
-                        <div className="space-y-1.5 rounded border border-border bg-white px-2.5 py-2">
+                        <div className="space-y-2 rounded border border-border bg-white px-2.5 py-2">
                           <div className="flex flex-wrap items-center justify-between gap-2">
-                            <label className="flex min-w-0 flex-1 items-start gap-2">
-                              <input
-                                type="checkbox"
-                                className="mt-0.5 h-4 w-4 accent-teal-600"
-                                checked={includePharmacy}
-                                onChange={(e) => setIncludePharmacy(e.target.checked)}
-                              />
-                              <div className="min-w-0">
-                                <div className="flex flex-wrap items-center gap-1.5">
-                                  <span className="font-semibold text-foreground">
-                                    Medicamentos de Receta (Farmacia)
-                                  </span>
-                                  {lookupResult.prescriptions![0]?.pharmacyPaymentStatus ===
-                                  'PAID_READY' ? (
-                                    <Badge variant="success" className="text-[10px]">
-                                      Ya pagada · En Farmacia
-                                    </Badge>
-                                  ) : lookupResult.prescriptions![0]?.pharmacyPaymentStatus ===
-                                    'DISPENSED' ? (
-                                    <Badge variant="secondary" className="text-[10px]">
-                                      Ya entregada
-                                    </Badge>
-                                  ) : (
-                                    <Badge variant="warning" className="text-[10px]">
-                                      Habilita entrega en Farmacia
-                                    </Badge>
-                                  )}
-                                </div>
-                                <p className="text-[11px] text-muted-foreground">
-                                  {lookupResult.prescriptions!
-                                    .flatMap((rx) =>
-                                      rx.items.map(
-                                        (it) =>
-                                          `${it.name} (${it.totalQuantity} ${it.quantityUnit})`,
-                                      ),
-                                    )
-                                    .join(' · ')}
-                                </p>
+                            <div className="min-w-0 flex-1">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="font-semibold text-foreground">
+                                  Receta Médica ({lookupResult.prescriptions![0]?.prescriptionNumber})
+                                </span>
+                                {lookupResult.prescriptions![0]?.pharmacyPaymentStatus ===
+                                'PAID_READY' ? (
+                                  <Badge variant="success" className="text-[10px]">
+                                    Pagada · Lista en Farmacia
+                                  </Badge>
+                                ) : lookupResult.prescriptions![0]?.pharmacyPaymentStatus ===
+                                  'DISPENSED' ? (
+                                  <Badge variant="secondary" className="text-[10px]">
+                                    Entregada en Farmacia
+                                  </Badge>
+                                ) : null}
                               </div>
-                            </label>
-                            <div className="flex items-center gap-1.5">
-                              <Button
-                                type="button"
-                                size="sm"
-                                variant="outline"
-                                className="h-7 text-[11px]"
-                                onClick={() =>
-                                  void handleOpenPrescriptionPdf(lookupResult.prescriptions![0]!.id)
-                                }
-                              >
-                                <Printer className="h-3 w-3" />
-                                Receta PDF
-                              </Button>
-                              <span className="text-muted-foreground">S/</span>
-                              <Input
-                                type="number"
-                                step="0.50"
-                                min="0"
-                                disabled={!includePharmacy}
-                                className="h-7 w-24 text-right font-mono text-xs"
-                                value={pharmacyPricePen}
-                                onChange={(e) => setPharmacyPricePen(e.target.value)}
-                              />
+                              <p className="text-[11px] text-muted-foreground">
+                                {lookupResult.prescriptions!
+                                  .flatMap((rx) =>
+                                    rx.items.map(
+                                      (it) => `${it.name} (${it.totalQuantity} ${it.quantityUnit})`,
+                                    ),
+                                  )
+                                  .join(' · ')}
+                              </p>
                             </div>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              className="h-7 text-[11px]"
+                              onClick={() =>
+                                void handleOpenPrescriptionPdf(lookupResult.prescriptions![0]!.id)
+                              }
+                            >
+                              <Printer className="h-3 w-3" />
+                              Imprimir Receta PDF
+                            </Button>
+                          </div>
+
+                          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-2">
+                            <div className="flex flex-wrap gap-3">
+                              <label className="flex cursor-pointer items-center gap-1.5 font-medium text-emerald-900">
+                                <input
+                                  type="radio"
+                                  name="rxBuyChoice"
+                                  checked={includePharmacy}
+                                  onChange={() => setIncludePharmacy(true)}
+                                />
+                                Pagar aquí (recoge en Farmacia con DNI)
+                              </label>
+                              <label className="flex cursor-pointer items-center gap-1.5 font-medium text-muted-foreground">
+                                <input
+                                  type="radio"
+                                  name="rxBuyChoice"
+                                  checked={!includePharmacy}
+                                  onChange={() => setIncludePharmacy(false)}
+                                />
+                                Solo imprimir receta (comprará afuera)
+                              </label>
+                            </div>
+                            {includePharmacy ? (
+                              <div className="flex items-center gap-1">
+                                <span className="text-muted-foreground">S/</span>
+                                <Input
+                                  type="number"
+                                  step="0.50"
+                                  min="0"
+                                  className="h-7 w-24 text-right font-mono text-xs"
+                                  value={pharmacyPricePen}
+                                  onChange={(e) => setPharmacyPricePen(e.target.value)}
+                                />
+                              </div>
+                            ) : null}
                           </div>
                         </div>
                       ) : null}

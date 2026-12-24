@@ -354,6 +354,106 @@ export class CashService {
     };
   }
 
+  async listReadyToCharge() {
+    const nowLima = new Date(Date.now() - 5 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    const dayRange = limaDayRange(nowLima, nowLima);
+
+    const consultations = await this.prisma.consultation.findMany({
+      where: {
+        deletedAt: null,
+        startedAt: dayRange,
+        OR: [
+          { status: 'SIGNED_CLOSED' },
+          { prescriptions: { some: { deletedAt: null } } },
+        ],
+      },
+      orderBy: [{ signedAt: 'desc' }, { updatedAt: 'desc' }],
+      include: {
+        appointment: { select: { id: true, appointmentCode: true, status: true } },
+        patient: {
+          include: {
+            identifiers: {
+              where: { deletedAt: null },
+              orderBy: [{ isPrimary: 'desc' }, { createdAt: 'asc' }],
+              take: 1,
+            },
+          },
+        },
+        specialty: { select: { name: true } },
+        doctor: {
+          select: {
+            user: { select: { firstName: true, lastName: true, secondLastName: true } },
+          },
+        },
+        ancillaryOrders: {
+          where: { deletedAt: null, status: { not: 'CANCELLED' } },
+          select: { id: true },
+        },
+        prescriptions: {
+          where: { deletedAt: null },
+          orderBy: { issuedAt: 'desc' },
+          select: {
+            id: true,
+            prescriptionNumber: true,
+            pharmacyPaymentStatus: true,
+            issuedAt: true,
+          },
+        },
+      },
+    });
+
+    if (consultations.length === 0) {
+      return { items: [] };
+    }
+
+    const patientIds = Array.from(new Set(consultations.map((c) => c.patientId)));
+    const paidToday = await this.prisma.payment.findMany({
+      where: {
+        patientId: { in: patientIds },
+        status: 'COMPLETED',
+        paidAt: dayRange,
+      },
+      select: { patientId: true, paidAt: true },
+      orderBy: { paidAt: 'desc' },
+    });
+    const latestPayByPatient = new Map<string, Date>();
+    for (const p of paidToday) {
+      if (!latestPayByPatient.has(p.patientId)) {
+        latestPayByPatient.set(p.patientId, p.paidAt);
+      }
+    }
+
+    const items = consultations
+      .filter((c) => {
+        const lastPay = latestPayByPatient.get(c.patientId);
+        const readyAt = c.signedAt ?? c.prescriptions[0]?.issuedAt ?? c.updatedAt;
+        // Mostrar si no ha pagado hoy O si el médico finalizó/emitió receta después del último pago
+        return !lastPay || readyAt.getTime() > lastPay.getTime();
+      })
+      .map((c) => ({
+        consultationId: c.id,
+        appointmentCode: c.appointment.appointmentCode,
+        patientId: c.patientId,
+        patientFullName: [c.patient.firstName, c.patient.lastName, c.patient.secondLastName]
+          .filter(Boolean)
+          .join(' '),
+        medicalRecordNumber: c.patient.medicalRecordNumber,
+        dni: c.patient.identifiers[0]?.identifierNumber ?? null,
+        specialtyName: c.specialty.name,
+        doctorName: [c.doctor.user.firstName, c.doctor.user.lastName, c.doctor.user.secondLastName]
+          .filter(Boolean)
+          .join(' '),
+        isFinalized: c.status === 'SIGNED_CLOSED',
+        labOrdersCount: c.ancillaryOrders.length,
+        prescriptionCount: c.prescriptions.length,
+        latestPrescriptionId: c.prescriptions[0]?.id ?? null,
+        latestPrescriptionNumber: c.prescriptions[0]?.prescriptionNumber ?? null,
+        readyAt: (c.signedAt ?? c.prescriptions[0]?.issuedAt ?? c.updatedAt).toISOString(),
+      }));
+
+    return { items };
+  }
+
   // ============================================================================
   // MÉTODOS DE PAGO Y CAJAS REGISTRADORAS
   // ============================================================================

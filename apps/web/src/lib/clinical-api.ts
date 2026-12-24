@@ -1518,6 +1518,9 @@ export const clinicalApi = {
       `/cash/lookup-attention?code=${encodeURIComponent(code.trim())}`,
     ),
 
+  listReadyToCharge: () =>
+    apiFetch<{ items: ReadyToChargeItem[] }>('/cash/ready-to-charge'),
+
   listObligations: (params?: URLSearchParams) =>
     apiFetch<{ items: FinancialObligationItem[] }>(
       `/cash/obligations${params && params.toString() ? `?${params.toString()}` : ''}`,
@@ -2119,6 +2122,23 @@ export interface CashAttentionLookupResult {
       quantityUnit: string;
     }>;
   }>;
+}
+
+export interface ReadyToChargeItem {
+  consultationId: string;
+  appointmentCode: string;
+  patientId: string;
+  patientFullName: string;
+  medicalRecordNumber: string;
+  dni: string | null;
+  specialtyName: string;
+  doctorName: string;
+  isFinalized: boolean;
+  labOrdersCount: number;
+  prescriptionCount: number;
+  latestPrescriptionId: string | null;
+  latestPrescriptionNumber: string | null;
+  readyAt: string;
 }
 
 export interface PaymentRecordItem {
