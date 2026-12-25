@@ -496,6 +496,18 @@ export class PayObligationDto {
   @MaxLength(200)
   payerName?: string;
 
+  @ApiPropertyOptional({ description: 'Dirección fiscal del pagador (obligatoria para Factura SUNAT)' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  payerAddress?: string;
+
+  @ApiPropertyOptional({ description: 'Correo electrónico del pagador para envío de comprobante' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(150)
+  payerEmail?: string;
+
   @ApiPropertyOptional()
   @IsOptional()
   @IsString()

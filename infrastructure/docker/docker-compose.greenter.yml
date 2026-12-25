@@ -1,0 +1,40 @@
+# ==============================================================================
+# Opción A (S/ 0/mes): Servicio local Greenter para Facturación Electrónica SUNAT
+# ==============================================================================
+# Conecta tu backend NestJS (ELECTRONIC_BILLING_PROVIDER=greenter) con SUNAT:
+#   - En pruebas (SUNAT Beta): funciona GRATIS sin certificado real usando MODDATOS.
+#   - En producción: usa el Certificado Digital Tributario (CDT) GRATUITO de SUNAT
+#     (para contribuyentes con ingresos menores a 300 UIT/año).
+#
+# Uso (combinado con tu docker-compose principal):
+#   docker compose -f docker-compose.yml -f infrastructure/docker/docker-compose.greenter.yml up -d
+#
+# En tu .env de la API:
+#   ELECTRONIC_BILLING_ENABLED=true
+#   ELECTRONIC_BILLING_PROVIDER=greenter
+#   ELECTRONIC_BILLING_ENV=prueba          # cambiar a produccion con CDT real
+#   GREENTER_API_BASE_URL=http://sunat-greenter:8000/api
+#   GREENTER_API_TOKEN=GENERA_UN_TOKEN_SECRETO_LOCAL
+# ==============================================================================
+
+services:
+  sunat-greenter:
+    image: giansalex/greenter-api:latest
+    container_name: clinica_sunat_greenter
+    restart: unless-stopped
+    environment:
+      APP_ENV: prod
+      # Token compartido con apps/api (GREENTER_API_TOKEN)
+      API_TOKEN: ${GREENTER_API_TOKEN:-CHANGE_ME_LOCAL_GREENTER_TOKEN}
+      # SUNAT Beta (gratis para pruebas): RUC 20000000001 / MODDATOS / moddatos
+      # SUNAT Producción: tu RUC, usuario secundario SOL y contraseña SOL
+      SUNAT_ENV: ${ELECTRONIC_BILLING_ENV:-prueba}
+      SUNAT_RUC: ${GREENTER_EMITTER_RUC:-20000000001}
+      SUNAT_SOL_USER: ${SUNAT_SOL_USER:-MODDATOS}
+      SUNAT_SOL_PASS: ${SUNAT_SOL_PASS:-moddatos}
+      # Ruta del certificado .pem/.pfx montado en el volumen (solo requerido en producción)
+      SUNAT_CERT_PATH: /certs/certificate.pem
+    volumes:
+      - ./certs:/certs:ro
+    expose:
+      - "8000"

@@ -311,6 +311,21 @@ export class CashController {
     return this.cashService.refundPayment(id, dto, actor, request);
   }
 
+  @Post('payments/:id/retry-electronic-billing')
+  @RequirePermissions('payments.manage')
+  @ApiSecurity('csrf-token')
+  @ApiOperation({
+    summary:
+      'Reintentar envío de comprobante electrónico a SUNAT para pagos en estado PENDING o ERROR (idempotente)',
+  })
+  async retryElectronicBilling(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() actor: AuthenticatedPrincipal,
+    @Req() request: Request,
+  ) {
+    return this.cashService.retryElectronicBilling(id, actor, request);
+  }
+
   // ============================================================================
   // LIQUIDACIÓN DE HONORARIOS MÉDICOS
   // ============================================================================

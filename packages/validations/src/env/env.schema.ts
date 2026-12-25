@@ -53,6 +53,40 @@ export const apiEnvSchema = z.object({
   THROTTLE_LIMIT: z.coerce.number().int().min(5).default(100),
   AUTH_THROTTLE_LIMIT: z.coerce.number().int().min(3).default(10),
   SWAGGER_ENABLED: booleanStringSchema.default(true),
+
+  // Fase 1: Consulta DNI (RENIEC) y RUC (SUNAT)
+  IDENTITY_LOOKUP_ENABLED: booleanStringSchema.default(true),
+  IDENTITY_LOOKUP_PROVIDER: z
+    .enum(['apisnetpe', 'decolecta', 'factiliza', 'apisperu', 'migo', 'custom'])
+    .default('apisnetpe'),
+  IDENTITY_LOOKUP_API_TOKEN: z.string().optional().default(''),
+  IDENTITY_LOOKUP_DNI_URL: z.string().optional().default(''),
+  IDENTITY_LOOKUP_RUC_URL: z.string().optional().default(''),
+  IDENTITY_LOOKUP_TIMEOUT_MS: z.coerce.number().int().min(1000).max(30000).default(6000),
+
+  // Fase 2: Facturación Electrónica (SUNAT Directo S/ 0/mes con Greenter o PSE externo)
+  ELECTRONIC_BILLING_ENABLED: booleanStringSchema.default(false),
+  ELECTRONIC_BILLING_PROVIDER: z
+    .enum(['greenter', 'promedicon', 'custom_sunat'])
+    .default('greenter'),
+  ELECTRONIC_BILLING_ENV: z.enum(['prueba', 'produccion']).default('prueba'),
+  ELECTRONIC_BILLING_SEND_NOTA_VENTA: booleanStringSchema.default(false),
+  // Proveedor Opción A (S/ 0/mes): Contenedor Greenter local + Certificado Digital SUNAT (CDT)
+  GREENTER_API_BASE_URL: z.string().optional().default('http://sunat-greenter:8000/api'),
+  GREENTER_API_TOKEN: z.string().optional().default(''),
+  GREENTER_EMITTER_RUC: z.string().optional().default(''),
+  GREENTER_EMITTER_RAZON_SOCIAL: z.string().optional().default(''),
+  GREENTER_EMITTER_DIRECCION: z.string().optional().default(''),
+  GREENTER_EMITTER_UBIGEO: z.string().optional().default('080101'),
+  // Proveedor alternativo (PSE comercial promedicon.cash / Facturalaya)
+  PROMEDICON_API_BASE_URL: z
+    .string()
+    .optional()
+    .default('https://promedicon.cash/facturacionv9/api'),
+  PROMEDICON_API_TOKEN: z.string().optional().default(''),
+  PROMEDICON_BRANCH_ID: z.coerce.number().int().min(1).default(70),
+  PROMEDICON_SELLER_USER_ID: z.coerce.number().int().min(1).default(1),
+  ELECTRONIC_BILLING_TIMEOUT_MS: z.coerce.number().int().min(2000).max(60000).default(15000),
 });
 
 export type ApiEnv = z.infer<typeof apiEnvSchema>;

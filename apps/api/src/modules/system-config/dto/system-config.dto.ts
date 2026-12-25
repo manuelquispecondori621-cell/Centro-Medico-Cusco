@@ -10,6 +10,7 @@ import {
 } from 'class-validator';
 
 export type ClinicTaglineVariant = 'tagline' | 'health' | 'custom';
+export type ElectronicBillingModeSetting = 'INTERNAL' | 'TEST' | 'PRODUCTION';
 
 export class UpdateSystemConfigDto {
   @ApiProperty({ example: 'Centro Médico Cusco' })
@@ -99,4 +100,56 @@ export class UpdateSystemConfigDto {
   @IsString()
   @MaxLength(10)
   receiptSeriesFactura?: string;
+
+  @ApiPropertyOptional({ example: 'CENTRO MEDICO CUSCO S.A.C.' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  clinicLegalName?: string;
+
+  @ApiPropertyOptional({ example: 'Centro Médico Cusco' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  clinicTradeName?: string;
+
+  @ApiPropertyOptional({ example: '080101' })
+  @IsOptional()
+  @IsString()
+  @Matches(/^(\d{6})?$/, { message: 'El UBIGEO debe tener 6 dígitos o quedar vacío' })
+  clinicUbigeo?: string;
+
+  @ApiPropertyOptional({ enum: ['INTERNAL', 'TEST', 'PRODUCTION'] })
+  @IsOptional()
+  @IsIn(['INTERNAL', 'TEST', 'PRODUCTION'])
+  electronicBillingMode?: ElectronicBillingModeSetting;
+
+  @ApiPropertyOptional({ example: 'promedicon' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(60)
+  electronicBillingProvider?: string;
+
+  @ApiPropertyOptional({ example: 'https://promedicon.cash/facturacionv9/api' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(300)
+  electronicBillingBaseUrl?: string;
+
+  @ApiPropertyOptional({ example: '70' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(20)
+  electronicBillingBranchId?: string;
+
+  @ApiPropertyOptional({ example: '1' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(20)
+  electronicBillingSellerUserId?: string;
+
+  @ApiPropertyOptional({ example: 'false' })
+  @IsOptional()
+  @IsIn(['true', 'false'])
+  electronicBillingSendNotaVenta?: 'true' | 'false';
 }

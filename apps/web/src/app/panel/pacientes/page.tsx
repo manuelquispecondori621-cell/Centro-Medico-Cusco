@@ -22,6 +22,7 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { Textarea } from '@/components/ui/textarea';
+import { DocumentLookupButton } from '@/components/lookup/DocumentLookupButton';
 import { clinicalApi, type PatientRecord } from '@/lib/clinical-api';
 
 export default function PatientsPage(): React.JSX.Element {
@@ -55,6 +56,10 @@ export default function PatientsPage(): React.JSX.Element {
 
   // Create patient form
   const [showCreate, setShowCreate] = React.useState(false);
+  const [dniLookupFeedback, setDniLookupFeedback] = React.useState<{
+    variant: 'info' | 'success' | 'warning';
+    text: string;
+  } | null>(null);
   const [form, setForm] = React.useState({
     identifierType: 'DNI',
     identifierNumber: '',
@@ -66,6 +71,7 @@ export default function PatientsPage(): React.JSX.Element {
     phone: '',
     whatsappPhone: '',
     whatsappOptIn: false,
+    email: '',
     addressLine: '',
     emergencyName: '',
     emergencyRelation: '',
@@ -159,6 +165,7 @@ export default function PatientsPage(): React.JSX.Element {
       ...(form.phone.trim() ? { phone: form.phone.trim() } : {}),
       ...(form.whatsappPhone.trim() ? { whatsappPhone: form.whatsappPhone.trim() } : {}),
       whatsappOptIn: form.whatsappOptIn,
+      ...(form.email.trim() ? { email: form.email.trim() } : {}),
       ...(form.addressLine.trim() ? { addressLine: form.addressLine.trim() } : {}),
       ...(form.emergencyName.trim() && form.emergencyPhone.trim()
         ? {
@@ -182,6 +189,7 @@ export default function PatientsPage(): React.JSX.Element {
 
     setNotice(`Paciente registrado correctamente (HC: ${res.data.medicalRecordNumber})`);
     setShowCreate(false);
+    setDniLookupFeedback(null);
     setSelected(res.data);
     setForm({
       identifierType: 'DNI',
@@ -194,6 +202,7 @@ export default function PatientsPage(): React.JSX.Element {
       phone: '',
       whatsappPhone: '',
       whatsappOptIn: false,
+      email: '',
       addressLine: '',
       emergencyName: '',
       emergencyRelation: '',
@@ -319,12 +328,67 @@ export default function PatientsPage(): React.JSX.Element {
               </div>
               <div className="space-y-1">
                 <Label htmlFor="p-doc-num">Número de documento</Label>
-                <Input
-                  id="p-doc-num"
-                  value={form.identifierNumber}
-                  onChange={(e) => setForm({ ...form, identifierNumber: e.target.value })}
-                  required
-                />
+                <div className="flex gap-2">
+                  <Input
+                    id="p-doc-num"
+                    value={form.identifierNumber}
+                    onChange={(e) => {
+                      setForm({ ...form, identifierNumber: e.target.value });
+                      setDniLookupFeedback(null);
+                    }}
+                    onKeyDown={(e) => {
+                      if (
+                        e.key === 'Enter' &&
+                        form.identifierType === 'DNI' &&
+                        /^\d{8}$/.test(form.identifierNumber.trim())
+                      ) {
+                        e.preventDefault();
+                        const btn = document.getElementById('p-dni-lookup-btn');
+                        btn?.click();
+                      }
+                    }}
+                    required
+                  />
+                  {form.identifierType === 'DNI' ? (
+                    <span
+                      id="p-dni-lookup-wrapper"
+                      onClick={(e) => {
+                        const button = e.currentTarget.querySelector('button');
+                        if (button && !button.id) button.id = 'p-dni-lookup-btn';
+                      }}
+                    >
+                      <DocumentLookupButton
+                        mode="DNI"
+                        value={form.identifierNumber}
+                        label="RENIEC"
+                        onStatusMessage={setDniLookupFeedback}
+                        onResult={(res) => {
+                          if (!res.found || !res.data) return;
+                          const d = res.data;
+                          setForm((prev) => ({
+                            ...prev,
+                            firstName: d.nombres || prev.firstName,
+                            lastName: d.apellidoPaterno || prev.lastName,
+                            secondLastName: d.apellidoMaterno || prev.secondLastName,
+                            birthDate: d.fechaNacimiento || prev.birthDate,
+                            biologicalSex: d.sexo || prev.biologicalSex,
+                          }));
+                        }}
+                      />
+                    </span>
+                  ) : null}
+                </div>
+                {dniLookupFeedback ? (
+                  <p
+                    className={`text-xs ${
+                      dniLookupFeedback.variant === 'success'
+                        ? 'text-emerald-700'
+                        : 'text-amber-700'
+                    }`}
+                  >
+                    {dniLookupFeedback.text}
+                  </p>
+                ) : null}
               </div>
               <div className="space-y-1">
                 <Label htmlFor="p-birth">Fecha de nacimiento</Label>
@@ -392,12 +456,22 @@ export default function PatientsPage(): React.JSX.Element {
                   placeholder="+51..."
                 />
               </div>
-              <div className="space-y-1 md:col-span-3">
+              <div className="space-y-1 md:col-span-2">
                 <Label htmlFor="p-addr">Dirección</Label>
                 <Input
                   id="p-addr"
                   value={form.addressLine}
                   onChange={(e) => setForm({ ...form, addressLine: e.target.value })}
+                />
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor="p-email">Correo electrónico (Email)</Label>
+                <Input
+                  id="p-email"
+                  type="email"
+                  value={form.email}
+                  onChange={(e) => setForm({ ...form, email: e.target.value })}
+                  placeholder="Opcional (envío de comprobantes)"
                 />
               </div>
               <div className="space-y-1">
@@ -544,13 +618,58 @@ export default function PatientsPage(): React.JSX.Element {
         <div className="grid gap-4 md:grid-cols-2">
           <Card>
             <CardHeader>
-              <CardTitle>
-                Ficha: {selected.fullName} ({selected.calculatedAge.label})
-              </CardTitle>
-              <CardDescription>
-                HC {selected.medicalRecordNumber} · Dirección:{' '}
-                {selected.addressLine ?? 'Sin registro'}
-              </CardDescription>
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <CardTitle>
+                    Ficha: {selected.fullName} ({selected.calculatedAge.label})
+                  </CardTitle>
+                  <CardDescription>
+                    HC {selected.medicalRecordNumber} · Dirección:{' '}
+                    {selected.addressLine ?? 'Sin registro'}
+                  </CardDescription>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      window.location.href = `/panel/historia-clinica?patientId=${selected.id}`;
+                    }}
+                  >
+                    Ver Historia
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={async () => {
+                      const res = await clinicalApi.downloadPatientBlankRecordPdf(selected.id);
+                      if (res.ok && res.data) {
+                        const url = URL.createObjectURL(res.data);
+                        window.open(url, '_blank', 'noopener,noreferrer');
+                        setTimeout(() => URL.revokeObjectURL(url), 60_000);
+                      }
+                    }}
+                  >
+                    HC en blanco
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={async () => {
+                      const res = await clinicalApi.downloadPatientBlankPrescriptionPdf(
+                        selected.id,
+                      );
+                      if (res.ok && res.data) {
+                        const url = URL.createObjectURL(res.data);
+                        window.open(url, '_blank', 'noopener,noreferrer');
+                        setTimeout(() => URL.revokeObjectURL(url), 60_000);
+                      }
+                    }}
+                  >
+                    Receta a mano
+                  </Button>
+                </div>
+              </div>
             </CardHeader>
             <CardContent className="space-y-4">
               <div>

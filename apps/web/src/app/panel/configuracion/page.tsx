@@ -5,7 +5,18 @@ import { useRouter } from 'next/navigation';
 import { zodResolver } from '@/lib/zod-form-resolver';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ColumnDef } from '@tanstack/react-table';
-import { Building2, Database, Eye, FileSpreadsheet, KeyRound, Save, ScrollText, Server } from 'lucide-react';
+import {
+  Building2,
+  CheckCircle2,
+  Database,
+  Eye,
+  FileSpreadsheet,
+  KeyRound,
+  PlugZap,
+  Save,
+  ScrollText,
+  Server,
+} from 'lucide-react';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
 import { BrandLogo } from '@/components/brand';
@@ -28,6 +39,8 @@ import { type AuditLogRecord, type UserSessionRecord, clinicalApi } from '@/lib/
 
 const configSchema = z.object({
   clinicName: z.string().trim().min(3, 'Ingrese el nombre de la clínica').max(200),
+  clinicLegalName: z.string().trim().max(200).optional(),
+  clinicTradeName: z.string().trim().max(200).optional(),
   clinicSubtitle: z.string().trim().max(250).optional(),
   clinicTaglineVariant: z.enum(['tagline', 'health', 'custom']).optional(),
   clinicEstablishedLabel: z.string().trim().max(60).optional(),
@@ -37,6 +50,11 @@ const configSchema = z.object({
     .regex(/^(\d{11})?$/, 'El RUC debe tener 11 dígitos o quedar vacío')
     .optional(),
   clinicAddress: z.string().trim().max(255).optional(),
+  clinicUbigeo: z
+    .string()
+    .trim()
+    .regex(/^(\d{6})?$/, 'El UBIGEO debe tener 6 dígitos o quedar vacío')
+    .optional(),
   clinicPhone: z.string().trim().max(50).optional(),
   clinicWhatsapp: z.string().trim().max(50).optional(),
   clinicEmail: z.string().trim().max(150).optional(),
@@ -45,6 +63,12 @@ const configSchema = z.object({
   receiptSeriesNotaVenta: z.string().trim().max(10).optional(),
   receiptSeriesBoleta: z.string().trim().max(10).optional(),
   receiptSeriesFactura: z.string().trim().max(10).optional(),
+  electronicBillingMode: z.enum(['INTERNAL', 'TEST', 'PRODUCTION']).optional(),
+  electronicBillingProvider: z.string().trim().max(60).optional(),
+  electronicBillingBaseUrl: z.string().trim().max(300).optional(),
+  electronicBillingBranchId: z.string().trim().max(20).optional(),
+  electronicBillingSellerUserId: z.string().trim().max(20).optional(),
+  electronicBillingSendNotaVenta: z.enum(['true', 'false']).optional(),
 });
 
 const ownPasswordSchema = z.object({
@@ -88,6 +112,15 @@ export default function ConfigurationPage(): React.JSX.Element {
     },
   });
 
+  const billingStatusQuery = useQuery({
+    queryKey: ['billing-status'],
+    enabled: canManageConfig,
+    queryFn: async () => {
+      const res = await clinicalApi.getBillingStatus();
+      return res.ok && res.data ? res.data : null;
+    },
+  });
+
   const sessionsQuery = useQuery({
     queryKey: ['auth', 'own-sessions'],
     queryFn: async () => {
@@ -121,12 +154,15 @@ export default function ConfigurationPage(): React.JSX.Element {
     resolver: zodResolver(configSchema),
     values: {
       clinicName: configQuery.data?.clinicName ?? 'Centro Médico Cusco',
+      clinicLegalName: configQuery.data?.clinicLegalName ?? '',
+      clinicTradeName: configQuery.data?.clinicTradeName ?? '',
       clinicSubtitle:
         configQuery.data?.clinicSubtitle ?? 'TU BIENESTAR, NUESTRA PASIÓN Y COMPROMISO.',
       clinicTaglineVariant: configQuery.data?.clinicTaglineVariant ?? 'tagline',
       clinicEstablishedLabel: configQuery.data?.clinicEstablishedLabel ?? 'DESDE 2026',
       clinicRuc: configQuery.data?.clinicRuc ?? '',
       clinicAddress: configQuery.data?.clinicAddress ?? '',
+      clinicUbigeo: configQuery.data?.clinicUbigeo ?? '',
       clinicPhone: configQuery.data?.clinicPhone ?? '',
       clinicWhatsapp: configQuery.data?.clinicWhatsapp ?? '',
       clinicEmail: configQuery.data?.clinicEmail ?? '',
@@ -135,6 +171,13 @@ export default function ConfigurationPage(): React.JSX.Element {
       receiptSeriesNotaVenta: configQuery.data?.receiptSeriesNotaVenta ?? 'NV01',
       receiptSeriesBoleta: configQuery.data?.receiptSeriesBoleta ?? 'B001',
       receiptSeriesFactura: configQuery.data?.receiptSeriesFactura ?? 'F001',
+      electronicBillingMode: configQuery.data?.electronicBillingMode ?? 'INTERNAL',
+      electronicBillingProvider: configQuery.data?.electronicBillingProvider ?? 'greenter',
+      electronicBillingBaseUrl:
+        configQuery.data?.electronicBillingBaseUrl ?? 'http://sunat-greenter:8000/api',
+      electronicBillingBranchId: configQuery.data?.electronicBillingBranchId ?? '70',
+      electronicBillingSellerUserId: configQuery.data?.electronicBillingSellerUserId ?? '1',
+      electronicBillingSendNotaVenta: configQuery.data?.electronicBillingSendNotaVenta ?? 'false',
     },
   });
 
@@ -449,6 +492,30 @@ export default function ConfigurationPage(): React.JSX.Element {
                       ) : null}
                     </div>
                     <div className="space-y-1">
+                      <Label>Razón Social (SUNAT)</Label>
+                      <Input
+                        disabled={!canManageConfig}
+                        placeholder="Ej. CENTRO MEDICO CUSCO S.A.C."
+                        {...configForm.register('clinicLegalName')}
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <Label>Nombre Comercial</Label>
+                      <Input
+                        disabled={!canManageConfig}
+                        placeholder="Ej. Centro Médico Cusco"
+                        {...configForm.register('clinicTradeName')}
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <Label>UBIGEO (6 dígitos)</Label>
+                      <Input
+                        disabled={!canManageConfig}
+                        placeholder="Ej. 080101"
+                        {...configForm.register('clinicUbigeo')}
+                      />
+                    </div>
+                    <div className="space-y-1">
                       <Label>Dirección física</Label>
                       <Input
                         disabled={!canManageConfig}
@@ -523,6 +590,74 @@ export default function ConfigurationPage(): React.JSX.Element {
                         />
                       </div>
                     </div>
+
+                    <div className="space-y-3 rounded-lg border border-border bg-muted/20 p-3 sm:col-span-2">
+                      <p className="text-xs font-bold uppercase tracking-wider text-[#163F73]">
+                        Parámetros de Facturación Electrónica (SIN secretos; los tokens viven en .env)
+                      </p>
+                      <div className="grid gap-3 sm:grid-cols-3">
+                        <div className="space-y-1">
+                          <Label>Modo operativo</Label>
+                          <Select
+                            disabled={!canManageConfig}
+                            {...configForm.register('electronicBillingMode')}
+                          >
+                            <option value="INTERNAL">Interno (sin SUNAT)</option>
+                            <option value="TEST">Pruebas (Homologación)</option>
+                            <option value="PRODUCTION">Producción SUNAT</option>
+                          </Select>
+                        </div>
+                        <div className="space-y-1">
+                          <Label>Proveedor</Label>
+                          <Select
+                            disabled={!canManageConfig}
+                            {...configForm.register('electronicBillingProvider')}
+                          >
+                            <option value="greenter">
+                              Greenter (S/ 0/mes — SUNAT Directo / Beta / CDT gratis)
+                            </option>
+                            <option value="promedicon">promedicon.cash (Facturalaya PSE)</option>
+                            <option value="custom_sunat">Custom SUNAT</option>
+                          </Select>
+                        </div>
+                        <div className="space-y-1">
+                          <Label>Nota de Venta al API</Label>
+                          <Select
+                            disabled={!canManageConfig}
+                            {...configForm.register('electronicBillingSendNotaVenta')}
+                          >
+                            <option value="false">Solo local (no enviar)</option>
+                            <option value="true">Enviar a /procesar_nota_venta</option>
+                          </Select>
+                        </div>
+                        <div className="space-y-1 sm:col-span-2">
+                          <Label>URL Base del API</Label>
+                          <Input
+                            disabled={!canManageConfig}
+                            placeholder="http://sunat-greenter:8000/api"
+                            {...configForm.register('electronicBillingBaseUrl')}
+                          />
+                        </div>
+                        <div className="grid grid-cols-2 gap-2">
+                          <div className="space-y-1">
+                            <Label>Sucursal ID</Label>
+                            <Input
+                              disabled={!canManageConfig}
+                              placeholder="70"
+                              {...configForm.register('electronicBillingBranchId')}
+                            />
+                          </div>
+                          <div className="space-y-1">
+                            <Label>Vendedor ID</Label>
+                            <Input
+                              disabled={!canManageConfig}
+                              placeholder="1"
+                              {...configForm.register('electronicBillingSellerUserId')}
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    </div>
                   </div>
                   {canManageConfig ? (
                     <Button type="submit" disabled={configForm.formState.isSubmitting}>
@@ -536,6 +671,107 @@ export default function ConfigurationPage(): React.JSX.Element {
                     </p>
                   )}
                 </form>
+              </CardContent>
+            </Card>
+
+            {/* Integraciones: RENIEC/SUNAT y Facturación Electrónica */}
+            <Card>
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2 text-base">
+                  <PlugZap className="h-4 w-4 text-[#163F73]" />
+                  Integraciones: RENIEC/SUNAT y Facturación Electrónica
+                </CardTitle>
+                <CardDescription>
+                  Estado en tiempo real de las credenciales en el servidor (<code>.env</code>). Los
+                  tokens nunca se exponen al navegador.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="grid gap-4 md:grid-cols-2">
+                <div className="space-y-2 rounded-lg border border-border p-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-sm font-semibold">Consulta DNI (RENIEC) y RUC (SUNAT)</span>
+                    <Badge
+                      variant={
+                        billingStatusQuery.data?.identityLookup.configured ? 'success' : 'warning'
+                      }
+                    >
+                      {billingStatusQuery.data?.identityLookup.configured
+                        ? 'Activo'
+                        : 'Pendiente de credenciales'}
+                    </Badge>
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    Proveedor:{' '}
+                    <code className="font-mono font-semibold text-foreground">
+                      {billingStatusQuery.data?.identityLookup.provider ?? 'apisnetpe'}
+                    </code>{' '}
+                    · Timeout: {billingStatusQuery.data?.identityLookup.timeoutMs ?? 6000} ms
+                  </p>
+                  {(billingStatusQuery.data?.identityLookup.missingVariables ?? []).length > 0 ? (
+                    <div className="rounded bg-amber-50 p-2 text-xs text-amber-900">
+                      <p className="font-semibold">Falta configurar en .env:</p>
+                      <ul className="mt-1 list-disc pl-4 font-mono text-[11px]">
+                        {billingStatusQuery.data!.identityLookup.missingVariables.map((v) => (
+                          <li key={v}>{v}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  ) : (
+                    <p className="flex items-center gap-1.5 text-xs text-emerald-700">
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                      Proxy backend con caché PostgreSQL operativo.
+                    </p>
+                  )}
+                </div>
+
+                <div className="space-y-2 rounded-lg border border-border p-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-sm font-semibold">Facturación Electrónica SUNAT</span>
+                    <Badge
+                      variant={
+                        billingStatusQuery.data?.electronicBilling.configured
+                          ? 'success'
+                          : 'warning'
+                      }
+                    >
+                      {billingStatusQuery.data?.electronicBilling.configured
+                        ? billingStatusQuery.data.electronicBilling.environment === 'produccion'
+                          ? 'Activo (Producción)'
+                          : 'Activo (Pruebas)'
+                        : 'Modo Interno / Pendiente'}
+                    </Badge>
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    Proveedor:{' '}
+                    <code className="font-mono font-semibold text-foreground">
+                      {billingStatusQuery.data?.electronicBilling.provider ?? 'greenter'}
+                    </code>{' '}
+                    · Modo:{' '}
+                    {billingStatusQuery.data?.electronicBilling.environment === 'produccion'
+                      ? 'SUNAT Producción'
+                      : 'SUNAT Beta (Pruebas)'}{' '}
+                    · Nota de Venta API:{' '}
+                    {billingStatusQuery.data?.electronicBilling.sendNotaVenta ? 'Sí' : 'Solo local'}
+                  </p>
+                  {(billingStatusQuery.data?.electronicBilling.missingVariables ?? []).length > 0 ? (
+                    <div className="rounded bg-amber-50 p-2 text-xs text-amber-900">
+                      <p className="font-semibold">Checklist para activar envío SUNAT en .env:</p>
+                      <ul className="mt-1 list-disc pl-4 font-mono text-[11px]">
+                        {billingStatusQuery.data!.electronicBilling.missingVariables.map((v) => (
+                          <li key={v}>{v}</li>
+                        ))}
+                        {!configQuery.data?.clinicRuc ? (
+                          <li>Completar RUC de la clínica arriba</li>
+                        ) : null}
+                      </ul>
+                    </div>
+                  ) : (
+                    <p className="flex items-center gap-1.5 text-xs text-emerald-700">
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                      Emisión electrónica lista ({billingStatusQuery.data?.electronicBilling.environment}).
+                    </p>
+                  )}
+                </div>
               </CardContent>
             </Card>
           </TabsContent>

@@ -25,7 +25,9 @@ import { ClinicalCatalogsModule } from './modules/clinical-catalogs/clinical-cat
 import { ConsultationsModule } from './modules/consultations/consultations.module';
 import { DoctorsModule } from './modules/doctors/doctors.module';
 import { DocumentsModule } from './modules/documents/documents.module';
+import { ElectronicBillingModule } from './modules/electronic-billing/electronic-billing.module';
 import { HealthModule } from './modules/health/health.module';
+import { IdentityLookupModule } from './modules/identity-lookup/identity-lookup.module';
 import { PatientsModule } from './modules/patients/patients.module';
 import { PermissionsModule } from './modules/permissions/permissions.module';
 import { PrescriptionsModule } from './modules/prescriptions/prescriptions.module';
@@ -72,6 +74,8 @@ import { UsersModule } from './modules/users/users.module';
     PrescriptionsModule,
     DocumentsModule,
     AncillaryModule,
+    IdentityLookupModule,
+    ElectronicBillingModule,
     CashModule,
     SystemConfigModule,
     HealthModule,

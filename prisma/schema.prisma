@@ -45,6 +45,32 @@ enum ReceiptDocumentType {
   @@map("receipt_document_type")
 }
 
+enum DocumentLookupType {
+  DNI
+  RUC
+
+  @@map("document_lookup_type")
+}
+
+enum BillingMode {
+  INTERNAL
+  ELECTRONIC
+
+  @@map("billing_mode")
+}
+
+enum ExternalCpeStatus {
+  NOT_APPLICABLE
+  PENDING
+  SENT
+  ACCEPTED
+  REJECTED
+  ERROR
+  VOIDED
+
+  @@map("external_cpe_status")
+}
+
 enum ScheduleExceptionType {
   BLOCKED
   VACATION
@@ -412,6 +438,21 @@ model SystemMetadata {
   updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   @@map("system_metadata")
+}
+
+model DocumentLookupCache {
+  id                String             @id @default(uuid()) @db.Uuid
+  documentType      DocumentLookupType @map("document_type")
+  documentNumber    String             @map("document_number") @db.VarChar(20)
+  rawPayload        Json               @map("raw_payload") @db.JsonB
+  normalizedPayload Json               @map("normalized_payload") @db.JsonB
+  provider          String             @db.VarChar(60)
+  fetchedAt         DateTime           @default(now()) @map("fetched_at") @db.Timestamptz(6)
+  expiresAt         DateTime           @map("expires_at") @db.Timestamptz(6)
+
+  @@unique([documentType, documentNumber])
+  @@index([expiresAt])
+  @@map("document_lookup_cache")
 }
 
 // ============================================================================
@@ -1797,13 +1838,30 @@ model Payment {
   refundedAmountPen   Decimal               @default(0) @map("refunded_amount_pen") @db.Decimal(12, 2)
   currency            String                @default("PEN") @db.Char(3)
   externalReference   String?               @map("external_reference") @db.VarChar(100)
-  payerDocumentType   IdentityDocumentType? @map("payer_document_type")
-  payerDocumentNumber String?               @map("payer_document_number") @db.VarChar(40)
-  payerName           String?               @map("payer_name") @db.VarChar(200)
-  receiptType         ReceiptDocumentType   @default(NOTA_VENTA) @map("receipt_type")
-  receiptSeries       String?               @map("receipt_series") @db.VarChar(10)
-  receiptCorrelative  Int?                  @map("receipt_correlative")
-  notes               String?               @db.VarChar(500)
+  payerDocumentType    IdentityDocumentType? @map("payer_document_type")
+  payerDocumentNumber  String?               @map("payer_document_number") @db.VarChar(40)
+  payerName            String?               @map("payer_name") @db.VarChar(200)
+  payerAddress         String?               @map("payer_address") @db.VarChar(255)
+  payerEmail           String?               @map("payer_email") @db.VarChar(150)
+  receiptType          ReceiptDocumentType   @default(NOTA_VENTA) @map("receipt_type")
+  receiptSeries        String?               @map("receipt_series") @db.VarChar(10)
+  receiptCorrelative   Int?                  @map("receipt_correlative")
+  billingMode          BillingMode           @default(INTERNAL) @map("billing_mode")
+  externalProvider     String?               @map("external_provider") @db.VarChar(60)
+  externalCpeStatus    ExternalCpeStatus     @default(NOT_APPLICABLE) @map("external_cpe_status")
+  externalSeriesNumber String?               @map("external_series_number") @db.VarChar(30)
+  sunatPdfUrl          String?               @map("sunat_pdf_url") @db.Text
+  sunatTicketPdfUrl    String?               @map("sunat_ticket_pdf_url") @db.Text
+  sunatXmlUrl          String?               @map("sunat_xml_url") @db.Text
+  sunatCdrUrl          String?               @map("sunat_cdr_url") @db.Text
+  minioPdfKey          String?               @map("minio_pdf_key") @db.Text
+  minioXmlKey          String?               @map("minio_xml_key") @db.Text
+  minioCdrKey          String?               @map("minio_cdr_key") @db.Text
+  externalRequestJson  Json?                 @map("external_request_json") @db.JsonB
+  externalResponseJson Json?                 @map("external_response_json") @db.JsonB
+  externalErrorMessage String?               @map("external_error_message") @db.Text
+  externalSentAt       DateTime?             @map("external_sent_at") @db.Timestamptz(6)
+  notes                String?               @db.VarChar(500)
   paidAt              DateTime              @default(now()) @map("paid_at") @db.Timestamptz(6)
   voidedAt            DateTime?             @map("voided_at") @db.Timestamptz(6)
   voidReason          String?               @map("void_reason") @db.VarChar(255)
@@ -1831,6 +1889,7 @@ model Payment {
   @@index([cashClosureId, status])
   @@index([paymentMethodId, paidAt])
   @@index([paymentGroupCode])
+  @@index([externalCpeStatus, paidAt])
   @@map("payments")
 }
 

@@ -1164,6 +1164,15 @@ export const clinicalApi = {
 
   downloadBlankRecordPdf: (id: string) => apiFetchBlob(`/appointments/${id}/blank-record-pdf`),
 
+  downloadBlankPrescriptionPdf: (id: string) =>
+    apiFetchBlob(`/appointments/${id}/blank-prescription-pdf`),
+
+  downloadPatientBlankRecordPdf: (patientId: string) =>
+    apiFetchBlob(`/appointments/patient/${patientId}/blank-record-pdf`),
+
+  downloadPatientBlankPrescriptionPdf: (patientId: string) =>
+    apiFetchBlob(`/appointments/patient/${patientId}/blank-prescription-pdf`),
+
   updateAppointment: (id: string, payload: Record<string, unknown>) =>
     apiFetch<AppointmentRecord>(`/appointments/${id}`, {
       init: { method: 'PATCH', body: JSON.stringify(payload) },
@@ -1557,8 +1566,11 @@ export const clinicalApi = {
       cashClosureId?: string;
       idempotencyKey?: string;
       receiptType?: 'NOTA_VENTA' | 'BOLETA' | 'FACTURA';
+      payerDocumentType?: 'DNI' | 'CARNET_EXTRANJERIA' | 'PASSPORT' | 'PTP_CPP';
       payerDocumentNumber?: string;
       payerName?: string;
+      payerAddress?: string;
+      payerEmail?: string;
       legs: Array<{
         paymentMethodCode: string;
         amountPen: string;
@@ -1575,6 +1587,19 @@ export const clinicalApi = {
     }>(`/cash/obligations/${obligationId}/pay`, {
       init: { method: 'POST', body: JSON.stringify(payload) },
     }),
+
+  retryElectronicBilling: (paymentId: string) =>
+    apiFetch<PaymentRecordItem>(`/cash/payments/${paymentId}/retry-electronic-billing`, {
+      init: { method: 'POST' },
+    }),
+
+  lookupDni: (dni: string) =>
+    apiFetch<DniLookupResult>(`/lookup/dni/${encodeURIComponent(dni.trim())}`),
+
+  lookupRuc: (ruc: string) =>
+    apiFetch<RucLookupResult>(`/lookup/ruc/${encodeURIComponent(ruc.trim())}`),
+
+  getBillingStatus: () => apiFetch<BillingStatusResult>('/billing/status'),
 
   listPayments: (params?: URLSearchParams) =>
     apiFetch<{ items: PaymentRecordItem[] }>(
@@ -1784,14 +1809,28 @@ export const clinicalApi = {
 
   updateSystemConfig: (payload: {
     clinicName: string;
+    clinicLegalName?: string;
+    clinicTradeName?: string;
     clinicSubtitle?: string;
     clinicTaglineVariant?: 'tagline' | 'health' | 'custom';
     clinicEstablishedLabel?: string;
     clinicRuc?: string;
     clinicAddress?: string;
+    clinicUbigeo?: string;
     clinicPhone?: string;
     clinicWhatsapp?: string;
     clinicEmail?: string;
+    clinicBankAccounts?: string;
+    clinicReceiptFooter?: string;
+    receiptSeriesNotaVenta?: string;
+    receiptSeriesBoleta?: string;
+    receiptSeriesFactura?: string;
+    electronicBillingMode?: 'INTERNAL' | 'TEST' | 'PRODUCTION';
+    electronicBillingProvider?: string;
+    electronicBillingBaseUrl?: string;
+    electronicBillingBranchId?: string;
+    electronicBillingSellerUserId?: string;
+    electronicBillingSendNotaVenta?: 'true' | 'false';
   }) =>
     apiFetch<SystemConfigRecord>('/system-config', {
       init: { method: 'PUT', body: JSON.stringify(payload) },
@@ -1914,11 +1953,14 @@ export interface ClinicalDocumentRecord {
 
 export interface SystemConfigRecord {
   clinicName: string;
+  clinicLegalName?: string | null;
+  clinicTradeName?: string | null;
   clinicSubtitle: string;
   clinicTaglineVariant: 'tagline' | 'health' | 'custom';
   clinicEstablishedLabel: string;
   clinicRuc: string | null;
   clinicAddress: string | null;
+  clinicUbigeo?: string | null;
   clinicPhone: string | null;
   clinicWhatsapp: string | null;
   clinicEmail: string | null;
@@ -1927,11 +1969,71 @@ export interface SystemConfigRecord {
   receiptSeriesNotaVenta?: string;
   receiptSeriesBoleta?: string;
   receiptSeriesFactura?: string;
+  electronicBillingMode?: 'INTERNAL' | 'TEST' | 'PRODUCTION';
+  electronicBillingProvider?: string;
+  electronicBillingBaseUrl?: string;
+  electronicBillingBranchId?: string;
+  electronicBillingSellerUserId?: string;
+  electronicBillingSendNotaVenta?: 'true' | 'false';
   regionalTimezone: string;
   regionalCurrency: string;
   regionalLocale: string;
   schemaVersion: string;
   updatedAt: string | null;
+}
+
+export interface DniLookupResult {
+  found: boolean;
+  source: 'local_patient' | 'cache' | 'reniec_api';
+  existsAsPatient: boolean;
+  patientId: string | null;
+  data: {
+    dni: string;
+    nombres: string;
+    apellidoPaterno: string;
+    apellidoMaterno: string;
+    nombreCompleto: string;
+    fechaNacimiento: string | null;
+    sexo: 'MALE' | 'FEMALE' | null;
+  } | null;
+}
+
+export interface RucLookupResult {
+  found: boolean;
+  source: 'cache' | 'sunat_api';
+  data: {
+    ruc: string;
+    razonSocial: string;
+    nombreComercial: string | null;
+    direccion: string;
+    ubigeo: string | null;
+    departamento: string | null;
+    provincia: string | null;
+    distrito: string | null;
+    estado: string;
+    condicion: string;
+  } | null;
+}
+
+export interface BillingStatusResult {
+  identityLookup: {
+    enabled: boolean;
+    configured: boolean;
+    provider: string;
+    timeoutMs: number;
+    missingVariables: string[];
+  };
+  electronicBilling: {
+    enabled: boolean;
+    configured: boolean;
+    provider: string;
+    environment: 'prueba' | 'produccion';
+    sendNotaVenta: boolean;
+    branchId: number;
+    sellerUserId: number;
+    baseUrl: string;
+    missingVariables: string[];
+  };
 }
 
 export interface PaymentMethodItem {
@@ -2166,10 +2268,32 @@ export interface PaymentRecordItem {
   externalReference: string | null;
   payerDocumentNumber?: string | null;
   payerName?: string | null;
+  payerAddress?: string | null;
+  payerEmail?: string | null;
   receiptType?: 'NOTA_VENTA' | 'BOLETA' | 'FACTURA';
   receiptSeries?: string | null;
   receiptCorrelative?: number | null;
   receiptDisplayNumber?: string;
+  billingMode?: 'INTERNAL' | 'ELECTRONIC';
+  externalProvider?: string | null;
+  externalCpeStatus?:
+    | 'NOT_APPLICABLE'
+    | 'PENDING'
+    | 'SENT'
+    | 'ACCEPTED'
+    | 'REJECTED'
+    | 'ERROR'
+    | 'VOIDED';
+  externalSeriesNumber?: string | null;
+  sunatPdfUrl?: string | null;
+  sunatTicketPdfUrl?: string | null;
+  sunatXmlUrl?: string | null;
+  sunatCdrUrl?: string | null;
+  minioPdfKey?: string | null;
+  minioXmlKey?: string | null;
+  minioCdrKey?: string | null;
+  externalErrorMessage?: string | null;
+  externalSentAt?: string | null;
   paidAt: string;
   voidedAt: string | null;
   voidReason: string | null;

@@ -7,13 +7,16 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  ExternalLink,
   Plus,
   Printer,
+  RefreshCw,
   RotateCcw,
   Search,
   Trash2,
   XCircle,
 } from 'lucide-react';
+import { DocumentLookupButton } from '@/components/lookup/DocumentLookupButton';
 import { Alert } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -110,6 +113,17 @@ export function CheckoutWorkspace({
   );
   const [payerDocNumber, setPayerDocNumber] = React.useState('');
   const [payerName, setPayerName] = React.useState('');
+  const [payerAddress, setPayerAddress] = React.useState('');
+  const [payerEmail, setPayerEmail] = React.useState('');
+  const [rucSunatMeta, setRucSunatMeta] = React.useState<{
+    estado: string;
+    condicion: string;
+  } | null>(null);
+  const [payerLookupMsg, setPayerLookupMsg] = React.useState<{
+    variant: 'info' | 'success' | 'warning';
+    text: string;
+  } | null>(null);
+  const [retryingPaymentId, setRetryingPaymentId] = React.useState<string | null>(null);
 
   // Cobro de saldo pendiente existente (solo si el usuario elige uno)
   const [showPending, setShowPending] = React.useState(false);
@@ -324,8 +338,13 @@ export function CheckoutWorkspace({
           cashClosureId: activeClosureId,
           idempotencyKey: `POS-${payingExistingObligation.id.slice(0, 8)}-${Date.now()}`,
           receiptType,
+          ...(receiptType === 'BOLETA' && /^\d{8}$/.test(payerDocNumber.trim())
+            ? { payerDocumentType: 'DNI' as const }
+            : {}),
           ...(payerDocNumber.trim() ? { payerDocumentNumber: payerDocNumber.trim() } : {}),
           ...(payerName.trim() ? { payerName: payerName.trim() } : {}),
+          ...(payerAddress.trim() ? { payerAddress: payerAddress.trim() } : {}),
+          ...(payerEmail.trim() ? { payerEmail: payerEmail.trim() } : {}),
           legs: paymentLegs,
         });
         if (!payRes.ok || !payRes.data) {
@@ -414,8 +433,13 @@ export function CheckoutWorkspace({
             cashClosureId: activeClosureId,
             idempotencyKey: `POS-${oblRes.data.id.slice(0, 8)}-${Date.now()}-${idx}`,
             receiptType,
+            ...(receiptType === 'BOLETA' && /^\d{8}$/.test(payerDocNumber.trim())
+              ? { payerDocumentType: 'DNI' as const }
+              : {}),
             ...(payerDocNumber.trim() ? { payerDocumentNumber: payerDocNumber.trim() } : {}),
             ...(payerName.trim() ? { payerName: payerName.trim() } : {}),
+            ...(payerAddress.trim() ? { payerAddress: payerAddress.trim() } : {}),
+            ...(payerEmail.trim() ? { payerEmail: payerEmail.trim() } : {}),
             legs: itemLegs,
           });
           if (!payRes.ok || !payRes.data) {
@@ -460,6 +484,10 @@ export function CheckoutWorkspace({
       setExternalReference('');
       setSplitPayment(false);
       setPayingExistingObligation(null);
+      setPayerAddress('');
+      setPayerEmail('');
+      setRucSunatMeta(null);
+      setPayerLookupMsg(null);
       setLastPaidPrescriptionId(rxIdToPrint);
 
       setFeedback({
@@ -510,6 +538,67 @@ export function CheckoutWorkspace({
           : `Devolución registrada sobre ${res.data.paymentNumber}.`,
     });
     await onRefresh();
+  }
+
+  async function handleRetryElectronicBilling(paymentId: string): Promise<void> {
+    setRetryingPaymentId(paymentId);
+    setFeedback(null);
+    const res = await clinicalApi.retryElectronicBilling(paymentId);
+    setRetryingPaymentId(null);
+    if (!res.ok || !res.data) {
+      setFeedback({
+        variant: 'error',
+        text: res.error ?? 'No se pudo reenviar el comprobante a SUNAT.',
+      });
+      await onRefresh();
+      return;
+    }
+    setFeedback({
+      variant: 'success',
+      text:
+        res.data.externalCpeStatus === 'ACCEPTED' || res.data.externalCpeStatus === 'SENT'
+          ? `Comprobante enviado correctamente (${res.data.externalSeriesNumber ?? res.data.paymentNumber}).`
+          : `Estado actualizado: ${res.data.externalCpeStatus ?? 'PENDING'}${res.data.externalErrorMessage ? ` — ${res.data.externalErrorMessage}` : ''}`,
+    });
+    await onRefresh();
+  }
+
+  function renderSunatBadge(p: PaymentRecordItem): React.JSX.Element {
+    const status = p.externalCpeStatus ?? 'NOT_APPLICABLE';
+    if (p.billingMode !== 'ELECTRONIC' || status === 'NOT_APPLICABLE') {
+      return <Badge variant="outline" className="text-[10px]">Interno</Badge>;
+    }
+    if (status === 'ACCEPTED') {
+      return <Badge variant="success" className="text-[10px]">Aceptado SUNAT</Badge>;
+    }
+    if (status === 'SENT') {
+      return <Badge variant="success" className="text-[10px]">Enviado SUNAT</Badge>;
+    }
+    if (status === 'PENDING') {
+      return <Badge variant="warning" className="text-[10px]">Pendiente</Badge>;
+    }
+    if (status === 'VOIDED') {
+      return <Badge variant="outline" className="text-[10px]">Anulado SUNAT</Badge>;
+    }
+    if (status === 'REJECTED') {
+      return (
+        <Badge
+          variant="outline"
+          className="border-red-200 bg-red-50 text-[10px] text-red-700"
+        >
+          Rechazado
+        </Badge>
+      );
+    }
+    return (
+      <Badge
+        variant="outline"
+        className="border-red-200 bg-red-50 text-[10px] text-red-700"
+        title={p.externalErrorMessage ?? undefined}
+      >
+        Error SUNAT
+      </Badge>
+    );
   }
 
   return (
@@ -1068,69 +1157,205 @@ export function CheckoutWorkspace({
               )}
 
               {/* Comprobante + Total + Botón grande de Cobro */}
-              <div className="flex flex-col gap-3 rounded-xl border border-[#D6E1E8] bg-[#F7FAFC] p-4 sm:flex-row sm:items-end sm:justify-between">
-                <div className="flex flex-wrap items-end gap-3">
-                  <div className="space-y-1">
-                    <Label className="text-xs text-muted-foreground">Comprobante</Label>
-                    <select
-                      className="h-9 rounded-md border border-input bg-white px-2.5 text-sm"
-                      value={receiptType}
-                      onChange={(e) =>
-                        setReceiptType(e.target.value as 'NOTA_VENTA' | 'BOLETA' | 'FACTURA')
-                      }
+              <div className="space-y-3 rounded-xl border border-[#D6E1E8] bg-[#F7FAFC] p-4">
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+                  <div className="flex flex-wrap items-end gap-3">
+                    <div className="space-y-1">
+                      <Label className="text-xs text-muted-foreground">Comprobante</Label>
+                      <select
+                        className="h-9 rounded-md border border-input bg-white px-2.5 text-sm"
+                        value={receiptType}
+                        onChange={(e) => {
+                          const next = e.target.value as 'NOTA_VENTA' | 'BOLETA' | 'FACTURA';
+                          setReceiptType(next);
+                          setRucSunatMeta(null);
+                          setPayerLookupMsg(null);
+                        }}
+                      >
+                        <option value="NOTA_VENTA">Nota de Venta</option>
+                        <option value="BOLETA">Boleta de Venta</option>
+                        <option value="FACTURA">Factura (con RUC)</option>
+                      </select>
+                    </div>
+
+                    {receiptType === 'FACTURA' ? (
+                      <>
+                        <div className="space-y-1">
+                          <Label className="text-xs text-muted-foreground">RUC (11 dígitos)</Label>
+                          <div className="flex items-center gap-1.5">
+                            <Input
+                              className="h-9 w-36 bg-white font-mono"
+                              value={payerDocNumber}
+                              onChange={(e) => {
+                                setPayerDocNumber(e.target.value);
+                                setRucSunatMeta(null);
+                                setPayerLookupMsg(null);
+                              }}
+                              placeholder="20XXXXXXXXX"
+                              maxLength={11}
+                              required
+                            />
+                            <DocumentLookupButton
+                              mode="RUC"
+                              value={payerDocNumber}
+                              label="Buscar SUNAT"
+                              onStatusMessage={setPayerLookupMsg}
+                              onResult={(res) => {
+                                if (!res.found || !res.data) return;
+                                setPayerName(res.data.razonSocial);
+                                setPayerAddress(res.data.direccion);
+                                setRucSunatMeta({
+                                  estado: res.data.estado,
+                                  condicion: res.data.condicion,
+                                });
+                              }}
+                            />
+                          </div>
+                        </div>
+                        <div className="space-y-1">
+                          <Label className="text-xs text-muted-foreground">Razón Social</Label>
+                          <Input
+                            className="h-9 w-56 bg-white"
+                            value={payerName}
+                            onChange={(e) => setPayerName(e.target.value)}
+                            placeholder="Empresa S.A.C."
+                            required
+                          />
+                        </div>
+                        <div className="space-y-1">
+                          <Label className="text-xs text-muted-foreground">Dirección fiscal</Label>
+                          <Input
+                            className="h-9 w-64 bg-white"
+                            value={payerAddress}
+                            onChange={(e) => setPayerAddress(e.target.value)}
+                            placeholder="Av. / Jr. / Calle..."
+                          />
+                        </div>
+                        <div className="space-y-1">
+                          <Label className="text-xs text-muted-foreground">Email (opcional)</Label>
+                          <Input
+                            type="email"
+                            className="h-9 w-48 bg-white"
+                            value={payerEmail}
+                            onChange={(e) => setPayerEmail(e.target.value)}
+                            placeholder="facturacion@empresa.pe"
+                          />
+                        </div>
+                      </>
+                    ) : null}
+
+                    {receiptType === 'BOLETA' ? (
+                      <>
+                        <div className="space-y-1">
+                          <Label className="text-xs text-muted-foreground">
+                            DNI pagador (opcional)
+                          </Label>
+                          <div className="flex items-center gap-1.5">
+                            <Input
+                              className="h-9 w-32 bg-white font-mono"
+                              value={payerDocNumber}
+                              onChange={(e) => {
+                                setPayerDocNumber(e.target.value);
+                                setPayerLookupMsg(null);
+                              }}
+                              placeholder="8 dígitos"
+                              maxLength={12}
+                            />
+                            <DocumentLookupButton
+                              mode="DNI"
+                              value={payerDocNumber}
+                              label="RENIEC"
+                              onStatusMessage={setPayerLookupMsg}
+                              onResult={(res) => {
+                                if (!res.found || !res.data) return;
+                                setPayerName(res.data.nombreCompleto);
+                              }}
+                            />
+                          </div>
+                        </div>
+                        <div className="space-y-1">
+                          <Label className="text-xs text-muted-foreground">
+                            Nombre pagador (opcional)
+                          </Label>
+                          <Input
+                            className="h-9 w-52 bg-white"
+                            value={payerName}
+                            onChange={(e) => setPayerName(e.target.value)}
+                            placeholder="Si paga un tercero"
+                          />
+                        </div>
+                        <div className="space-y-1">
+                          <Label className="text-xs text-muted-foreground">Email (opcional)</Label>
+                          <Input
+                            type="email"
+                            className="h-9 w-48 bg-white"
+                            value={payerEmail}
+                            onChange={(e) => setPayerEmail(e.target.value)}
+                            placeholder="correo@ejemplo.com"
+                          />
+                        </div>
+                      </>
+                    ) : null}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-4">
+                    <div className="text-right">
+                      <p className="text-[11px] font-semibold uppercase text-muted-foreground">
+                        Total a cobrar
+                      </p>
+                      <p className="font-mono text-2xl font-bold text-[#163F73] tabular-nums">
+                        S/ {computedTotalStr}
+                      </p>
+                    </div>
+
+                    <Button
+                      type="submit"
+                      size="lg"
+                      disabled={busy || !activeClosureId || computedTotalCents <= 0n}
+                      className="h-11 bg-[#163F73] px-6 text-sm font-bold text-white hover:bg-[#0E2C52]"
                     >
-                      <option value="NOTA_VENTA">Nota de Venta</option>
-                      <option value="BOLETA">Boleta de Venta</option>
-                      <option value="FACTURA">Factura (con RUC)</option>
-                    </select>
+                      <CheckCircle2 className="mr-2 h-4 w-4" />
+                      {busy ? 'Cobrando...' : 'Cobrar e Imprimir'}
+                    </Button>
                   </div>
-
-                  {receiptType === 'FACTURA' ? (
-                    <>
-                      <div className="space-y-1">
-                        <Label className="text-xs text-muted-foreground">RUC</Label>
-                        <Input
-                          className="h-9 w-36 bg-white"
-                          value={payerDocNumber}
-                          onChange={(e) => setPayerDocNumber(e.target.value)}
-                          placeholder="11 dígitos"
-                          required
-                        />
-                      </div>
-                      <div className="space-y-1">
-                        <Label className="text-xs text-muted-foreground">Razón Social</Label>
-                        <Input
-                          className="h-9 w-52 bg-white"
-                          value={payerName}
-                          onChange={(e) => setPayerName(e.target.value)}
-                          placeholder="Empresa S.A.C."
-                          required
-                        />
-                      </div>
-                    </>
-                  ) : null}
                 </div>
 
-                <div className="flex flex-wrap items-center gap-4">
-                  <div className="text-right">
-                    <p className="text-[11px] font-semibold uppercase text-muted-foreground">
-                      Total a cobrar
-                    </p>
-                    <p className="font-mono text-2xl font-bold text-[#163F73] tabular-nums">
-                      S/ {computedTotalStr}
-                    </p>
+                {(rucSunatMeta || payerLookupMsg) ? (
+                  <div className="flex flex-wrap items-center gap-2 border-t border-border/50 pt-2 text-xs">
+                    {rucSunatMeta ? (
+                      <>
+                        <Badge
+                          variant={rucSunatMeta.estado === 'ACTIVO' ? 'success' : 'outline'}
+                          className={
+                            rucSunatMeta.estado === 'ACTIVO'
+                              ? undefined
+                              : 'border-red-200 bg-red-50 text-red-700'
+                          }
+                        >
+                          ESTADO: {rucSunatMeta.estado}
+                        </Badge>
+                        <Badge
+                          variant={
+                            rucSunatMeta.condicion === 'HABIDO' ? 'success' : 'warning'
+                          }
+                        >
+                          CONDICIÓN: {rucSunatMeta.condicion}
+                        </Badge>
+                      </>
+                    ) : null}
+                    {payerLookupMsg ? (
+                      <span
+                        className={
+                          payerLookupMsg.variant === 'success'
+                            ? 'text-emerald-700'
+                            : 'text-amber-700'
+                        }
+                      >
+                        {payerLookupMsg.text}
+                      </span>
+                    ) : null}
                   </div>
-
-                  <Button
-                    type="submit"
-                    size="lg"
-                    disabled={busy || !activeClosureId || computedTotalCents <= 0n}
-                    className="h-11 bg-[#163F73] px-6 text-sm font-bold text-white hover:bg-[#0E2C52]"
-                  >
-                    <CheckCircle2 className="mr-2 h-4 w-4" />
-                    {busy ? 'Cobrando...' : 'Cobrar e Imprimir'}
-                  </Button>
-                </div>
+                ) : null}
               </div>
             </div>
           </form>
@@ -1189,6 +1414,7 @@ export function CheckoutWorkspace({
               <tr className="border-b border-border text-xs text-muted-foreground">
                 <th className="py-2 pr-3">Hora</th>
                 <th className="py-2 pr-3">Comprobante</th>
+                <th className="py-2 pr-3">Estado SUNAT</th>
                 <th className="py-2 pr-3">Paciente</th>
                 <th className="py-2 pr-3">Servicio</th>
                 <th className="py-2 pr-3">Pago</th>
@@ -1199,7 +1425,7 @@ export function CheckoutWorkspace({
             <tbody>
               {payments.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="py-6 text-center text-muted-foreground">
+                  <td colSpan={8} className="py-6 text-center text-muted-foreground">
                     Aún no hay cobros registrados.
                   </td>
                 </tr>
@@ -1210,7 +1436,65 @@ export function CheckoutWorkspace({
                       {p.paidAt.slice(11, 16)}
                     </td>
                     <td className="py-2.5 pr-3 font-mono text-xs font-semibold">
-                      {p.receiptDisplayNumber ?? p.paymentNumber}
+                      <div>{p.externalSeriesNumber ?? p.receiptDisplayNumber ?? p.paymentNumber}</div>
+                      {p.externalSeriesNumber ? (
+                        <div className="text-[10px] font-normal text-muted-foreground">
+                          Ref: {p.receiptDisplayNumber ?? p.paymentNumber}
+                        </div>
+                      ) : null}
+                    </td>
+                    <td className="py-2.5 pr-3">
+                      <div className="flex flex-col items-start gap-1">
+                        {renderSunatBadge(p)}
+                        {(p.sunatPdfUrl || p.sunatTicketPdfUrl || p.sunatXmlUrl || p.sunatCdrUrl) ? (
+                          <div className="flex flex-wrap gap-1">
+                            {p.sunatPdfUrl ? (
+                              <a
+                                href={p.sunatPdfUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-0.5 text-[10px] font-medium text-[#163F73] underline"
+                              >
+                                PDF A4
+                                <ExternalLink className="h-2.5 w-2.5" />
+                              </a>
+                            ) : null}
+                            {p.sunatTicketPdfUrl ? (
+                              <a
+                                href={p.sunatTicketPdfUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-0.5 text-[10px] font-medium text-[#163F73] underline"
+                              >
+                                Ticket
+                                <ExternalLink className="h-2.5 w-2.5" />
+                              </a>
+                            ) : null}
+                            {p.sunatXmlUrl ? (
+                              <a
+                                href={p.sunatXmlUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-0.5 text-[10px] font-medium text-teal-700 underline"
+                              >
+                                XML
+                                <ExternalLink className="h-2.5 w-2.5" />
+                              </a>
+                            ) : null}
+                            {p.sunatCdrUrl ? (
+                              <a
+                                href={p.sunatCdrUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-0.5 text-[10px] font-medium text-emerald-700 underline"
+                              >
+                                CDR
+                                <ExternalLink className="h-2.5 w-2.5" />
+                              </a>
+                            ) : null}
+                          </div>
+                        ) : null}
+                      </div>
                     </td>
                     <td className="py-2.5 pr-3">
                       {p.patient
@@ -1233,6 +1517,21 @@ export function CheckoutWorkspace({
                     </td>
                     <td className="py-2.5 text-right">
                       <div className="inline-flex items-center gap-1">
+                        {(p.externalCpeStatus === 'ERROR' || p.externalCpeStatus === 'PENDING') &&
+                        p.status === 'COMPLETED' ? (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={retryingPaymentId === p.id}
+                            title="Reintentar envío SUNAT"
+                            onClick={() => void handleRetryElectronicBilling(p.id)}
+                          >
+                            <RefreshCw
+                              className={`mr-1 h-3.5 w-3.5 ${retryingPaymentId === p.id ? 'animate-spin' : ''}`}
+                            />
+                            Reintentar SUNAT
+                          </Button>
+                        ) : null}
                         <Button size="sm" variant="outline" onClick={() => setPrintPayment(p)}>
                           <Printer className="mr-1 h-3.5 w-3.5" />
                           Imprimir

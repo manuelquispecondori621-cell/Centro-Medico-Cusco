@@ -33,6 +33,7 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { PageHeader } from '@/components/ui/page-header';
+import { DocumentLookupButton } from '@/components/lookup/DocumentLookupButton';
 import { Select } from '@/components/ui/select';
 import {
   type AppointmentRecord,
@@ -67,6 +68,10 @@ export default function ReceptionPage(): React.JSX.Element {
   } | null>(null);
 
   const [newPatientOpen, setNewPatientOpen] = React.useState(false);
+  const [dniLookupMsg, setDniLookupMsg] = React.useState<{
+    variant: 'info' | 'success' | 'warning';
+    text: string;
+  } | null>(null);
   const [bookingOpen, setBookingOpen] = React.useState(false);
   const [walkInOpen, setWalkInOpen] = React.useState(false);
   const [walkInMode, setWalkInMode] = React.useState<'new' | 'existing'>('new');
@@ -186,6 +191,21 @@ export default function ReceptionPage(): React.JSX.Element {
       setFeedback({
         variant: 'error',
         text: res.error ?? 'No se pudo generar el PDF de Historia Clínica en blanco.',
+      });
+      return;
+    }
+    const url = URL.createObjectURL(res.data);
+    window.open(url, '_blank', 'noopener,noreferrer');
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  }, []);
+
+  const handleOpenBlankPrescriptionPdf = React.useCallback(async (appointmentId: string) => {
+    setFeedback(null);
+    const res = await clinicalApi.downloadBlankPrescriptionPdf(appointmentId);
+    if (!res.ok || !res.data) {
+      setFeedback({
+        variant: 'error',
+        text: res.error ?? 'No se pudo generar el PDF de Receta en blanco.',
       });
       return;
     }
@@ -440,6 +460,20 @@ export default function ReceptionPage(): React.JSX.Element {
               <Printer className="h-3.5 w-3.5" />
               HC en blanco
             </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => void handleOpenBlankPrescriptionPdf(row.original.id)}
+              title="Imprimir hoja de Receta Médica en blanco (para llenar a mano)"
+            >
+              <Printer className="h-3.5 w-3.5" />
+              Receta a mano
+            </Button>
+            <Button size="sm" variant="outline" asChild>
+              <Link href={`/panel/historia-clinica?patientId=${row.original.patient.id}`}>
+                Historia
+              </Link>
+            </Button>
             <Button size="sm" variant="outline" onClick={() => handleWhatsapp(row.original)}>
               <MessageCircle className="h-3.5 w-3.5" />
               WhatsApp
@@ -454,7 +488,7 @@ export default function ReceptionPage(): React.JSX.Element {
         ),
       },
     ],
-    [handleCheckIn, handleOpenBlankRecordPdf],
+    [handleCheckIn, handleOpenBlankRecordPdf, handleOpenBlankPrescriptionPdf],
   );
 
   return (
@@ -563,10 +597,40 @@ export default function ReceptionPage(): React.JSX.Element {
               </div>
               <div className="space-y-1">
                 <Label>N° Documento</Label>
-                <Input
-                  {...patientForm.register('identifierNumber')}
-                  placeholder="8 dígitos (DNI)"
-                />
+                <div className="flex gap-1.5">
+                  <Input
+                    {...patientForm.register('identifierNumber')}
+                    placeholder="8 dígitos (DNI)"
+                  />
+                  {patientForm.watch('identifierType') === 'DNI' ? (
+                    <DocumentLookupButton
+                      mode="DNI"
+                      value={patientForm.watch('identifierNumber') ?? ''}
+                      label="RENIEC"
+                      onStatusMessage={setDniLookupMsg}
+                      onResult={(res) => {
+                        if (!res.found || !res.data) return;
+                        const d = res.data;
+                        if (d.nombres) patientForm.setValue('firstName', d.nombres);
+                        if (d.apellidoPaterno) patientForm.setValue('lastName', d.apellidoPaterno);
+                        if (d.apellidoMaterno) {
+                          patientForm.setValue('secondLastName', d.apellidoMaterno);
+                        }
+                        if (d.fechaNacimiento) patientForm.setValue('birthDate', d.fechaNacimiento);
+                        if (d.sexo) patientForm.setValue('biologicalSex', d.sexo);
+                      }}
+                    />
+                  ) : null}
+                </div>
+                {dniLookupMsg ? (
+                  <p
+                    className={`text-xs ${
+                      dniLookupMsg.variant === 'success' ? 'text-emerald-700' : 'text-amber-700'
+                    }`}
+                  >
+                    {dniLookupMsg.text}
+                  </p>
+                ) : null}
                 {patientForm.formState.errors.identifierNumber ? (
                   <p className="text-xs text-red-600">
                     {patientForm.formState.errors.identifierNumber.message}

@@ -3,11 +3,14 @@ import {
   ConflictException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import {
+  BillingMode,
   CashClosureStatus,
   CashMovementType,
   CashRegisterStatus,
+  ExternalCpeStatus,
   PaymentStatus,
   Prisma,
   ReceiptDocumentType,
@@ -19,6 +22,7 @@ import type { Request } from 'express';
 import type { AuthenticatedPrincipal } from '../../common/security/authenticated-principal.interface';
 import { PrismaService } from '../../core/database/prisma.service';
 import { AuditService } from '../audit/audit.service';
+import { ElectronicBillingService } from '../electronic-billing/electronic-billing.service';
 import {
   ApplyObligationDiscountDto,
   CancelObligationDto,
@@ -84,6 +88,7 @@ export class CashService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly auditService: AuditService,
+    @Optional() private readonly electronicBillingService?: ElectronicBillingService,
   ) {}
 
   // ============================================================================
@@ -1786,6 +1791,8 @@ export class CashService {
             payerDocumentType: dto.payerDocumentType ?? null,
             payerDocumentNumber: dto.payerDocumentNumber?.trim() || null,
             payerName: dto.payerName?.trim() || null,
+            payerAddress: dto.payerAddress?.trim() || null,
+            payerEmail: dto.payerEmail?.trim() || null,
             receiptType,
             receiptSeries,
             receiptCorrelative: assignedCorrelative,
@@ -1880,6 +1887,17 @@ export class CashService {
           })),
         },
       });
+
+      // Paso 2 (no bloqueante): emitir comprobante electrónico si está habilitado
+      if (this.electronicBillingService) {
+        for (const createdPaymentId of txResult.createdPaymentIds) {
+          try {
+            await this.electronicBillingService.emitForPayment(createdPaymentId, actor, request);
+          } catch {
+            // Nunca bloquear ni revertir el cobro en caja por fallas del facturador externo
+          }
+        }
+      }
     }
 
     const updatedObligation = await this.getObligationDetail(obligationId);
@@ -2048,7 +2066,66 @@ export class CashService {
       },
     });
 
-    return this.formatPayment(voided);
+    if (this.electronicBillingService) {
+      try {
+        await this.electronicBillingService.voidElectronicPayment(
+          voided.id,
+          dto.reason.trim(),
+          actor,
+          request,
+        );
+      } catch {
+        // Anulación local ya fue registrada; cualquier error externo queda auditado para regularización
+      }
+    }
+
+    const refreshedVoided = await this.prisma.payment.findUnique({
+      where: { id: voided.id },
+      include: {
+        paymentMethod: { select: { code: true, name: true, isCashPhysical: true } },
+        allocations: true,
+      },
+    });
+
+    return this.formatPayment(refreshedVoided ?? voided);
+  }
+
+  async retryElectronicBilling(
+    paymentId: string,
+    actor: AuthenticatedPrincipal,
+    request: Request,
+  ) {
+    if (!this.electronicBillingService) {
+      throw new BadRequestException({
+        code: 'ELECTRONIC_BILLING_UNAVAILABLE',
+        message: 'El servicio de facturación electrónica no está inicializado.',
+      });
+    }
+
+    await this.electronicBillingService.emitForPayment(paymentId, actor, request, {
+      isRetry: true,
+    });
+
+    const updated = await this.prisma.payment.findUnique({
+      where: { id: paymentId },
+      include: {
+        paymentMethod: { select: { code: true, name: true, isCashPhysical: true } },
+        allocations: {
+          include: {
+            service: { select: { id: true, code: true, name: true, taxAffectation: true } },
+          },
+        },
+      },
+    });
+
+    if (!updated) {
+      throw new NotFoundException({
+        code: 'PAYMENT_NOT_FOUND',
+        message: 'El pago indicado no existe.',
+      });
+    }
+
+    return this.formatPayment(updated);
   }
 
   async refundPayment(
@@ -2743,9 +2820,24 @@ export class CashService {
     externalReference: string | null;
     payerDocumentNumber?: string | null;
     payerName?: string | null;
+    payerAddress?: string | null;
+    payerEmail?: string | null;
     receiptType?: ReceiptDocumentType;
     receiptSeries?: string | null;
     receiptCorrelative?: number | null;
+    billingMode?: BillingMode;
+    externalProvider?: string | null;
+    externalCpeStatus?: ExternalCpeStatus;
+    externalSeriesNumber?: string | null;
+    sunatPdfUrl?: string | null;
+    sunatTicketPdfUrl?: string | null;
+    sunatXmlUrl?: string | null;
+    sunatCdrUrl?: string | null;
+    minioPdfKey?: string | null;
+    minioXmlKey?: string | null;
+    minioCdrKey?: string | null;
+    externalErrorMessage?: string | null;
+    externalSentAt?: Date | null;
     paidAt: Date;
     voidedAt: Date | null;
     voidReason: string | null;
@@ -2797,10 +2889,25 @@ export class CashService {
       externalReference: p.externalReference,
       payerDocumentNumber: p.payerDocumentNumber ?? null,
       payerName: p.payerName ?? null,
+      payerAddress: p.payerAddress ?? null,
+      payerEmail: p.payerEmail ?? null,
       receiptType,
       receiptSeries: p.receiptSeries ?? null,
       receiptCorrelative: p.receiptCorrelative ?? null,
       receiptDisplayNumber,
+      billingMode: p.billingMode ?? BillingMode.INTERNAL,
+      externalProvider: p.externalProvider ?? null,
+      externalCpeStatus: p.externalCpeStatus ?? ExternalCpeStatus.NOT_APPLICABLE,
+      externalSeriesNumber: p.externalSeriesNumber ?? null,
+      sunatPdfUrl: p.sunatPdfUrl ?? null,
+      sunatTicketPdfUrl: p.sunatTicketPdfUrl ?? null,
+      sunatXmlUrl: p.sunatXmlUrl ?? null,
+      sunatCdrUrl: p.sunatCdrUrl ?? null,
+      minioPdfKey: p.minioPdfKey ?? null,
+      minioXmlKey: p.minioXmlKey ?? null,
+      minioCdrKey: p.minioCdrKey ?? null,
+      externalErrorMessage: p.externalErrorMessage ?? null,
+      externalSentAt: p.externalSentAt?.toISOString() ?? null,
       paidAt: p.paidAt.toISOString(),
       voidedAt: p.voidedAt?.toISOString() ?? null,
       voidReason: p.voidReason,
