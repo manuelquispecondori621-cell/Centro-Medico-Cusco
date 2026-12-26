@@ -41,7 +41,7 @@ const ROLE_MANUALS: ManualItem[] = [
     title: 'Manual General y Flujo Completo del Paciente',
     description:
       'Recorrido integral de extremo a extremo: desde la admisión y triaje hasta consulta médica, laboratorio, caja con boleta inmediata, farmacia y botón de soporte.',
-    pdfUrl: '/manuales/Manual-00-General-Sistema-Clinica-Cusco.pdf',
+    pdfUrl: '/manuales/Manual-00-General-Sistema-Clinica-Cusco.pdf?v=20261226-3',
     highlights: [
       'Mapa completo del recorrido del paciente',
       'Acceso seguro, cambio de contraseña y sesiones',
@@ -55,7 +55,7 @@ const ROLE_MANUALS: ManualItem[] = [
     title: 'Manual del Administrador del Sistema',
     description:
       'Configuración institucional, gestión de usuarios y roles, médicos, especialidades, horarios, tarifario, facturación SUNAT, reportes financieros y bandeja de soporte.',
-    pdfUrl: '/manuales/Manual-01-Administrador.pdf',
+    pdfUrl: '/manuales/Manual-01-Administrador.pdf?v=20261226-3',
     highlights: [
       'Datos institucionales, RUC y membrete de PDFs',
       'Creación de usuarios, roles, médicos y horarios',
@@ -69,7 +69,7 @@ const ROLE_MANUALS: ManualItem[] = [
     title: 'Manual de Recepción, Admisión y Caja',
     description:
       'Registro de pacientes con búsqueda RENIEC/SUNAT, agenda de citas, check-in, apertura/cierre de caja y cobro rápido con emisión inmediata de boleta o factura.',
-    pdfUrl: '/manuales/Manual-02-Recepcion-y-Caja.pdf',
+    pdfUrl: '/manuales/Manual-02-Recepcion-y-Caja.pdf?v=20261226-3',
     highlights: [
       'Registro de pacientes (DNI/RENIEC) y alergias',
       'Agenda, check-in y alertas en vivo de cobro',
@@ -83,7 +83,7 @@ const ROLE_MANUALS: ManualItem[] = [
     title: 'Manual de Triaje, Laboratorio e Imágenes',
     description:
       'Toma de signos vitales en Triaje con cálculo automático de IMC, procesamiento de órdenes de laboratorio e imágenes y carga de resultados con validación SHA-256.',
-    pdfUrl: '/manuales/Manual-03-Auxiliar-Triaje-Lab-Imagenes.pdf',
+    pdfUrl: '/manuales/Manual-03-Auxiliar-Triaje-Lab-Imagenes.pdf?v=20261226-3',
     highlights: [
       'Cola de espera y registro completo de Triaje',
       'Bandeja de Laboratorio y carga por examen',
@@ -97,7 +97,7 @@ const ROLE_MANUALS: ManualItem[] = [
     title: 'Manual del Médico Tratante',
     description:
       'Consultorio médico integral: atención SOAP, diagnósticos CIE-10, emisión de recetas PDF con consentimiento, solicitud de exámenes y visor de resultados.',
-    pdfUrl: '/manuales/Manual-04-Medico.pdf',
+    pdfUrl: '/manuales/Manual-04-Medico.pdf?v=20261226-3',
     highlights: [
       'Cabina médica: alertas de alergias y triaje',
       'Registro SOAP, CIE-10 y firma de consulta',
@@ -111,7 +111,7 @@ const ROLE_MANUALS: ManualItem[] = [
     title: 'Manual de Farmacia (Entrega de Recetas)',
     description:
       'Búsqueda por DNI del paciente, verificación estricta de recetas pagadas en Caja y registro de dispensación y entrega de medicamentos.',
-    pdfUrl: '/manuales/Manual-05-Farmacia.pdf',
+    pdfUrl: '/manuales/Manual-05-Farmacia.pdf?v=20261226-3',
     highlights: [
       'Búsqueda de recetas pagadas por DNI',
       'Validación de sello PAGADO antes de entregar',
@@ -129,7 +129,7 @@ const VIDEO_TUTORIALS: VideoItem[] = [
     description:
       'Paso a paso desde el ingreso del paciente, registro, cita, apertura de caja, cobro en un clic e impresión inmediata de la boleta 80mm / A4.',
     duration: 'Tutorial guiado HD',
-    videoUrl: '/manuales/videos/01-Recepcion-y-Caja-Boleta.mp4',
+    videoUrl: '/manuales/videos/01-Recepcion-y-Caja-Boleta.mp4?v=20261226-3',
   },
   {
     id: 'vid-triaje-lab',
@@ -138,7 +138,7 @@ const VIDEO_TUTORIALS: VideoItem[] = [
     description:
       'Cómo registrar signos vitales en Triaje y gestionar órdenes y resultados en Laboratorio e Imágenes.',
     duration: 'Tutorial guiado HD',
-    videoUrl: '/manuales/videos/02-Auxiliar-Triaje-y-Laboratorio.mp4',
+    videoUrl: '/manuales/videos/02-Auxiliar-Triaje-y-Laboratorio.mp4?v=20261226-3',
   },
   {
     id: 'vid-medico',
@@ -147,7 +147,7 @@ const VIDEO_TUTORIALS: VideoItem[] = [
     description:
       'Recorrido por la cabina del médico, revisión de triaje, historia clínica electrónica, recetas y órdenes auxiliares.',
     duration: 'Tutorial guiado HD',
-    videoUrl: '/manuales/videos/03-Medico-Consulta-y-Receta.mp4',
+    videoUrl: '/manuales/videos/03-Medico-Consulta-y-Receta.mp4?v=20261226-3',
   },
   {
     id: 'vid-farmacia',
@@ -156,7 +156,7 @@ const VIDEO_TUTORIALS: VideoItem[] = [
     description:
       'Cómo verificar que la receta fue cobrada en Caja y registrar la entrega al paciente en Farmacia.',
     duration: 'Tutorial guiado HD',
-    videoUrl: '/manuales/videos/04-Farmacia-Entrega-Recetas.mp4',
+    videoUrl: '/manuales/videos/04-Farmacia-Entrega-Recetas.mp4?v=20261226-3',
   },
   {
     id: 'vid-admin-soporte',
@@ -165,7 +165,7 @@ const VIDEO_TUTORIALS: VideoItem[] = [
     description:
       'Gestión de usuarios, tarifas, configuración institucional, reportes financieros y atención de reportes de soporte con captura.',
     duration: 'Tutorial guiado HD',
-    videoUrl: '/manuales/videos/05-Admin-Configuracion-y-Soporte.mp4',
+    videoUrl: '/manuales/videos/05-Admin-Configuracion-y-Soporte.mp4?v=20261226-3',
   },
 ];
 
