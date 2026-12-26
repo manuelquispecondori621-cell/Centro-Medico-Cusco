@@ -36,13 +36,18 @@ export default function PanelLayout({
     queryKey: ['auth', 'me'],
     queryFn: async () => {
       const res = await clinicalApi.me();
-      if (!res.ok || !res.data) {
+      if (res.ok && res.data) {
+        return res.data.user;
+      }
+      if (res.status === 401 || res.status === 403) {
         return null;
       }
-      return res.data.user;
+      // Errores transitorios (ej. 429 rate-limit o 5xx) no deben expulsar al usuario al login
+      throw new Error(res.error ?? 'Error temporal al validar la sesión');
     },
     staleTime: 60_000,
-    retry: false,
+    retry: (failureCount) => failureCount < 2,
+    retryDelay: 1500,
   });
 
   const configQuery = useQuery({
@@ -58,11 +63,11 @@ export default function PanelLayout({
   const user = meQuery.data ?? null;
 
   React.useEffect(() => {
-    if (meQuery.isLoading) return;
+    if (meQuery.isLoading || meQuery.isError) return;
     if (!user || user.mustChangePassword) {
       router.replace('/login');
     }
-  }, [meQuery.isLoading, user, router]);
+  }, [meQuery.isLoading, meQuery.isError, user, router]);
 
   React.useEffect(() => {
     function onKeyDown(e: KeyboardEvent): void {
