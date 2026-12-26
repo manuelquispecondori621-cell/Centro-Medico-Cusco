@@ -981,6 +981,198 @@ export class AppointmentsService {
     };
   }
 
+  async generateBlankPrescriptionPdf(id: string): Promise<{ buffer: Buffer; filename: string }> {
+    const appt = await this.prisma.appointment.findFirst({
+      where: { id, deletedAt: null },
+      include: {
+        patient: {
+          include: {
+            identifiers: {
+              where: { deletedAt: null },
+              orderBy: [{ isPrimary: 'desc' }, { createdAt: 'asc' }],
+              take: 1,
+            },
+          },
+        },
+        specialty: { select: { name: true } },
+        doctor: {
+          include: {
+            user: { select: { firstName: true, lastName: true, secondLastName: true } },
+          },
+        },
+      },
+    });
+
+    if (!appt) {
+      throw new NotFoundException('Atención / cita no encontrada');
+    }
+
+    const clinicNameRow = await this.prisma.systemMetadata.findUnique({
+      where: { key: 'clinic_name' },
+      select: { value: true },
+    });
+
+    const primaryId = appt.patient.identifiers[0] ?? null;
+    const documentLabel = primaryId
+      ? `${primaryId.identifierType}: ${primaryId.identifierNumber}`
+      : 'Sin documento';
+
+    const birth = appt.patient.birthDate ? new Date(appt.patient.birthDate) : null;
+    const ageYears = birth
+      ? Math.max(0, Math.floor((Date.now() - birth.getTime()) / (365.25 * 24 * 3600 * 1000)))
+      : null;
+
+    const docFullName = appt.doctor?.user ? formatPersonName(appt.doctor.user) : null;
+    const docLicense = appt.doctor
+      ? `${appt.doctor.professionalLicenseType} ${appt.doctor.cmpNumber}${appt.doctor.rneNumber ? ` · RNE ${appt.doctor.rneNumber}` : ''}`
+      : null;
+
+    const issueDateLabel = new Date().toLocaleDateString('es-PE', {
+      timeZone: 'America/Lima',
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric',
+    });
+
+    const buffer = await this.blankRecordPdfService.generateBlankPrescriptionPdfBuffer({
+      clinicName: clinicNameRow?.value || 'Centro Médico Cusco',
+      patientFullName: formatPersonName(appt.patient),
+      medicalRecordNumber: appt.patient.medicalRecordNumber,
+      documentLabel,
+      ageLabel: ageYears !== null ? `${ageYears} años` : '—',
+      biologicalSex: appt.patient.biologicalSex,
+      specialtyName: appt.specialty.name,
+      doctorFullName: docFullName,
+      doctorLicenseLabel: docLicense,
+      issueDateLabel,
+    });
+
+    return {
+      buffer,
+      filename: `Receta-Blanco-${appt.appointmentCode}.pdf`,
+    };
+  }
+
+  async generatePatientBlankRecordPdf(
+    patientId: string,
+  ): Promise<{ buffer: Buffer; filename: string }> {
+    const patient = await this.prisma.patient.findFirst({
+      where: { id: patientId, deletedAt: null },
+      include: {
+        identifiers: {
+          where: { deletedAt: null },
+          orderBy: [{ isPrimary: 'desc' }, { createdAt: 'asc' }],
+          take: 1,
+        },
+        appointments: {
+          where: { deletedAt: null },
+          orderBy: { startsAt: 'desc' },
+          take: 1,
+          include: { specialty: { select: { name: true } } },
+        },
+      },
+    });
+    if (!patient) {
+      throw new NotFoundException('Paciente no encontrado');
+    }
+
+    const clinicNameRow = await this.prisma.systemMetadata.findUnique({
+      where: { key: 'clinic_name' },
+      select: { value: true },
+    });
+    const primaryId = patient.identifiers[0] ?? null;
+    const documentLabel = primaryId
+      ? `${primaryId.identifierType}: ${primaryId.identifierNumber}`
+      : 'Sin documento';
+
+    const buffer = await this.blankRecordPdfService.generatePdfBuffer({
+      clinicName: clinicNameRow?.value || 'Centro Médico Cusco',
+      patientFullName: formatPersonName(patient),
+      specialtyName: patient.appointments[0]?.specialty?.name ?? 'Consulta Externa',
+      documentLabel,
+      biologicalSex: patient.biologicalSex,
+    });
+
+    return {
+      buffer,
+      filename: `HC-Blanco-${patient.medicalRecordNumber}.pdf`,
+    };
+  }
+
+  async generatePatientBlankPrescriptionPdf(
+    patientId: string,
+  ): Promise<{ buffer: Buffer; filename: string }> {
+    const patient = await this.prisma.patient.findFirst({
+      where: { id: patientId, deletedAt: null },
+      include: {
+        identifiers: {
+          where: { deletedAt: null },
+          orderBy: [{ isPrimary: 'desc' }, { createdAt: 'asc' }],
+          take: 1,
+        },
+        appointments: {
+          where: { deletedAt: null },
+          orderBy: { startsAt: 'desc' },
+          take: 1,
+          include: {
+            specialty: { select: { name: true } },
+            doctor: {
+              include: {
+                user: { select: { firstName: true, lastName: true, secondLastName: true } },
+              },
+            },
+          },
+        },
+      },
+    });
+    if (!patient) {
+      throw new NotFoundException('Paciente no encontrado');
+    }
+
+    const clinicNameRow = await this.prisma.systemMetadata.findUnique({
+      where: { key: 'clinic_name' },
+      select: { value: true },
+    });
+    const primaryId = patient.identifiers[0] ?? null;
+    const documentLabel = primaryId
+      ? `${primaryId.identifierType}: ${primaryId.identifierNumber}`
+      : 'Sin documento';
+    const birth = patient.birthDate ? new Date(patient.birthDate) : null;
+    const ageYears = birth
+      ? Math.max(0, Math.floor((Date.now() - birth.getTime()) / (365.25 * 24 * 3600 * 1000)))
+      : null;
+    const latestAppt = patient.appointments[0];
+    const docFullName = latestAppt?.doctor?.user ? formatPersonName(latestAppt.doctor.user) : null;
+    const docLicense = latestAppt?.doctor
+      ? `${latestAppt.doctor.professionalLicenseType} ${latestAppt.doctor.cmpNumber}${latestAppt.doctor.rneNumber ? ` · RNE ${latestAppt.doctor.rneNumber}` : ''}`
+      : null;
+
+    const issueDateLabel = new Date().toLocaleDateString('es-PE', {
+      timeZone: 'America/Lima',
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric',
+    });
+
+    const buffer = await this.blankRecordPdfService.generateBlankPrescriptionPdfBuffer({
+      clinicName: clinicNameRow?.value || 'Centro Médico Cusco',
+      patientFullName: formatPersonName(patient),
+      medicalRecordNumber: patient.medicalRecordNumber,
+      documentLabel,
+      ageLabel: ageYears !== null ? `${ageYears} años` : '—',
+      biologicalSex: patient.biologicalSex,
+      specialtyName: latestAppt?.specialty?.name ?? 'Consulta Externa',
+      doctorFullName: docFullName,
+      doctorLicenseLabel: docLicense,
+      issueDateLabel,
+    });
+
+    return {
+      buffer,
+      filename: `Receta-Blanco-${patient.medicalRecordNumber}.pdf`,
+    };
+  }
+
   // ==================== UPDATE / RESCHEDULE APPOINTMENT ====================
 
   async updateAppointment(

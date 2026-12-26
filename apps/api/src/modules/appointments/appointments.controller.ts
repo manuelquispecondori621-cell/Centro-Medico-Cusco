@@ -132,7 +132,16 @@ export class AppointmentsController {
   }
 
   @Get(':id/blank-record-pdf')
-  @RequireAnyPermission('appointments.read', 'queue.manage', 'patients.read')
+  @RequireAnyPermission(
+    'appointments.read',
+    'queue.manage',
+    'patients.read',
+    'consultations.read',
+    'vital_signs.write',
+    'pharmacy.dispense',
+    'payments.manage',
+    'ancillary_orders.read',
+  )
   @ApiOperation({
     summary:
       'Generar PDF A4 de Historia Clínica en blanco (logo + 4 datos mínimos: Paciente, Especialidad, DNI y Sexo)',
@@ -142,6 +151,83 @@ export class AppointmentsController {
     @Res() res: Response,
   ) {
     const { buffer, filename } = await this.appointmentsService.generateBlankRecordPdf(id);
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `inline; filename="${filename}"`);
+    res.setHeader('Content-Length', String(buffer.length));
+    res.send(buffer);
+  }
+
+  @Get(':id/blank-prescription-pdf')
+  @RequireAnyPermission(
+    'appointments.read',
+    'queue.manage',
+    'patients.read',
+    'consultations.read',
+    'vital_signs.write',
+    'pharmacy.dispense',
+    'payments.manage',
+    'ancillary_orders.read',
+  )
+  @ApiOperation({
+    summary: 'Generar PDF A4 de Receta Médica en blanco (para llenar a mano con datos del paciente)',
+  })
+  async getBlankPrescriptionPdf(
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Res() res: Response,
+  ) {
+    const { buffer, filename } = await this.appointmentsService.generateBlankPrescriptionPdf(id);
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `inline; filename="${filename}"`);
+    res.setHeader('Content-Length', String(buffer.length));
+    res.send(buffer);
+  }
+
+  @Get('patient/:patientId/blank-record-pdf')
+  @RequireAnyPermission(
+    'appointments.read',
+    'queue.manage',
+    'patients.read',
+    'consultations.read',
+    'vital_signs.write',
+    'pharmacy.dispense',
+    'payments.manage',
+    'ancillary_orders.read',
+  )
+  @ApiOperation({
+    summary: 'Generar PDF A4 de Historia Clínica en blanco directamente desde el ID del paciente',
+  })
+  async getPatientBlankRecordPdf(
+    @Param('patientId', new ParseUUIDPipe()) patientId: string,
+    @Res() res: Response,
+  ) {
+    const { buffer, filename } =
+      await this.appointmentsService.generatePatientBlankRecordPdf(patientId);
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `inline; filename="${filename}"`);
+    res.setHeader('Content-Length', String(buffer.length));
+    res.send(buffer);
+  }
+
+  @Get('patient/:patientId/blank-prescription-pdf')
+  @RequireAnyPermission(
+    'appointments.read',
+    'queue.manage',
+    'patients.read',
+    'consultations.read',
+    'vital_signs.write',
+    'pharmacy.dispense',
+    'payments.manage',
+    'ancillary_orders.read',
+  )
+  @ApiOperation({
+    summary: 'Generar PDF A4 de Receta Médica en blanco directamente desde el ID del paciente',
+  })
+  async getPatientBlankPrescriptionPdf(
+    @Param('patientId', new ParseUUIDPipe()) patientId: string,
+    @Res() res: Response,
+  ) {
+    const { buffer, filename } =
+      await this.appointmentsService.generatePatientBlankPrescriptionPdf(patientId);
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `inline; filename="${filename}"`);
     res.setHeader('Content-Length', String(buffer.length));

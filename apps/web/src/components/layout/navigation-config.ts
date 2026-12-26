@@ -1,6 +1,7 @@
 import {
   Activity,
   BarChart3,
+  BookOpen,
   BookOpenCheck,
   CalendarClock,
   CalendarDays,
@@ -13,6 +14,7 @@ import {
   FlaskConical,
   HeartPulse,
   LayoutDashboard,
+  LifeBuoy,
   type LucideIcon,
   Pill,
   ScanLine,
@@ -121,7 +123,16 @@ export const PANEL_NAV_GROUPS: NavGroupConfig[] = [
         icon: FileHeart,
         group: 'Atención Clínica',
         keywords: ['hce', 'antecedentes', 'evolución', 'historial'],
-        requiredAnyPermissions: ['consultations.read'],
+        requiredAnyPermissions: [
+          'consultations.read',
+          'patients.read',
+          'appointments.read',
+          'vital_signs.write',
+          'ancillary_orders.read',
+          'ancillary_results.read',
+          'pharmacy.dispense',
+          'payments.manage',
+        ],
       },
       {
         href: '/panel/diagnosticos',
@@ -254,6 +265,22 @@ export const PANEL_NAV_GROUPS: NavGroupConfig[] = [
         requiredAnyPermissions: ['roles.read', 'roles.manage', 'permissions.read'],
       },
       {
+        href: '/panel/soporte',
+        label: 'Soporte técnico',
+        icon: LifeBuoy,
+        group: 'Administración',
+        keywords: ['soporte', 'tickets', 'errores', 'fallos', 'reportes', 'ayuda'],
+        requiredAnyPermissions: ['audit.read', 'users.manage', 'users.read'],
+      },
+      {
+        href: '/panel/manuales',
+        label: 'Manuales y videos',
+        icon: BookOpen,
+        group: 'Administración',
+        keywords: ['manuales', 'guía', 'tutorial', 'videos', 'ayuda', 'capacitación'],
+        requiredAnyPermissions: [],
+      },
+      {
         href: '/panel/configuracion',
         label: 'Configuración',
         icon: Settings,
@@ -307,6 +334,7 @@ export function getAuthorizedNavGroups(permissions: string[]): NavGroupConfig[] 
   if (isPharmacyOnly) {
     const byHref = new Map(ALL_NAV_ITEMS.map((item) => [item.href, item]));
     const farmaciaItem = byHref.get('/panel/farmacia');
+    const manualesItem = byHref.get('/panel/manuales');
     const configItem = byHref.get('/panel/configuracion');
     return [
       ...(farmaciaItem
@@ -318,18 +346,23 @@ export function getAuthorizedNavGroups(permissions: string[]): NavGroupConfig[] 
             },
           ]
         : []),
-      ...(configItem
+      ...(configItem || manualesItem
         ? [
             {
               id: 'admin',
-              label: 'Mi Cuenta',
+              label: 'Mi Cuenta y Ayuda',
               items: [
-                {
-                  ...configItem,
-                  label: 'Mi cuenta',
-                  group: 'Mi Cuenta',
-                  keywords: ['cuenta', 'contraseña', 'sesiones', 'perfil', 'seguridad'],
-                },
+                ...(manualesItem ? [{ ...manualesItem, group: 'Mi Cuenta y Ayuda' }] : []),
+                ...(configItem
+                  ? [
+                      {
+                        ...configItem,
+                        label: 'Mi cuenta',
+                        group: 'Mi Cuenta y Ayuda',
+                        keywords: ['cuenta', 'contraseña', 'sesiones', 'perfil', 'seguridad'],
+                      },
+                    ]
+                  : []),
               ],
             },
           ]
@@ -378,8 +411,8 @@ export function getAuthorizedNavGroups(permissions: string[]): NavGroupConfig[] 
       },
       {
         id: 'admin',
-        label: 'Mi Cuenta',
-        items: pick(['/panel/configuracion'], 'Mi Cuenta'),
+        label: 'Mi Cuenta y Ayuda',
+        items: pick(['/panel/manuales', '/panel/configuracion'], 'Mi Cuenta y Ayuda'),
       },
     ].filter((g) => g.items.length > 0);
   }

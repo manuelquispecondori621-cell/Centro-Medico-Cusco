@@ -325,14 +325,53 @@ export default function TriagePage(): React.JSX.Element {
                       ) : null}
                     </div>
 
-                    {canOpenConsultorio && item.queueStatus === 'CALLED' ? (
+                    <div className="flex flex-wrap items-center gap-1.5">
                       <Button size="sm" variant="outline" asChild>
-                        <Link href="/panel/medico">
-                          <Stethoscope className="mr-1.5 h-3.5 w-3.5" />
-                          Atender en Consultorio
+                        <Link
+                          href={`/panel/historia-clinica?patientId=${item.appointment.patient.id}`}
+                        >
+                          Historia
                         </Link>
                       </Button>
-                    ) : null}
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={async () => {
+                          const res = await clinicalApi.downloadBlankRecordPdf(item.appointment.id);
+                          if (res.ok && res.data) {
+                            const url = URL.createObjectURL(res.data);
+                            window.open(url, '_blank', 'noopener,noreferrer');
+                            setTimeout(() => URL.revokeObjectURL(url), 60_000);
+                          }
+                        }}
+                      >
+                        HC en blanco
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={async () => {
+                          const res = await clinicalApi.downloadBlankPrescriptionPdf(
+                            item.appointment.id,
+                          );
+                          if (res.ok && res.data) {
+                            const url = URL.createObjectURL(res.data);
+                            window.open(url, '_blank', 'noopener,noreferrer');
+                            setTimeout(() => URL.revokeObjectURL(url), 60_000);
+                          }
+                        }}
+                      >
+                        Receta a mano
+                      </Button>
+                      {canOpenConsultorio && item.queueStatus === 'CALLED' ? (
+                        <Button size="sm" variant="outline" asChild>
+                          <Link href="/panel/medico">
+                            <Stethoscope className="mr-1.5 h-3.5 w-3.5" />
+                            Atender en Consultorio
+                          </Link>
+                        </Button>
+                      ) : null}
+                    </div>
                   </div>
                 );
               })}

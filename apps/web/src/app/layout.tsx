@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import type * as React from 'react';
 import { SYSTEM_LOCALE } from '@clinica/shared';
 import { QueryProvider } from '@/components/providers/query-provider';
+import { FloatingSupportWidget } from '@/components/support/FloatingSupportWidget';
 import './globals.css';
 
 export const metadata: Metadata = {
@@ -22,7 +23,10 @@ export default function RootLayout({
   return (
     <html lang={SYSTEM_LOCALE}>
       <body className="min-h-screen bg-background text-foreground antialiased">
-        <QueryProvider>{children}</QueryProvider>
+        <QueryProvider>
+          {children}
+          <FloatingSupportWidget />
+        </QueryProvider>
       </body>
     </html>
   );

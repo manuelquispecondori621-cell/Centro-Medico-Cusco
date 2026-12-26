@@ -34,6 +34,7 @@ import { PrescriptionsModule } from './modules/prescriptions/prescriptions.modul
 import { RolesModule } from './modules/roles/roles.module';
 import { SchedulesModule } from './modules/schedules/schedules.module';
 import { SpecialtiesModule } from './modules/specialties/specialties.module';
+import { SupportModule } from './modules/support/support.module';
 import { SystemConfigModule } from './modules/system-config/system-config.module';
 import { UsersModule } from './modules/users/users.module';
 
@@ -77,6 +78,7 @@ import { UsersModule } from './modules/users/users.module';
     IdentityLookupModule,
     ElectronicBillingModule,
     CashModule,
+    SupportModule,
     SystemConfigModule,
     HealthModule,
   ],

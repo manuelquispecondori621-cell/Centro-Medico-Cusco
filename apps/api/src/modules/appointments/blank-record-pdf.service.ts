@@ -9,6 +9,19 @@ export interface BlankRecordPdfInput {
   biologicalSex: string;
 }
 
+export interface BlankPrescriptionPdfInput {
+  clinicName: string;
+  patientFullName: string;
+  medicalRecordNumber: string;
+  documentLabel: string;
+  ageLabel: string;
+  biologicalSex: string;
+  specialtyName: string;
+  doctorFullName?: string | null;
+  doctorLicenseLabel?: string | null;
+  issueDateLabel: string;
+}
+
 const BRAND_NAVY = '#163F73';
 const BRAND_TEAL = '#138092';
 const BRAND_GOLD = '#E7AE39';
@@ -250,6 +263,219 @@ export class BlankRecordPdfService {
         .lineWidth(1)
         .strokeColor(BORDER_COLOR)
         .stroke();
+
+      doc.end();
+    });
+  }
+
+  /**
+   * Genera la Hoja de Receta Médica en blanco (A4) para médicos que prefieren escribir a mano:
+   * - Logo de la clínica + título RECETA MÉDICA.
+   * - Datos del paciente prellenados (Nombre, DNI, HC, Edad/Sexo, Especialidad, Fecha y Médico si existe).
+   * - Amplio espacio limpio para prescripción manuscrita (Rp/) e indicaciones + bloque de firma/sello.
+   */
+  async generateBlankPrescriptionPdfBuffer(input: BlankPrescriptionPdfInput): Promise<Buffer> {
+    return new Promise<Buffer>((resolve, reject) => {
+      const doc = new PDFDocument({
+        size: 'A4',
+        margins: { top: 30, bottom: 30, left: 36, right: 36 },
+        info: {
+          Title: `Receta Médica - ${input.patientFullName}`,
+          Creator: input.clinicName,
+        },
+      });
+
+      const chunks: Buffer[] = [];
+      doc.on('data', (chunk: Buffer) => chunks.push(chunk));
+      doc.on('error', reject);
+      doc.on('end', () => resolve(Buffer.concat(chunks)));
+
+      const startX = doc.page.margins.left;
+      const contentWidth = doc.page.width - doc.page.margins.left - doc.page.margins.right;
+      const topY = 26;
+
+      // Logo y cabecera institucional
+      const logoSize = 52;
+      drawClinicEmblem(doc, startX, topY, logoSize);
+
+      const headerX = startX + logoSize + 14;
+      const headerWidth = contentWidth - logoSize - 14;
+      doc
+        .fillColor(BRAND_NAVY)
+        .font('Helvetica-Bold')
+        .fontSize(14)
+        .text(input.clinicName.toUpperCase(), headerX, topY + 2, { width: headerWidth - 130 });
+      doc
+        .fillColor(BRAND_TEAL)
+        .font('Helvetica-Bold')
+        .fontSize(11)
+        .text('RECETA MÉDICA (USO MANUAL)', headerX, topY + 20, { width: headerWidth - 130 });
+      doc
+        .fillColor(TEXT_MUTED)
+        .font('Helvetica')
+        .fontSize(8)
+        .text('D.S. 014-2011-SA / DIGEMID · Prescripción en DCI', headerX, topY + 36, {
+          width: headerWidth - 130,
+        });
+
+      // Fecha a la derecha
+      doc
+        .fillColor(TEXT_MUTED)
+        .font('Helvetica-Bold')
+        .fontSize(7.5)
+        .text('FECHA DE EMISIÓN', startX + contentWidth - 125, topY + 4, {
+          width: 125,
+          align: 'right',
+        });
+      doc
+        .fillColor(TEXT_PRIMARY)
+        .font('Helvetica-Bold')
+        .fontSize(10.5)
+        .text(input.issueDateLabel, startX + contentWidth - 125, topY + 15, {
+          width: 125,
+          align: 'right',
+        });
+      doc
+        .fillColor(TEXT_MUTED)
+        .font('Helvetica')
+        .fontSize(7.5)
+        .text('Vigencia: ___ / ___ / _____', startX + contentWidth - 125, topY + 32, {
+          width: 125,
+          align: 'right',
+        });
+
+      // Caja de datos del paciente
+      const boxY = topY + 62;
+      doc
+        .roundedRect(startX, boxY, contentWidth, 68, 6)
+        .lineWidth(0.8)
+        .strokeColor(BORDER_COLOR)
+        .stroke();
+
+      const p1X = startX + 10;
+      const p2X = startX + Math.round(contentWidth * 0.56);
+      const p1W = p2X - p1X - 10;
+      const p2W = startX + contentWidth - p2X - 10;
+
+      doc.fillColor(TEXT_MUTED).font('Helvetica-Bold').fontSize(7).text('PACIENTE', p1X, boxY + 8);
+      doc
+        .fillColor(TEXT_PRIMARY)
+        .font('Helvetica-Bold')
+        .fontSize(10.5)
+        .text(input.patientFullName, p1X, boxY + 17, { width: p1W });
+
+      doc
+        .fillColor(TEXT_MUTED)
+        .font('Helvetica-Bold')
+        .fontSize(7)
+        .text('ESPECIALIDAD', p2X, boxY + 8);
+      doc
+        .fillColor(BRAND_NAVY)
+        .font('Helvetica-Bold')
+        .fontSize(10)
+        .text(input.specialtyName || '__________________________', p2X, boxY + 17, { width: p2W });
+
+      doc
+        .fillColor(TEXT_MUTED)
+        .font('Helvetica-Bold')
+        .fontSize(7)
+        .text('DNI / HC', p1X, boxY + 38);
+      doc
+        .fillColor(TEXT_PRIMARY)
+        .font('Helvetica-Bold')
+        .fontSize(9.5)
+        .text(`${input.documentLabel}  ·  HC: ${input.medicalRecordNumber}`, p1X, boxY + 47, {
+          width: p1W,
+        });
+
+      doc
+        .fillColor(TEXT_MUTED)
+        .font('Helvetica-Bold')
+        .fontSize(7)
+        .text('EDAD / SEXO', p2X, boxY + 38);
+      doc
+        .fillColor(TEXT_PRIMARY)
+        .font('Helvetica-Bold')
+        .fontSize(9.5)
+        .text(`${input.ageLabel}  ·  ${formatSexLabel(input.biologicalSex)}`, p2X, boxY + 47, {
+          width: p2W,
+        });
+
+      // Diagnóstico CIE-10 manual
+      const diagY = boxY + 80;
+      doc
+        .fillColor(BRAND_NAVY)
+        .font('Helvetica-Bold')
+        .fontSize(8.5)
+        .text('DIAGNÓSTICO (CIE-10):', startX, diagY);
+      doc
+        .moveTo(startX + 112, diagY + 10)
+        .lineTo(startX + contentWidth, diagY + 10)
+        .lineWidth(0.7)
+        .strokeColor(BORDER_COLOR)
+        .stroke();
+
+      // Área amplia Rp/ completamente limpia para escritura manual
+      const rpY = diagY + 26;
+      doc.fillColor(BRAND_NAVY).font('Helvetica-Bold').fontSize(14).text('Rp /', startX, rpY);
+      doc
+        .fillColor(TEXT_MUTED)
+        .font('Helvetica')
+        .fontSize(8)
+        .text(
+          'Medicamento (DCI), concentración, forma farmacéutica, dosis, frecuencia, vía y duración:',
+          startX + 34,
+          rpY + 4,
+        );
+
+      const rpBoxY = rpY + 20;
+      const rpBoxH = 385;
+      doc
+        .roundedRect(startX, rpBoxY, contentWidth, rpBoxH, 6)
+        .lineWidth(0.8)
+        .strokeColor(BORDER_COLOR)
+        .stroke();
+
+      // Área de indicaciones generales / signos de alarma
+      const indY = rpBoxY + rpBoxH + 16;
+      doc
+        .fillColor(BRAND_NAVY)
+        .font('Helvetica-Bold')
+        .fontSize(8.5)
+        .text('INDICACIONES GENERALES / SIGNOS DE ALARMA:', startX, indY);
+      doc
+        .roundedRect(startX, indY + 13, contentWidth, 88, 6)
+        .lineWidth(0.8)
+        .strokeColor(BORDER_COLOR)
+        .stroke();
+
+      // Bloque de firma y sello del médico
+      const sigY = indY + 135;
+      const sigLineW = 210;
+      const sigX = startX + contentWidth - sigLineW;
+      doc
+        .moveTo(sigX, sigY)
+        .lineTo(sigX + sigLineW, sigY)
+        .lineWidth(0.9)
+        .strokeColor(TEXT_PRIMARY)
+        .stroke();
+
+      const doctorLine = input.doctorFullName
+        ? `Dr(a). ${input.doctorFullName}`
+        : 'Médico Tratante (Firma y Sello)';
+      doc
+        .fillColor(TEXT_PRIMARY)
+        .font('Helvetica-Bold')
+        .fontSize(9)
+        .text(doctorLine, sigX, sigY + 5, { width: sigLineW, align: 'center' });
+      doc
+        .fillColor(TEXT_MUTED)
+        .font('Helvetica')
+        .fontSize(8)
+        .text(input.doctorLicenseLabel || 'CMP / RNE: _______________', sigX, sigY + 17, {
+          width: sigLineW,
+          align: 'center',
+        });
 
       doc.end();
     });

@@ -34,8 +34,6 @@ export interface MedGroupSeed {
   items: MedGroupItemSeed[];
 }
 
-const ORAL = 'Oral';
-
 export const MEDICATION_GROUP_SEEDS: MedGroupSeed[] = [
   {
     code: 'IRA_VIRAL_ADULTO',

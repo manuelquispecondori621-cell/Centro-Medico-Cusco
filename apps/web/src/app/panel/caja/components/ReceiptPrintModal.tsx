@@ -2,8 +2,9 @@
 
 import * as React from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { FileText, Printer, Receipt } from 'lucide-react';
+import { CheckCircle2, ExternalLink, FileText, Printer, Receipt } from 'lucide-react';
 import { BrandHeader } from '@/components/brand/BrandHeader';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -17,7 +18,9 @@ import { type PaymentRecordItem, clinicalApi } from '@/lib/clinical-api';
 import { amountPenToWords } from '../amount-in-words';
 
 interface Props {
-  payment: PaymentRecordItem | null;
+  payment?: PaymentRecordItem | null;
+  payments?: PaymentRecordItem[];
+  autoPrint?: boolean;
   onClose: () => void;
 }
 
@@ -27,12 +30,25 @@ const RECEIPT_TITLES: Record<string, string> = {
   FACTURA: 'FACTURA',
 };
 
-export function ReceiptPrintModal({ payment, onClose }: Props): React.JSX.Element | null {
+export function ReceiptPrintModal({
+  payment,
+  payments,
+  autoPrint = false,
+  onClose,
+}: Props): React.JSX.Element | null {
   const [format, setFormat] = React.useState<'80mm' | 'A4'>('80mm');
+  const autoPrintedKeyRef = React.useRef<string | null>(null);
+
+  const list = React.useMemo(() => {
+    if (payments && payments.length > 0) return payments;
+    return payment ? [payment] : [];
+  }, [payment, payments]);
+
+  const primary = list[0] ?? null;
 
   const configQuery = useQuery({
     queryKey: ['system-config'],
-    enabled: Boolean(payment),
+    enabled: Boolean(primary),
     queryFn: async () => {
       const res = await clinicalApi.getSystemConfig();
       return res.ok && res.data ? res.data : null;
@@ -40,77 +56,179 @@ export function ReceiptPrintModal({ payment, onClose }: Props): React.JSX.Elemen
     staleTime: 5 * 60_000,
   });
 
-  if (!payment) return null;
+  // Impresión automática inmediata al finalizar un cobro (omite en entornos automatizados webdriver)
+  React.useEffect(() => {
+    if (!primary || !autoPrint) return;
+    if (configQuery.isLoading) return;
+    const isAutomated = typeof navigator !== 'undefined' && Boolean(navigator.webdriver);
+    if (isAutomated) return;
+    const printKey = list.map((item) => item.id).join(',');
+    if (autoPrintedKeyRef.current === printKey) return;
+    autoPrintedKeyRef.current = printKey;
+
+    const timer = window.setTimeout(() => {
+      window.print();
+    }, 350);
+    return () => window.clearTimeout(timer);
+  }, [primary, autoPrint, configQuery.isLoading, list]);
+
+  if (!primary) return null;
 
   const cfg = configQuery.data;
   const clinicName = cfg?.clinicName || 'Centro Médico Cusco';
-  const receiptType = payment.receiptType ?? 'NOTA_VENTA';
-  const receiptTitle = RECEIPT_TITLES[receiptType] ?? 'NOTA DE VENTA';
-  const displayNumber = payment.receiptDisplayNumber ?? payment.paymentNumber;
-  const issuedStr = payment.paidAt.slice(0, 16).replace('T', ' ');
+  const receiptType = primary.receiptType ?? 'BOLETA';
+  const receiptTitle = RECEIPT_TITLES[receiptType] ?? 'BOLETA DE VENTA';
+  const isSunatAccepted = list.some((p) => p.externalCpeStatus === 'ACCEPTED');
+  const displayNumber =
+    primary.externalSeriesNumber ?? primary.receiptDisplayNumber ?? primary.paymentNumber;
+  const allReceiptNumbers = list.map(
+    (p) => p.externalSeriesNumber ?? p.receiptDisplayNumber ?? p.paymentNumber,
+  );
+  const issuedStr = primary.paidAt.slice(0, 16).replace('T', ' ');
   const patientName =
-    payment.payerName ||
-    (payment.patient ? `${payment.patient.firstName} ${payment.patient.lastName}` : 'Paciente');
-  const patientDoc = payment.payerDocumentNumber || payment.patient?.medicalRecordNumber || '—';
-  const cashierName = payment.cashier
-    ? `${payment.cashier.firstName} ${payment.cashier.lastName}`
+    primary.payerName ||
+    (primary.patient ? `${primary.patient.firstName} ${primary.patient.lastName}` : 'Paciente');
+  const patientDoc = primary.payerDocumentNumber || primary.patient?.medicalRecordNumber || '—';
+  const cashierName = primary.cashier
+    ? `${primary.cashier.firstName} ${primary.cashier.lastName}`
     : 'Caja';
 
-  const taxNum = Number.parseFloat(payment.taxPen ?? '0');
-  const subtotalNum = Number.parseFloat(payment.subtotalPen ?? payment.totalAmountPen);
-  const totalNum = Number.parseFloat(payment.totalAmountPen);
+  const taxNum = list.reduce((sum, p) => sum + Number.parseFloat(p.taxPen ?? '0'), 0);
+  const totalNum = list.reduce((sum, p) => sum + Number.parseFloat(p.totalAmountPen), 0);
+  const subtotalNum = list.reduce(
+    (sum, p) => sum + Number.parseFloat(p.subtotalPen ?? p.totalAmountPen),
+    0,
+  );
+  const totalStr = totalNum.toFixed(2);
   const isTaxed = taxNum > 0;
   const words = amountPenToWords(totalNum);
 
-  const items =
-    payment.allocations && payment.allocations.length > 0
-      ? payment.allocations
+  const items = list.flatMap((p) =>
+    p.allocations && p.allocations.length > 0
+      ? p.allocations.map((it) => ({
+          id: `${p.id}-${it.id}`,
+          serviceName: it.serviceName ?? 'Servicio clínico',
+          quantity: it.quantity ?? 1,
+          allocatedAmountPen: it.allocatedAmountPen,
+        }))
       : [
           {
-            id: 'default',
+            id: `${p.id}-default`,
             serviceName: 'Atención / Servicio médico',
             quantity: 1,
-            allocatedAmountPen: payment.totalAmountPen,
+            allocatedAmountPen: p.totalAmountPen,
           },
-        ];
+        ],
+  );
+
+  const paymentMethodsSummary = Array.from(
+    new Set(
+      list.map((p) =>
+        p.externalReference
+          ? `${p.paymentMethodName} (${p.externalReference})`
+          : p.paymentMethodName,
+      ),
+    ),
+  ).join(' + ');
 
   const isNotaVenta = receiptType === 'NOTA_VENTA';
+  const hasSunatLinks = Boolean(
+    primary.sunatTicketPdfUrl || primary.sunatPdfUrl || primary.sunatXmlUrl || primary.sunatCdrUrl,
+  );
 
   return (
-    <Dialog open={Boolean(payment)} onOpenChange={(open) => !open && onClose()}>
+    <Dialog open={Boolean(primary)} onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="print-dialog-shell max-h-[92vh] max-w-4xl overflow-y-auto bg-[#EDF2F5] p-4 sm:p-6">
         <DialogHeader className="no-print">
-          <DialogTitle className="text-[#163F73]">
-            Comprobante de Caja — {receiptTitle} {displayNumber}
-          </DialogTitle>
+          <div className="flex flex-wrap items-center gap-2">
+            <DialogTitle className="text-[#163F73]">
+              {receiptTitle} {displayNumber}
+            </DialogTitle>
+            {isSunatAccepted ? (
+              <Badge variant="success" className="gap-1">
+                <CheckCircle2 className="h-3 w-3" />
+                Electrónico SUNAT
+              </Badge>
+            ) : null}
+            {list.length > 1 ? (
+              <Badge variant="outline">{list.length} conceptos consolidados</Badge>
+            ) : null}
+          </div>
           <DialogDescription>
-            Seleccione formato Ticket Térmico 80mm (impresora CBX de mostrador) o Hoja A4.
+            Comprobante listo para entregar al paciente. Elige Ticket Térmico 80mm o Hoja A4.
           </DialogDescription>
         </DialogHeader>
 
-        <div className="no-print flex flex-wrap items-center gap-2">
-          <Button
-            type="button"
-            size="sm"
-            variant={format === '80mm' ? 'default' : 'outline'}
-            onClick={() => setFormat('80mm')}
-          >
-            <Receipt className="mr-1.5 h-4 w-4" />
-            Ticket Térmico 80mm
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            variant={format === 'A4' ? 'default' : 'outline'}
-            onClick={() => setFormat('A4')}
-          >
-            <FileText className="mr-1.5 h-4 w-4" />
-            Formato A4
-          </Button>
+        <div className="no-print flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              size="sm"
+              variant={format === '80mm' ? 'default' : 'outline'}
+              onClick={() => setFormat('80mm')}
+            >
+              <Receipt className="mr-1.5 h-4 w-4" />
+              Ticket Térmico 80mm
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant={format === 'A4' ? 'default' : 'outline'}
+              onClick={() => setFormat('A4')}
+            >
+              <FileText className="mr-1.5 h-4 w-4" />
+              Formato A4
+            </Button>
+          </div>
+
+          {hasSunatLinks ? (
+            <div className="flex flex-wrap items-center gap-1.5">
+              {primary.sunatTicketPdfUrl ? (
+                <a
+                  href={primary.sunatTicketPdfUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 rounded-md border border-[#163F73]/30 bg-white px-2.5 py-1 text-xs font-medium text-[#163F73] hover:bg-[#EDF7F8]"
+                >
+                  Ticket SUNAT <ExternalLink className="h-3 w-3" />
+                </a>
+              ) : null}
+              {primary.sunatPdfUrl ? (
+                <a
+                  href={primary.sunatPdfUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 rounded-md border border-[#163F73]/30 bg-white px-2.5 py-1 text-xs font-medium text-[#163F73] hover:bg-[#EDF7F8]"
+                >
+                  PDF A4 SUNAT <ExternalLink className="h-3 w-3" />
+                </a>
+              ) : null}
+              {primary.sunatXmlUrl ? (
+                <a
+                  href={primary.sunatXmlUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 rounded-md border border-teal-200 bg-white px-2.5 py-1 text-xs font-medium text-teal-700 hover:bg-teal-50"
+                >
+                  XML <ExternalLink className="h-3 w-3" />
+                </a>
+              ) : null}
+              {primary.sunatCdrUrl ? (
+                <a
+                  href={primary.sunatCdrUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 rounded-md border border-emerald-200 bg-white px-2.5 py-1 text-xs font-medium text-emerald-700 hover:bg-emerald-50"
+                >
+                  CDR <ExternalLink className="h-3 w-3" />
+                </a>
+              ) : null}
+            </div>
+          ) : null}
         </div>
 
         {format === '80mm' ? (
-          <article className="print-sheet mx-auto w-[302px] rounded-md border border-slate-300 bg-white p-3.5 font-mono text-[11px] leading-snug text-black shadow-sm">
+          <article className="print-sheet print-ticket-80mm mx-auto w-[302px] rounded-md border border-slate-300 bg-white p-3.5 font-mono text-[11px] leading-snug text-black shadow-sm">
             <div className="border-b border-dashed border-black pb-2 text-center">
               <p className="text-xs font-bold uppercase">{clinicName}</p>
               {cfg?.clinicRuc ? <p>RUC: {cfg.clinicRuc}</p> : null}
@@ -119,9 +237,15 @@ export function ReceiptPrintModal({ payment, onClose }: Props): React.JSX.Elemen
             </div>
 
             <div className="border-b border-dashed border-black py-2 text-center">
-              <p className="font-bold">{receiptTitle}</p>
+              <p className="font-bold">
+                {isSunatAccepted ? `${receiptTitle} ELECTRÓNICA` : receiptTitle}
+              </p>
               <p className="text-xs font-bold">{displayNumber}</p>
-              <p className="text-[10px]">Ref. Interna: {payment.paymentNumber}</p>
+              {list.length > 1 ? (
+                <p className="text-[9.5px]">Comp.: {allReceiptNumbers.join(' / ')}</p>
+              ) : (
+                <p className="text-[10px]">Ref. Interna: {primary.paymentNumber}</p>
+              )}
             </div>
 
             <div className="space-y-0.5 border-b border-dashed border-black py-2 text-[10.5px]">
@@ -135,8 +259,7 @@ export function ReceiptPrintModal({ payment, onClose }: Props): React.JSX.Elemen
                 <strong>Doc./HC:</strong> {patientDoc}
               </p>
               <p>
-                <strong>Medio Pago:</strong> {payment.paymentMethodName}
-                {payment.externalReference ? ` (${payment.externalReference})` : ''}
+                <strong>Medio Pago:</strong> {paymentMethodsSummary}
               </p>
               <p>
                 <strong>Cajero:</strong> {cashierName}
@@ -154,13 +277,9 @@ export function ReceiptPrintModal({ payment, onClose }: Props): React.JSX.Elemen
               <tbody>
                 {items.map((it) => (
                   <tr key={it.id}>
-                    <td className="py-1 align-top">{it.quantity ?? 1}</td>
-                    <td className="py-1 pr-1 align-top">
-                      {it.serviceName ?? 'Servicio clínico'}
-                    </td>
-                    <td className="py-1 text-right align-top">
-                      {it.allocatedAmountPen}
-                    </td>
+                    <td className="py-1 align-top">{it.quantity}</td>
+                    <td className="py-1 pr-1 align-top">{it.serviceName}</td>
+                    <td className="py-1 text-right align-top">{it.allocatedAmountPen}</td>
                   </tr>
                 ))}
               </tbody>
@@ -181,12 +300,12 @@ export function ReceiptPrintModal({ payment, onClose }: Props): React.JSX.Elemen
               ) : (
                 <div className="flex justify-between">
                   <span>OP. EXONERADA / INAFECTA:</span>
-                  <span>S/ {totalNum.toFixed(2)}</span>
+                  <span>S/ {totalStr}</span>
                 </div>
               )}
               <div className="flex justify-between text-xs font-bold">
-                <span>TOTAL A PAGAR:</span>
-                <span>S/ {payment.totalAmountPen}</span>
+                <span>TOTAL PAGADO:</span>
+                <span>S/ {totalStr}</span>
               </div>
               <p className="pt-1 text-[9.5px]">{words}</p>
             </div>
@@ -203,6 +322,8 @@ export function ReceiptPrintModal({ payment, onClose }: Props): React.JSX.Elemen
                 <p className="font-bold">
                   *** DOCUMENTO INTERNO — CANJEAR POR COMPROBANTE ELECTRÓNICO SI LO REQUIERE ***
                 </p>
+              ) : isSunatAccepted ? (
+                <p className="font-bold">Representación impresa del comprobante electrónico SUNAT</p>
               ) : null}
               {cfg?.clinicReceiptFooter ? (
                 <p className="mt-1">{cfg.clinicReceiptFooter}</p>
@@ -215,7 +336,7 @@ export function ReceiptPrintModal({ payment, onClose }: Props): React.JSX.Elemen
             <div className="space-y-5">
               <BrandHeader
                 config={cfg}
-                documentTypeLabel={receiptTitle}
+                documentTypeLabel={isSunatAccepted ? `${receiptTitle} ELECTRÓNICA` : receiptTitle}
                 documentCode={displayNumber}
                 issuedAtLabel={`Fecha de emisión: ${issuedStr}`}
               />
@@ -232,12 +353,9 @@ export function ReceiptPrintModal({ payment, onClose }: Props): React.JSX.Elemen
                   <p className="text-[10px] font-bold uppercase tracking-wider text-[#7A8D9C]">
                     Pago y Caja
                   </p>
-                  <p className="font-semibold text-[#163F73]">
-                    {payment.paymentMethodName}
-                    {payment.externalReference ? ` · Ref: ${payment.externalReference}` : ''}
-                  </p>
+                  <p className="font-semibold text-[#163F73]">{paymentMethodsSummary}</p>
                   <p className="text-[#536778]">
-                    Cajero: {cashierName} · Ref. interna: {payment.paymentNumber}
+                    Cajero: {cashierName} · Ref.: {allReceiptNumbers.join(', ')}
                   </p>
                 </div>
               </div>
@@ -254,10 +372,8 @@ export function ReceiptPrintModal({ payment, onClose }: Props): React.JSX.Elemen
                   <tbody>
                     {items.map((it) => (
                       <tr key={it.id} className="border-t border-[#E7EEF3]">
-                        <td className="px-3 py-2.5 font-mono">{it.quantity ?? 1}</td>
-                        <td className="px-3 py-2.5 font-medium text-[#142638]">
-                          {it.serviceName ?? 'Servicio clínico'}
-                        </td>
+                        <td className="px-3 py-2.5 font-mono">{it.quantity}</td>
+                        <td className="px-3 py-2.5 font-medium text-[#142638]">{it.serviceName}</td>
                         <td className="px-3 py-2.5 text-right font-mono font-semibold tabular-nums">
                           S/ {it.allocatedAmountPen}
                         </td>
@@ -304,7 +420,7 @@ export function ReceiptPrintModal({ payment, onClose }: Props): React.JSX.Elemen
                         <tr className="border-b border-[#E7EEF3]">
                           <td className="px-3 py-2 text-[#536778]">Op. Exonerada / Inafecta</td>
                           <td className="px-3 py-2 text-right font-mono tabular-nums">
-                            S/ {totalNum.toFixed(2)}
+                            S/ {totalStr}
                           </td>
                         </tr>
                       )}
@@ -313,7 +429,7 @@ export function ReceiptPrintModal({ payment, onClose }: Props): React.JSX.Elemen
                           Total Pagado
                         </td>
                         <td className="px-3 py-2.5 text-right font-mono text-base font-bold text-[#163F73] tabular-nums">
-                          S/ {payment.totalAmountPen}
+                          S/ {totalStr}
                         </td>
                       </tr>
                     </tbody>
@@ -327,10 +443,13 @@ export function ReceiptPrintModal({ payment, onClose }: Props): React.JSX.Elemen
                     Nota de Venta interna — Puede solicitar su canje por comprobante electrónico en
                     admisión.
                   </p>
+                ) : isSunatAccepted ? (
+                  <p className="font-semibold text-[#163F73]">
+                    Representación impresa del Comprobante Electrónico aceptado por SUNAT.
+                  </p>
                 ) : null}
                 <p className="mt-0.5">
-                  {cfg?.clinicReceiptFooter ||
-                    `${clinicName} · Comprobante interno de control de caja (aún sin emisión electrónica SUNAT).`}
+                  {cfg?.clinicReceiptFooter || `${clinicName} · Comprobante de Caja.`}
                 </p>
               </footer>
             </div>

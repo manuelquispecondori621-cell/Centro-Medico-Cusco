@@ -96,6 +96,30 @@ function ClinicalHistoryContent(): React.JSX.Element {
     setInspectConsultation(res.data);
   }
 
+  async function handleOpenPatientBlankRecord(patientId: string): Promise<void> {
+    setActionError(null);
+    const res = await clinicalApi.downloadPatientBlankRecordPdf(patientId);
+    if (!res.ok || !res.data) {
+      setActionError(res.error ?? 'No se pudo generar la Historia Clínica en blanco.');
+      return;
+    }
+    const url = URL.createObjectURL(res.data);
+    window.open(url, '_blank', 'noopener,noreferrer');
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  }
+
+  async function handleOpenPatientBlankPrescription(patientId: string): Promise<void> {
+    setActionError(null);
+    const res = await clinicalApi.downloadPatientBlankPrescriptionPdf(patientId);
+    if (!res.ok || !res.data) {
+      setActionError(res.error ?? 'No se pudo generar la Receta Médica en blanco.');
+      return;
+    }
+    const url = URL.createObjectURL(res.data);
+    window.open(url, '_blank', 'noopener,noreferrer');
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  }
+
   async function handleDownloadPrescription(prescriptionId: string): Promise<void> {
     setActionError(null);
     const res = await clinicalApi.downloadPrescriptionPdf(prescriptionId);
@@ -255,8 +279,28 @@ function ClinicalHistoryContent(): React.JSX.Element {
             <Card className="lg:col-span-2">
               <CardHeader className="pb-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <CardTitle className="text-lg">{history.patient.fullName}</CardTitle>
-                  <Badge variant="default">{history.patient.medicalRecordNumber}</Badge>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <CardTitle className="text-lg">{history.patient.fullName}</CardTitle>
+                    <Badge variant="default">{history.patient.medicalRecordNumber}</Badge>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => void handleOpenPatientBlankRecord(history.patient.id)}
+                    >
+                      <Printer className="mr-1 h-3.5 w-3.5" />
+                      HC en blanco
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => void handleOpenPatientBlankPrescription(history.patient.id)}
+                    >
+                      <Printer className="mr-1 h-3.5 w-3.5" />
+                      Receta a mano
+                    </Button>
+                  </div>
                 </div>
                 <CardDescription>
                   Edad detallada: <strong>{detailedAgeText}</strong> · Sexo:{' '}

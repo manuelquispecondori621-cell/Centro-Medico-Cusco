@@ -1835,6 +1835,31 @@ export const clinicalApi = {
     apiFetch<SystemConfigRecord>('/system-config', {
       init: { method: 'PUT', body: JSON.stringify(payload) },
     }),
+
+  // ==================== SOPORTE TÉCNICO ====================
+
+  createSupportTicket: (formData: FormData) =>
+    apiFetch<SupportTicketItem>('/support/tickets', {
+      timeoutMs: 30000,
+      init: { method: 'POST', body: formData },
+    }),
+
+  listSupportTickets: (params?: URLSearchParams) =>
+    apiFetch<{ items: SupportTicketItem[] }>(
+      `/support/tickets${params && params.toString() ? `?${params.toString()}` : ''}`,
+    ),
+
+  listMySupportTickets: () => apiFetch<{ items: SupportTicketItem[] }>('/support/tickets/mine'),
+
+  updateSupportTicket: (
+    id: string,
+    payload: { status?: SupportTicketItem['status']; adminNotes?: string },
+  ) =>
+    apiFetch<SupportTicketItem>(`/support/tickets/${id}`, {
+      init: { method: 'PATCH', body: JSON.stringify(payload) },
+    }),
+
+  getSupportTicketScreenshotUrl: (id: string) => `/api/v1/support/tickets/${id}/screenshot`,
 };
 
 export interface PaginationMeta {
@@ -2470,4 +2495,27 @@ export interface UnsettledFeesReport {
     netProducedPen: string;
     unsettledFeePen: string;
   }>;
+}
+
+export interface SupportTicketItem {
+  id: string;
+  ticketCode: string;
+  reporterUserId: string | null;
+  reporterName: string | null;
+  reporterRole: string | null;
+  category: 'ERROR_SISTEMA' | 'ERROR_COBRO' | 'ERROR_CLINICO' | 'SUGERENCIA' | 'OTRO';
+  priority: 'ALTA' | 'MEDIA' | 'BAJA';
+  status: 'OPEN' | 'IN_PROGRESS' | 'RESOLVED' | 'CLOSED';
+  pageUrl: string;
+  userAgent: string | null;
+  description: string;
+  hasScreenshot: boolean;
+  screenshotMimeType: string | null;
+  screenshotOriginalName: string | null;
+  screenshotSizeBytes: number | null;
+  adminNotes: string | null;
+  resolvedByUserId: string | null;
+  resolvedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
 }

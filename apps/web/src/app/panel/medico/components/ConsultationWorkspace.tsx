@@ -19,6 +19,7 @@ import {
   MicOff,
   Pill,
   Plus,
+  Printer,
   RefreshCw,
   Save,
   ShieldAlert,
@@ -622,6 +623,30 @@ export function ConsultationWorkspace({
     }
   }
 
+  async function handleOpenBlankRecord(): Promise<void> {
+    setError(null);
+    const res = await clinicalApi.downloadBlankRecordPdf(consultation.appointment.id);
+    if (!res.ok || !res.data) {
+      setError(res.error ?? 'No se pudo generar la Historia Clínica en blanco');
+      return;
+    }
+    const url = URL.createObjectURL(res.data);
+    window.open(url, '_blank', 'noopener,noreferrer');
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  }
+
+  async function handleOpenBlankPrescription(): Promise<void> {
+    setError(null);
+    const res = await clinicalApi.downloadBlankPrescriptionPdf(consultation.appointment.id);
+    if (!res.ok || !res.data) {
+      setError(res.error ?? 'No se pudo generar la Receta Médica en blanco');
+      return;
+    }
+    const url = URL.createObjectURL(res.data);
+    window.open(url, '_blank', 'noopener,noreferrer');
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  }
+
   async function handleFinalize(): Promise<void> {
     const confirmed = window.confirm(
       'Al finalizar y firmar la atención, los campos clínicos quedarán inmutables (NTS 139-MINSA) y solo podrán añadirse addendas o rectificaciones auditadas. ¿Desea continuar?',
@@ -1183,23 +1208,63 @@ export function ConsultationWorkspace({
                 {consultation.doctor.professionalLicenseType} {consultation.doctor.cmpNumber}
               </span>
             </div>
-            <div className="flex flex-wrap items-center gap-2 pt-0.5">
+            <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
               <span className="w-28 shrink-0 font-semibold text-muted-foreground">
                 Atención:
               </span>
               <span>Consulta Ambulatoria ({consultation.appointment.startTime} hrs)</span>
-              {consultation.prescriptions[0] ? (
+              <div className="ml-auto flex flex-wrap gap-1.5">
                 <Button
                   type="button"
                   size="sm"
                   variant="outline"
-                  className="ml-auto h-6 px-2 text-[11px]"
-                  onClick={() => void onOpenPrescriptionPdf(consultation.prescriptions[0]!.id)}
+                  className="h-6 px-2 text-[11px]"
+                  onClick={() =>
+                    window.open(
+                      `/panel/historia-clinica?patientId=${consultation.patient.id}`,
+                      '_blank',
+                      'noopener,noreferrer',
+                    )
+                  }
                 >
-                  <Download className="mr-1 h-3 w-3" />
-                  Imprimir Receta PDF
+                  <ExternalLink className="mr-1 h-3 w-3" />
+                  Historia
                 </Button>
-              ) : null}
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-6 px-2 text-[11px]"
+                  onClick={() => void handleOpenBlankRecord()}
+                  title="Imprimir Historia Clínica en blanco para llenar a mano"
+                >
+                  <Printer className="mr-1 h-3 w-3" />
+                  HC a mano
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-6 px-2 text-[11px]"
+                  onClick={() => void handleOpenBlankPrescription()}
+                  title="Imprimir Receta Médica en blanco para llenar a mano"
+                >
+                  <Printer className="mr-1 h-3 w-3" />
+                  Receta a mano
+                </Button>
+                {consultation.prescriptions[0] ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="h-6 px-2 text-[11px]"
+                    onClick={() => void onOpenPrescriptionPdf(consultation.prescriptions[0]!.id)}
+                  >
+                    <Download className="mr-1 h-3 w-3" />
+                    Imprimir Receta PDF
+                  </Button>
+                ) : null}
+              </div>
             </div>
           </div>
         </div>
@@ -2346,6 +2411,23 @@ export function ConsultationWorkspace({
               ))}
             </div>
           ) : null}
+
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-dashed border-primary/35 bg-primary/5 px-3 py-2 text-xs">
+            <span className="text-muted-foreground">
+              ¿Prefiere prescribir a mano con lapicero? Imprima la receta con los datos del paciente
+              y su CMP:
+            </span>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="h-7 shrink-0 text-xs"
+              onClick={() => void handleOpenBlankPrescription()}
+            >
+              <Printer className="mr-1 h-3.5 w-3.5" />
+              Imprimir Receta en Blanco (a mano)
+            </Button>
+          </div>
 
           <PrescriptionBuilderSection
             busy={busy}

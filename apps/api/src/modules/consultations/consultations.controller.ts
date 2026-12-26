@@ -15,6 +15,7 @@ import type { AuthenticatedPrincipal } from '../../common/security/authenticated
 import {
   CheckResourcePolicy,
   CurrentUser,
+  RequireAnyPermission,
   RequirePermissions,
 } from '../../common/security/security.decorators';
 import { ConsultationsService } from './consultations.service';
@@ -48,7 +49,16 @@ export class ConsultationsController {
   }
 
   @Get('patient-history/:patientId')
-  @RequirePermissions('consultations.read')
+  @RequireAnyPermission(
+    'consultations.read',
+    'patients.read',
+    'appointments.read',
+    'vital_signs.write',
+    'ancillary_orders.read',
+    'ancillary_results.read',
+    'pharmacy.dispense',
+    'payments.manage',
+  )
   @ApiOperation({
     summary:
       'Historial clínico integral del paciente: alergias destacadas, antecedentes y atenciones anteriores',
@@ -73,7 +83,16 @@ export class ConsultationsController {
   }
 
   @Get(':id')
-  @RequirePermissions('consultations.read')
+  @RequireAnyPermission(
+    'consultations.read',
+    'patients.read',
+    'appointments.read',
+    'vital_signs.write',
+    'ancillary_orders.read',
+    'ancillary_results.read',
+    'pharmacy.dispense',
+    'payments.manage',
+  )
   @ApiOperation({
     summary:
       'Obtener detalle completo de una consulta, signos vitales, SOAP, diagnósticos y enmiendas',

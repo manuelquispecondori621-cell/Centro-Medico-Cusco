@@ -109,8 +109,13 @@ export function CheckoutWorkspace({
     { id: 'leg-1', paymentMethodCode: 'CASH', amountPen: '', externalReference: '' },
   ]);
   const [receiptType, setReceiptType] = React.useState<'NOTA_VENTA' | 'BOLETA' | 'FACTURA'>(
-    'NOTA_VENTA',
+    'BOLETA',
   );
+  const [autoPrintOnCheckout, setAutoPrintOnCheckout] = React.useState<boolean>(() => {
+    if (typeof window === 'undefined') return true;
+    const saved = window.localStorage.getItem('clinica_caja_autoprint');
+    return saved === null ? true : saved === 'true';
+  });
   const [payerDocNumber, setPayerDocNumber] = React.useState('');
   const [payerName, setPayerName] = React.useState('');
   const [payerAddress, setPayerAddress] = React.useState('');
@@ -137,7 +142,8 @@ export function CheckoutWorkspace({
   const [actionReason, setActionReason] = React.useState('');
 
   // Impresión de comprobante + receta recién cobrada
-  const [printPayment, setPrintPayment] = React.useState<PaymentRecordItem | null>(null);
+  const [printPayments, setPrintPayments] = React.useState<PaymentRecordItem[]>([]);
+  const [printAutoTrigger, setPrintAutoTrigger] = React.useState(false);
   const [lastPaidPrescriptionId, setLastPaidPrescriptionId] = React.useState<string | null>(null);
 
   // Alerta en vivo de pacientes finalizados / con receta emitida listos para cobrar
@@ -497,8 +503,9 @@ export function CheckoutWorkspace({
           : `¡Cobro realizado! Comprobante ${paidReceipts[0]?.receiptDisplayNumber ?? paidReceipts[0]?.paymentNumber ?? ''} listo para imprimir.`,
       });
 
-      if (paidReceipts[0]) {
-        setPrintPayment(paidReceipts[0]);
+      if (paidReceipts.length > 0) {
+        setPrintAutoTrigger(autoPrintOnCheckout);
+        setPrintPayments(paidReceipts);
       }
 
       await readyToChargeQuery.refetch();
@@ -1308,15 +1315,31 @@ export function CheckoutWorkspace({
                       </p>
                     </div>
 
-                    <Button
-                      type="submit"
-                      size="lg"
-                      disabled={busy || !activeClosureId || computedTotalCents <= 0n}
-                      className="h-11 bg-[#163F73] px-6 text-sm font-bold text-white hover:bg-[#0E2C52]"
-                    >
-                      <CheckCircle2 className="mr-2 h-4 w-4" />
-                      {busy ? 'Cobrando...' : 'Cobrar e Imprimir'}
-                    </Button>
+                      <label className="flex cursor-pointer items-center gap-1.5 text-xs text-muted-foreground select-none">
+                        <input
+                          type="checkbox"
+                          className="h-3.5 w-3.5 rounded border-slate-300 accent-[#163F73]"
+                          checked={autoPrintOnCheckout}
+                          onChange={(e) => {
+                            const next = e.target.checked;
+                            setAutoPrintOnCheckout(next);
+                            if (typeof window !== 'undefined') {
+                              window.localStorage.setItem('clinica_caja_autoprint', String(next));
+                            }
+                          }}
+                        />
+                        <span>Imprimir boleta al instante</span>
+                      </label>
+
+                      <Button
+                        type="submit"
+                        size="lg"
+                        disabled={busy || !activeClosureId || computedTotalCents <= 0n}
+                        className="h-11 bg-[#163F73] px-6 text-sm font-bold text-white hover:bg-[#0E2C52]"
+                      >
+                        <CheckCircle2 className="mr-2 h-4 w-4" />
+                        {busy ? 'Cobrando...' : 'Cobrar e Imprimir'}
+                      </Button>
                   </div>
                 </div>
 
@@ -1532,7 +1555,14 @@ export function CheckoutWorkspace({
                             Reintentar SUNAT
                           </Button>
                         ) : null}
-                        <Button size="sm" variant="outline" onClick={() => setPrintPayment(p)}>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => {
+                            setPrintAutoTrigger(false);
+                            setPrintPayments([p]);
+                          }}
+                        >
                           <Printer className="mr-1 h-3.5 w-3.5" />
                           Imprimir
                         </Button>
@@ -1619,7 +1649,14 @@ export function CheckoutWorkspace({
         </DialogContent>
       </Dialog>
 
-      <ReceiptPrintModal payment={printPayment} onClose={() => setPrintPayment(null)} />
+      <ReceiptPrintModal
+        payments={printPayments}
+        autoPrint={printAutoTrigger}
+        onClose={() => {
+          setPrintPayments([]);
+          setPrintAutoTrigger(false);
+        }}
+      />
     </div>
   );
 }

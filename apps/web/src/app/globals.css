@@ -173,8 +173,8 @@ body {
     overflow: visible !important;
   }
 
-  /* Ocultar interfaz del panel cuando hay una hoja clínica abierta en modal */
-  body:has(.print-document-sheet) > *:not([data-radix-portal]) {
+  /* Ocultar interfaz del panel cuando hay una hoja clínica o boleta abierta en modal */
+  body:has(.print-sheet, .print-document-sheet) > *:not([data-radix-portal]) {
     display: none !important;
   }
 
@@ -211,6 +211,12 @@ body {
     max-width: 100% !important;
     width: 100% !important;
     background: #ffffff !important;
+  }
+
+  .print-ticket-80mm {
+    width: 76mm !important;
+    max-width: 76mm !important;
+    margin: 0 auto !important;
   }
 
   .print-avoid-break {
