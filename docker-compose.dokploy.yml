@@ -31,7 +31,10 @@ services:
       retries: 10
       start_period: 15s
     networks:
-      - clinica_internal_net
+      clinica_internal_net:
+      dokploy-network:
+        aliases:
+          - clinica-minio
 
   minio-init:
     image: coollabsio/minio:latest
