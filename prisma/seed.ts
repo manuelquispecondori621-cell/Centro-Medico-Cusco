@@ -851,39 +851,6 @@ export async function runSeed(prisma: PrismaClient): Promise<void> {
       },
     });
   }
-
-  // Usuario de prueba para Farmacia (sin eliminar ningún usuario existente)
-  const farmaciaRole = await prisma.role.findUnique({ where: { code: 'FARMACIA' } });
-  if (farmaciaRole) {
-    const farmaciaHash = await argon2.hash('farmacia123', {
-      type: argon2.argon2id,
-      memoryCost: 19456,
-      timeCost: 2,
-      parallelism: 1,
-    });
-    const farmaciaUser = await prisma.user.upsert({
-      where: { username: 'farmacia.prueba' },
-      update: {},
-      create: {
-        username: 'farmacia.prueba',
-        email: 'farmacia.prueba@centromedicocusco.pe',
-        firstName: 'Farmacia',
-        lastName: 'Prueba',
-        passwordHash: farmaciaHash,
-        status: UserStatus.ACTIVE,
-        mustChangePassword: false,
-      },
-    });
-    await prisma.userRole.upsert({
-      where: { userId_roleId: { userId: farmaciaUser.id, roleId: farmaciaRole.id } },
-      update: {},
-      create: {
-        userId: farmaciaUser.id,
-        roleId: farmaciaRole.id,
-        assignedByUserId: adminUser.id,
-      },
-    });
-  }
 }
 
 async function main(): Promise<void> {
