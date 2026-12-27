@@ -134,6 +134,30 @@ services:
       - clinica_internal_net
       - dokploy-network
 
+  sunat-greenter:
+    build:
+      context: .
+      dockerfile: infrastructure/sunat-greenter/Dockerfile
+    restart: unless-stopped
+    environment:
+      TZ: ${TZ:-America/Lima}
+      API_TOKEN: ${GREENTER_API_TOKEN:-}
+      SUNAT_ENV: ${ELECTRONIC_BILLING_ENV:-prueba}
+      SUNAT_RUC: ${GREENTER_EMITTER_RUC:-20000000001}
+      SUNAT_SOL_USER: ${SUNAT_SOL_USER:-MODDATOS}
+      SUNAT_SOL_PASS: ${SUNAT_SOL_PASS:-moddatos}
+      SUNAT_CERT_PASS: ${SUNAT_CERT_PASS:-}
+    volumes:
+      - clinica_sunat_certs:/certs
+    healthcheck:
+      test: ['CMD', 'curl', '-f', 'http://127.0.0.1:8000/api/health']
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    networks:
+      - clinica_internal_net
+
   web:
     build:
       context: .
@@ -170,6 +194,8 @@ services:
 
 volumes:
   clinica_minio_data:
+    driver: local
+  clinica_sunat_certs:
     driver: local
 
 networks:

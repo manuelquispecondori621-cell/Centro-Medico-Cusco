@@ -19,21 +19,18 @@
 
 services:
   sunat-greenter:
-    image: giansalex/greenter-api:latest
+    build:
+      context: ../..
+      dockerfile: infrastructure/sunat-greenter/Dockerfile
     container_name: clinica_sunat_greenter
     restart: unless-stopped
     environment:
-      APP_ENV: prod
-      # Token compartido con apps/api (GREENTER_API_TOKEN)
       API_TOKEN: ${GREENTER_API_TOKEN:-CHANGE_ME_LOCAL_GREENTER_TOKEN}
-      # SUNAT Beta (gratis para pruebas): RUC 20000000001 / MODDATOS / moddatos
-      # SUNAT Producción: tu RUC, usuario secundario SOL y contraseña SOL
       SUNAT_ENV: ${ELECTRONIC_BILLING_ENV:-prueba}
       SUNAT_RUC: ${GREENTER_EMITTER_RUC:-20000000001}
       SUNAT_SOL_USER: ${SUNAT_SOL_USER:-MODDATOS}
       SUNAT_SOL_PASS: ${SUNAT_SOL_PASS:-moddatos}
-      # Ruta del certificado .pem/.pfx montado en el volumen (solo requerido en producción)
-      SUNAT_CERT_PATH: /certs/certificate.pem
+      SUNAT_CERT_PASS: ${SUNAT_CERT_PASS:-}
     volumes:
       - ./certs:/certs:ro
     expose:

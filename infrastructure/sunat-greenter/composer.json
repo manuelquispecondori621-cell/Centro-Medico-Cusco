@@ -1,0 +1,13 @@
+{
+  "name": "clinica-cusco/sunat-greenter",
+  "description": "Microservicio de Facturacion Electronica SUNAT Peru con Greenter (UBL 2.1)",
+  "type": "project",
+  "require": {
+    "php": ">=8.2",
+    "greenter/greenter": "^5.1"
+  },
+  "config": {
+    "optimize-autoloader": true,
+    "sort-packages": true
+  }
+}
